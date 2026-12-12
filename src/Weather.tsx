@@ -17,16 +17,23 @@ uniform mat4 projection;
 uniform float clock;
 uniform bool river;
 uniform sampler2D rain;
+uniform sampler2D asphalt;
 ${field}
 void main(){
  vec2 p=world.xz;
  if(!river && abs(p.x+4.27)<1.015 && abs(p.y-3.55)<2.47) discard;
  vec2 folded=abs(fract((p+vec2(.28,.67))*.213)-.5)*2.;
  vec3 stone=texture2D(rain,vec2(.679,.343)+.31*folded).rgb;
+ // Linear packed material: tangent normal XY, roughness, base intensity.
+ vec4 surface=texture2D(asphalt,vec2(p.x,-p.y)*.38);
+ float lane=(1.-smoothstep(1.47,1.53,abs(p.x)))*(river?0.:1.);
+ vec2 bumps=(surface.rg-.5)*2.;
+ float coarse=clamp(.52+(surface.b-.6)*3.8,.07,1.);
  float relief=smoothstep(.005,.22,stone.g);
  float grain=mix(hash(floor(p*179.)),.43,smoothstep(.48,2.,length(fwidth(p))*106.));
  float n=noise(p*vec2(7.,43.)+vec2(0.,clock*.25));
  float wet=smoothstep(.29,.72,noise(p*.97)+.18*n+.12*relief);
+ wet=mix(wet,smoothstep(.31,.8,noise(p*.77)+.22*(1.-coarse)+.08*n),lane);
  float grit=noise(p*vec2(39.,115.));
  float rough=river?.068:.003+.024*(1.-wet);
  vec4 q=projection*vec4(world,1.);
@@ -35,6 +42,7 @@ void main(){
  uv.y+=rough*(.81*n+grit+wave-1.45+relief);
  uv.x+=rough*.48*(relief-.2);
  uv.x+=rough*.45*(grit+grain-1.);
+ uv+=bumps*vec2(.021,.065)*lane*coarse*(1.-.84*wet);
  vec3 ref=texture2D(mirror,clamp(uv,.002,.998)).rgb;
  float edge=abs(p.x);
  vec3 col=vec3(.004,.005,.008);
@@ -49,6 +57,7 @@ void main(){
    if(abs(p.y-11.)<.88 && fract(p.x*1.37)<.58 && edge<4.9)col=vec3(.29,.34,.4);
    if(abs(edge-2.95)<.12)col=fract(p.y*9.)>.6?vec3(.07,.084,.11):vec3(.002);
    col*=.25+grain*.53+grit*.54;
+   col*=mix(1.,clamp(1.+(surface.a-.25)*6.,.3,1.65),lane);
    vec3 pool=mix(vec3(.19,.74,.99),vec3(1.,.42,.106),smoothstep(-1.,1.,p.x));
    float station=exp(-.63*length(vec2(edge-3.48,(p.y-5.1)*.62)));
    float alley=exp(-abs(edge-3.6)*.9)*(.51+.44*sin(p.y*1.9));
@@ -57,7 +66,9 @@ void main(){
    col+=stone*vec3(.86,1.17,1.34)*(.085+.28*n);
    float fresnel=1.-normalize(cameraPosition-world).y;
    float facing=mix(.11,.74,fresnel);
-   col+=ref*facing*(.48+wet*.63)*(.39+.19*grain+.48*n+.55*relief);
+   float film=mix(1.,mix(1.04-.8*coarse,1.14,wet),lane);
+   col+=ref*facing*(.48+wet*.63)*(.39+.19*grain+.48*n+.55*relief)*film;
+   col+=pool*lane*pow(max(0.,dot(bumps,vec2(.5,.86))),2.)*.46*(1.-wet);
    col*=.46+.54*smoothstep(-.23,.44,min(abs(edge-3.87)+max(0.,abs(p.y-3.6)-2.2)-.73,5.58-edge+max(.0,abs(p.x)-5.53)));
    if(p.x>5.39&&abs(p.y+2.)<2.75)col*=.53;
    col+=vec3(.054,.008,.005)*exp(-abs(p.y+4.98)*.7);
@@ -77,8 +88,10 @@ export function Pavement({
   source,
   online,
   rain,
+  asphalt,
 }: {
   rain: T.Texture
+  asphalt: T.Texture
   source: RefObject<T.Group | null>
   online: boolean
 }) {
@@ -89,11 +102,12 @@ export function Pavement({
     () => ({
       mirror: { value: target.texture },
       rain: { value: rain },
+      asphalt: { value: asphalt },
       projection: { value: new T.Matrix4() },
       clock: { value: 0 },
       river: { value: false },
     }),
-    [target, rain],
+    [target, rain, asphalt],
   )
   const water = useMemo(() => ({ ...uniforms, river: { value: true } }), [uniforms])
   const last = useRef(-1)
@@ -107,6 +121,7 @@ export function Pavement({
     mirror.add(source.current.clone())
     mirror.scale.y = -1
     view.add(mirror)
+    view.add(new T.HemisphereLight('#7695ca', '#ffd8c5', 1.6))
     prev.current.identity()
     last.current = -1
     return () => {
@@ -121,7 +136,12 @@ export function Pavement({
     const matrix = uniforms.projection.value
     camera.updateMatrixWorld()
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    if (matrix.elements.every((v, i) => Math.abs(v - prev.current.elements[i]) < 0.0002)) return
+    // Even when the viewer stops, the ads continue to change in the puddles.
+    if (
+      clock.elapsedTime - last.current < 1 / 10 &&
+      matrix.elements.every((v, i) => Math.abs(v - prev.current.elements[i]) < 0.0002)
+    )
+      return
     prev.current.copy(matrix)
     last.current = clock.elapsedTime
     const old = gl.getRenderTarget(),

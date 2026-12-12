@@ -20,7 +20,9 @@
     "build": "tsc && vite build",
     "preview": "vite",
     "typecheck": "tsc --noEmit",
-    "signs": "node scripts/signs.mjs"
+    "signs": "node scripts/signs.mjs",
+    "vending": "node scripts/vending.mjs",
+    "rock": "node scripts/rock.mjs"
   },
   "peerDependencies": {
     "@react-three/drei": "^10.7.3",

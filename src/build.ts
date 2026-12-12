@@ -2,6 +2,15 @@ import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import atlas from './signs.json'
 
 export type Tile = keyof typeof atlas.rects
+export type Reel = readonly [Tile, Tile] | readonly [Tile, Tile, Tile]
+function corners(tile: Tile) {
+  const [x, y, w, h] = atlas.rects[tile]
+  const l = (x + 1) / atlas.width,
+    r = (x + w - 1) / atlas.width
+  const t = 1 - (y + 1) / atlas.height,
+    b = 1 - (y + h - 1) / atlas.height
+  return [l, b, r, b, r, t, l, t]
+}
 export type XYZ = [number, number, number]
 export const side = Math.PI / 2
 // Each sheet is a 3x3 grid. The receiving batch chooses market.webp or rain.webp.
@@ -41,14 +50,8 @@ export class Batch {
     for (let k = 0; k < 4; k++) this.rgb.push(color.r, color.g, color.b)
     this.indices.push(i, i + 1, i + 2)
     if (c !== d) this.indices.push(i, i + 2, i + 3)
-    if (tile) {
-      const [x, y, w, h] = atlas.rects[tile]
-      const l = (x + 1) / atlas.width,
-        r = (x + w - 1) / atlas.width,
-        t = 1 - (y + 1) / atlas.height,
-        v = 1 - (y + h - 1) / atlas.height
-      this.uv.push(l, v, r, v, r, t, l, t)
-    } else this.uv.push(0, 0, 1, 0, 1, 1, 0, 1)
+    if (tile) this.uv.push(...corners(tile))
+    else this.uv.push(0, 0, 1, 0, 1, 1, 0, 1)
   }
   card(x: number, y: number, z: number, w: number, h: number, yaw = 0, key?: Tile, col = '#ffffff') {
     const a = (Math.cos(yaw) * w) / 2,
@@ -71,19 +74,12 @@ export class Batch {
       f = y + v * 0.478,
       k = x + r * 0.478,
       j = y + t * 0.478
-    this.uv.splice(this.uv.length - 8, 8, a, f, k, f, k, j, a, j)
+    this.region(a, f, k, j)
   }
-  panel(
-    key: Panel,
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    yaw = 0,
-    tint = '#ffffff',
-    flip = false,
-  ) {
+  region(left: number, bottom: number, right: number, top: number) {
+    this.uv.splice(this.uv.length - 8, 8, left, bottom, right, bottom, right, top, left, top)
+  }
+  panel(key: Panel, x: number, y: number, z: number, w: number, h: number, yaw = 0, tint = '#ffffff', flip = false) {
     this.card(x, y, z, w, h, yaw, undefined, tint)
     const cell = panels[key],
       u = cell % 3,
@@ -92,7 +88,7 @@ export class Batch {
       r = (u + (flip ? 0.032 : 0.968)) / 3
     const top = (v + 0.968) / 3,
       bottom = (v + 0.032) / 3
-    this.uv.splice(this.uv.length - 8, 8, l, bottom, r, bottom, r, top, l, top)
+    this.region(l, bottom, r, top)
   }
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, yaw = 0) {
     const cs = Math.cos(yaw),
@@ -144,24 +140,11 @@ export class Batch {
     }
   }
   contact(x: number, z: number, w: number, d: number) {
-    this.quad(
-      [x - w, 0.019, z + d],
-      [x + w, 0.019, z + d],
-      [x + w, 0.019, z - d],
-      [x - w, 0.019, z - d],
-      white,
-    )
+    this.quad([x - w, 0.019, z + d], [x + w, 0.019, z + d], [x + w, 0.019, z - d], [x - w, 0.019, z - d], white)
   }
   floor(x: number, z: number, size: number, tile: Tile) {
     const s = size / 2
-    this.quad(
-      [x - s, 0.013, z + s],
-      [x + s, 0.013, z + s],
-      [x + s, 0.013, z - s],
-      [x - s, 0.013, z - s],
-      white,
-      tile,
-    )
+    this.quad([x - s, 0.013, z + s], [x + s, 0.013, z + s], [x + s, 0.013, z - s], [x - s, 0.013, z - s], white, tile)
   }
   finish() {
     const geo = new BufferGeometry()
@@ -179,6 +162,27 @@ export function random(seed: number) {
   }
 }
 
+// Each display has its own schedule. All displays in one layer share one atlas and one draw call.
+export class Screens {
+  private surface = new Batch()
+  private second: number[] = []
+  private third: number[] = []
+  private schedule: number[] = []
+  add(reel: Reel, offset: number, x: number, y: number, z: number, w: number, h: number, yaw = 0) {
+    this.surface.card(x, y, z, w, h, yaw, reel[0])
+    this.second.push(...corners(reel[1]))
+    this.third.push(...corners(reel[2] ?? reel[0]))
+    for (let i = 0; i < 4; i++) this.schedule.push(offset, reel.length)
+  }
+  finish() {
+    const geo = this.surface.finish()
+    geo.setAttribute('second', new Float32BufferAttribute(this.second, 2))
+    geo.setAttribute('third', new Float32BufferAttribute(this.third, 2))
+    geo.setAttribute('schedule', new Float32BufferAttribute(this.schedule, 2))
+    return geo
+  }
+}
+
 export class City {
   rain = new Batch()
   detail = new Batch()
@@ -186,6 +190,8 @@ export class City {
   grove = new Batch()
   solid = new Batch()
   signs = new Batch()
+  labels = new Batch()
+  glass = new Batch()
   posters = new Batch()
   light = new Batch()
   contact = new Batch()
@@ -193,17 +199,20 @@ export class City {
   shield = new Batch()
   web = new Batch()
   ads = new Batch()
+  screens = new Screens()
+  ar = new Screens()
   aura = new Batch()
   rand = random(6021)
   // Light spill just in front of the emitter, independently of camera exposure.
   lamp(x: number, y: number, z: number, w: number, h: number, col: string, yaw = 0) {
     this.light.card(x, y, z, w, h, yaw, undefined, col)
   }
-  panel(key: Tile, x: number, y: number, z: number, w: number, h: number, yaw = 0, tint?: string) {
+  panel(key: Tile | Reel, x: number, y: number, z: number, w: number, h: number, yaw = 0, tint?: string, offset = 0) {
     const dx = Math.sin(yaw),
       dz = Math.cos(yaw)
     this.solid.box(x - 0.1 * dx, y, z - 0.1 * dz, w + 0.14, h + 0.14, 0.18, '#243249', yaw)
-    this.signs.card(x, y, z, w, h, yaw, key)
+    if (typeof key === 'string') this.signs.card(x, y, z, w, h, yaw, key)
+    else this.screens.add(key, offset, x, y, z, w, h, yaw)
     if (tint) this.lamp(x + 0.04 * dx, y, z + 0.04 * dz, w * 1.95, h * 2.3, tint, yaw)
   }
   finish() {
@@ -214,6 +223,8 @@ export class City {
       grove: this.grove.finish(),
       solid: this.solid.finish(),
       signs: this.signs.finish(),
+      labels: this.labels.finish(),
+      glass: this.glass.finish(),
       posters: this.posters.finish(),
       light: this.light.finish(),
       contact: this.contact.finish(),
@@ -221,6 +232,8 @@ export class City {
       shield: this.shield.finish(),
       web: this.web.finish(),
       ads: this.ads.finish(),
+      screens: this.screens.finish(),
+      ar: this.ar.finish(),
       aura: this.aura.finish(),
     }
   }

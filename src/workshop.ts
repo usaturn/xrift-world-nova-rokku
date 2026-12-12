@@ -1,4 +1,5 @@
 import { City, side, random, type Tile, type XYZ } from './build'
+import { aboveAwning, poles } from './layout'
 const steel = '#3d4859',
   iron = '#15192c',
   brass = '#bd7144',
@@ -8,7 +9,7 @@ export function backroom(c: City, s: number, i: number, z: number, shop: Tile, w
   const { solid: b, detail: d } = c,
     yaw = -s * side,
     rng = random(i + 97 * s)
-  const eat = ['food', 'ramen', 'cafe', 'soup'].includes(shop)
+  const eat = ['food', 'ramen', 'cafe', 'udo', 'soup'].includes(shop)
   const vinyl = shop === 'records' || shop === 'arcade'
   const art = eat ? 'bar' : vinyl ? 'vinyl' : 'parts'
   const beam = eat ? '#533130' : iron
@@ -55,7 +56,19 @@ export function backroom(c: City, s: number, i: number, z: number, shop: Tile, w
   }
   wall(5.58, 2.67, 0, 0.24, 0.093, 5.14, eat ? '#ffbd63' : '#88e8ff')
   wall(5.61, 0.16, 0, 0.19, 0.19, 5.13, iron)
-  c.signs.card(5.51 * s, 1.59, z, 0.79, 0.23, yaw, shop)
+  const specials = {
+    cafe: ['mocha', 'adMorning', 'adCFC'],
+    soup: ['adSushi', 'delivery', 'adMorning'],
+    ramen: ['adCFC', 'adBun', 'burger'],
+    records: ['mix', 'rockSoul', 'adRecords'],
+    eye: ['adBios', 'adWork', 'adClean'],
+    change: ['phone', 'adGalapagos', 'adNews'],
+    arcade: ['diver', 'adCalm', 'adShow'],
+    udo: ['adMorning', 'adCat', 'adSushi'],
+  } as const
+  if (shop in specials)
+    c.screens.add(specials[shop as keyof typeof specials], (s + 1) * 2 + i * 3.19, 5.51 * s, 1.61, z, 0.8, 0.4, yaw)
+  else c.signs.card(5.51 * s, 1.59, z, 0.79, 0.23, yaw, shop)
   if (i !== 1) {
     c.detail.panel('fan', s * 5.13, 0.73, z - 2.42, 0.64, 1.26, yaw, '#e9c1ae')
     c.detail.panel('flyers', s * 5.44, 1.66, z + 2.21, 0.5, 0.9, yaw)
@@ -71,10 +84,8 @@ function sag(c: City, a: XYZ, b: XYZ, bend: number, r: number, tint: string) {
   return point
 }
 function tracks(c: City, s: number) {
-  const b = c.solid,
-    x = s * 3.38
-  for (const z of [-24, -12, 0]) {
-    const xx = s === 1 && z === 0 ? 5.38 : x
+  const b = c.solid
+  for (const [xx, z] of poles[s < 0 ? 0 : 1]) {
     b.box(xx, 3.94, z, 0.39, 0.84, 0.39, steel)
     c.detail.panel('fan', xx, 3.94, z + 0.204, 0.36, 0.76)
     for (const y of [3.41, 4.48, 6.55, 8.44]) b.box(xx, y, z, 0.26, 0.052, 0.26, '#9192a2')
@@ -93,7 +104,15 @@ function tracks(c: City, s: number) {
     }
     if (i !== 2) {
       const u = s * 4.32
-      const p = sag(c, [u, 4.12, z - 2.18], [u, 4.29, z + 3.81], 0.49, 0.024, iron)
+      // Keep lamps clear of physical and projected signs above the awning.
+      const raised = aboveAwning(s, i)
+      const start: XYZ = raised ? [u, 5.06, z - 2.82] : [u, 4.12, z - 2.18]
+      const end: XYZ = raised ? [u, 5.06, z + 2.77] : [u, 4.29, z + (aboveAwning(s, i - 1) ? 3.18 : 3.81)]
+      if (raised) {
+        b.rod(end, [s * 6.16, end[1], end[2]], 0.036, steel)
+        b.rod([s * 4.62, end[1], end[2]], [s * 5.5, 4.28, end[2]], 0.026, iron)
+      }
+      const p = sag(c, start, end, 0.49, 0.024, iron)
       for (let j = 0; j < 9; j++) {
         const [x, y, t] = p((j + 0.4) / 9)
         b.rod([x, y, t], [x, y - 0.115, t], 0.043, iron, 5)
@@ -129,16 +148,7 @@ export function fittings(c: City) {
     }
     for (let i = 0; i < 6; i++) {
       const x = -6.54 - i * 1.49
-      c.detail.panel(
-        i % 3 ? 'shutter' : 'home',
-        x,
-        1.83,
-        -2 + s * 2.54,
-        1.52,
-        3.55,
-        s === 1 ? Math.PI : 0,
-        '#d79985',
-      )
+      c.detail.panel(i % 3 ? 'shutter' : 'home', x, 1.83, -2 + s * 2.51, 1.52, 3.55, s === 1 ? Math.PI : 0, '#d79985')
       b.box(x, 3.11, -2 + s * 2.26, 1.47, 0.083, 0.46, '#611f32')
     }
     for (let i = 0; i < 9; i++) {

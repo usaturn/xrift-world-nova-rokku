@@ -1,5 +1,5 @@
 import { Color } from 'three'
-import { City, type XYZ } from './build'
+import { type Batch, City, type XYZ } from './build'
 
 // A street set and a scattered audience of virtual visitors. The physical
 // amplifier and chalk marks remain after the IANUS feed is disconnected.
@@ -42,11 +42,7 @@ export function crowd(c: City) {
       const a = (j * Math.PI) / 8
       const [h, w, d, off] = profile[level]
       const fold = Math.sin(a * 5 + x + level * 0.77) * 0.009 + Math.sin(7 * a + z) * 0.006
-      return p(
-        (w + fold) * Math.cos(a),
-        h + (level === 0 ? 0.05 * Math.sin(a) : 0),
-        off + (d + fold) * Math.sin(a),
-      )
+      return p((w + fold) * Math.cos(a), h + (level === 0 ? 0.05 * Math.sin(a) : 0), off + (d + fold) * Math.sin(a))
     }
     const profile = [
       [s > 1 ? 0.606 : 0.74, 0.292, 0.237, -0.047],
@@ -69,13 +65,7 @@ export function crowd(c: City) {
       seam = new Color('#445266')
     for (let j = 0; j < 16; j++) {
       for (let h = 1; h < profile.length; h++) {
-        b.quad(
-          ring(j, h - 1),
-          ring(j + 1, h - 1),
-          ring(j + 1, h),
-          ring(j, h),
-          h === 3 || h === 8 ? seam : cloth,
-        )
+        b.quad(ring(j, h - 1), ring(j + 1, h - 1), ring(j + 1, h), ring(j, h), h === 3 || h === 8 ? seam : cloth)
       }
       b.rod(ring(j, 0), ring(j + 1, 0), 0.006, j % 4 === 0 ? hue : '#647182', 4, 0.006, false)
       if (j >= 1 && j < 7) {
@@ -112,34 +102,9 @@ export function crowd(c: City) {
       b.rod(p(0, 1.52, 0.55), p(0, 1.57, 0.28), 0.033, '#596eaf')
       b.rod(p(0, 1.57, 0.276), p(0, 1.58, 0.21), 0.048, '#788383', 9)
       for (let i = 0; i < 3; i++)
-        b.rod(
-          p(0, 0.17, 0.55),
-          p(Math.cos(i * 2.1) * 0.27, 0.012, 0.55 + Math.sin(i * 2.1) * 0.27),
-          0.014,
-          denim,
-        )
+        b.rod(p(0, 0.17, 0.55), p(Math.cos(i * 2.1) * 0.27, 0.012, 0.55 + Math.sin(i * 2.1) * 0.27), 0.014, denim)
     } else if (z < -6) {
-      b.rod(p(0.19, 0.951, 0.211), p(0.19, 2.311, 0.211), 0.009, '#bacad4')
-      const canopy = (j: number, t: number): XYZ => {
-        const a = (j * Math.PI) / 10,
-          r = 0.724 * t
-        return p(
-          0.19 + Math.cos(a) * r,
-          2.261 - 0.362 * t * t - 0.031 * t + 0.04 * Math.sin(a * 5) * t,
-          0.211 + Math.sin(a) * r,
-        )
-      }
-      for (let j = 0; j < 20; j++) {
-        const tint = new Color(hue).lerp(new Color('#b2c0d1'), 0.81)
-        for (let k = 0; k < 4; k++) {
-          const l = k * 0.25,
-            u = l + 0.25
-          c.shield.quad(canopy(j, l), canopy(j + 1, l), canopy(j + 1, u), canopy(j, u), tint)
-          if (j % 2 === 0) b.rod(canopy(j, l), canopy(j, u), 0.0055, '#191e2c', 4, 0.0055, false)
-        }
-        if (j % 2 === 0) b.rod(p(0.19, 1.976, 0.211), canopy(j, 0.61), 0.0045, '#666771', 3, 0.0045, false)
-        b.rod(canopy(j, 1), canopy(j + 1, 1), 0.007, hue, 3, 0.007, false)
-      }
+      umbrella(b, c.shield, p, hue)
     }
     c.aura.card(x, 1.4, z + 0.16, 0.78, 1.72, 0, undefined, hue)
   }
@@ -150,14 +115,44 @@ export function crowd(c: City) {
   for (let i = 0; i < 8; i++) {
     const x = (i % 2 ? 1 : -1) * 2.9,
       z = -9 - i * 2.3
-    c.ads.card(
-      x,
-      2.9 + (i % 3) * 0.34,
-      z,
-      1.72,
-      0.5,
-      0,
-      (['news', 'cme', 'chips', 'sss', 'shop', 'dots', 'eye', 'change'] as const)[i],
+    const reel = (
+      [
+        ['adLips', 'adClean', 'adKiss'],
+        ['rockSoul', 'adRecords', 'mix'],
+        ['adMorning', 'delivery', 'adSushi'],
+        ['adGalapagos', 'phone', 'adCar'],
+        ['adBios', 'adWork', 'adCalm'],
+        ['diver', 'adShow', 'adTerra'],
+        ['burger', 'adBun', 'adCFC'],
+        ['quiz', 'adMarionette', 'adNews'],
+      ] as const
+    )[i]
+    // The first two-sided screen hangs above the virtual clothing shop's sightline.
+    const y = i === 0 ? 4.82 : 3.02 + (i % 3) * 0.34
+    for (const yaw of [0, Math.PI]) c.ar.add(reel, 1.1 + i * 2.57, x, y, z, 1.72, 0.86, yaw)
+  }
+}
+
+export function umbrella(b: Batch, shield: Batch, p: (x: number, y: number, z: number) => XYZ, hue: string) {
+  b.rod(p(0.19, 0.951, 0.211), p(0.19, 2.311, 0.211), 0.009, '#bacad4')
+  const canopy = (j: number, t: number): XYZ => {
+    const a = (j * Math.PI) / 10,
+      r = 0.724 * t
+    return p(
+      0.19 + Math.cos(a) * r,
+      2.261 - 0.362 * t * t - 0.031 * t + 0.04 * Math.sin(a * 5) * t,
+      0.211 + Math.sin(a) * r,
     )
+  }
+  for (let j = 0; j < 20; j++) {
+    const tint = new Color(hue).lerp(new Color('#b2c0d1'), 0.81)
+    for (let k = 0; k < 4; k++) {
+      const l = k * 0.25,
+        u = l + 0.25
+      shield.quad(canopy(j, l), canopy(j + 1, l), canopy(j + 1, u), canopy(j, u), tint)
+      if (j % 2 === 0) b.rod(canopy(j, l), canopy(j, u), 0.0055, '#191e2c', 4, 0.0055, false)
+    }
+    if (j % 2 === 0) b.rod(p(0.19, 1.976, 0.211), canopy(j, 0.61), 0.0045, '#666771', 3, 0.0045, false)
+    b.rod(canopy(j, 1), canopy(j + 1, 1), 0.007, hue, 3, 0.007, false)
   }
 }

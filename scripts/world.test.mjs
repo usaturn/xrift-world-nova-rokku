@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrival, kiosks, walls } from '../src/layout.ts'
-import { score } from '../src/music.ts'
+import { readFileSync } from 'node:fs'
+import { loadImage } from '@napi-rs/canvas'
+import { arrival, kiosks, machines, walls } from '../src/layout.ts'
+import { duration, score } from '../src/music.ts'
 
 test('walk from spawn to both bankside lookouts, each terminal, the club and passage without falling', () => {
   const floors = walls.filter((w) => w[1] < 0),
@@ -27,14 +29,14 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
     ])
       queue.push([x + 0.2 * a, z + 0.2 * b])
   }
-  for (const [x, , z] of [
-    ...Object.values(kiosks),
-    [-8, 0, 15],
-    [8, 0, 15],
-    [-9, 0, -2],
-    [9, 0, -2],
-    [0, 0, -26],
-  ]) {
+  for (const [x, z] of machines) {
+    // Stand square to the cabinet at arm's length and approach either side of the display.
+    for (const offset of [-0.55, 0, 0.55]) {
+      const key = Math.round((x - Math.sign(x) * 1.5) * 5) + ',' + Math.round((z + offset) * 5)
+      assert.ok(reached.has(key), 'blocked vending machine at ' + key)
+    }
+  }
+  for (const [x, , z] of [...Object.values(kiosks), [-8, 0, 15], [8, 0, 15], [-9, 0, -2], [9, 0, -2], [0, 0, -26]]) {
     assert.ok(
       [...reached].some((key) => {
         const [a, b] = key.split(',').map(Number)
@@ -45,17 +47,26 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
   }
 })
 
-test('the live mix produces an audible change and does not clip', () => {
-  const { backing, vocal } = score(22050)
-  let energy = 0,
-    peak = 0
-  for (let i = 0; i < backing.length; i++) {
-    const mixed = backing[i] + vocal[i]
-    peak = Math.max(peak, Math.abs(mixed))
-    energy += vocal[i] ** 2
+test('rock loops are distinct, stereo, and leave headroom for the live guitar', () => {
+  const rate = 16000
+  const { backing, lead, arcade } = score(rate)
+  for (const track of [backing, lead, arcade]) {
+    assert.equal(track.length, 2 * rate * duration)
+    assert.ok(track.every(Number.isFinite))
   }
+  let energy = 0,
+    peak = 0,
+    difference = 0
+  for (let i = 0; i < backing.length; i++) {
+    const mixed = backing[i] + (lead[i] * 0.82) / 0.59
+    peak = Math.max(peak, Math.abs(mixed), Math.abs(arcade[i]))
+    energy += lead[i] ** 2
+    difference += (arcade[i] - backing[i]) ** 2
+  }
+  assert.ok(difference / backing.length > 0.001)
   assert.ok(energy / backing.length > 0.0001)
   assert.ok(peak > 0 && peak < 1)
+  for (const part of ['street', 'lead', 'arcade']) assert.ok(readFileSync('dist/band/' + part + '.mp3').length > 100000)
 })
 
 test('the federated entry can actually resolve the world with host-provided modules', async () => {
@@ -79,7 +90,7 @@ test('the federated entry can actually resolve the world with host-provided modu
   assert.equal(typeof factory().World, 'function')
 })
 
-test('all district meshes have finite coordinates and valid surface indices', async () => {
+test('all district meshes have finite coordinates and valid surface indices', async (t) => {
   const { createServer } = await import('vite')
   const vite = await createServer({
     configFile: false,
@@ -90,20 +101,98 @@ test('all district meshes have finite coordinates and valid surface indices', as
   try {
     const { district } = await vite.ssrLoadModule('/src/street.ts')
     const batches = district()
+    await t.test('wall fittings and floating ads leave the virtual clothing sign visible', async () => {
+      const { Mesh, Raycaster, Vector3 } = await import('three')
+      const sign = new Mesh(batches.ads)
+      const surfaces = [sign, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
+      const { rects, width, height } = JSON.parse(readFileSync('src/signs.json', 'utf8'))
+      const [left, top, w, h] = rects.shop
+      const { position, uv } = batches.ads.attributes
+      const corners = []
+      for (let i = 0; i < uv.count; i++) {
+        const x = uv.getX(i) * width - left
+        const y = (1 - uv.getY(i)) * height - top
+        if (x > 0 && x < w && y > 0 && y < h) corners.push(new Vector3().fromBufferAttribute(position, i))
+      }
+      assert.equal(corners.length, 4)
+      const center = corners.reduce((sum, point) => sum.add(point), new Vector3()).multiplyScalar(0.25)
+      for (const z of [-5.7, -8, -10.8]) {
+        const eye = new Vector3(0, 1.6, z)
+        for (const corner of corners) {
+          const direction = center.clone().lerp(corner, 0.6).sub(eye).normalize()
+          const hit = new Raycaster(eye, direction).intersectObjects(surfaces)[0]
+          assert.ok(hit?.object === sign, 'blocked shop sign from z=' + z)
+        }
+      }
+      for (const mesh of surfaces) mesh.material.dispose()
+    })
     for (const [name, geo] of Object.entries(batches)) {
       const vertices = geo.getAttribute('position').count
       assert.ok(vertices > 0, name)
-      for (const key of ['position', 'color', 'uv']) {
+      const display = name === 'screens' || name === 'ar'
+      for (const key of ['position', 'color', 'uv', ...(display ? ['second', 'third', 'schedule'] : [])]) {
         const attr = geo.getAttribute(key)
         assert.equal(attr.count, vertices, name)
         assert.ok(attr.array.every(Number.isFinite), name + '/' + key)
       }
+      if (display) {
+        const timing = geo.getAttribute('schedule')
+        const offsets = new Set()
+        for (let i = 0; i < vertices; i += 4) {
+          const frames = timing.getY(i)
+          assert.ok(frames === 2 || frames === 3)
+          offsets.add(timing.getX(i))
+          const corners = new Set()
+          for (const attribute of ['uv', 'second', 'third'].slice(0, frames)) {
+            const uv = geo.getAttribute(attribute)
+            corners.add([uv.getX(i), uv.getY(i)].join(','))
+            for (let k = i; k < i + 4; k++) {
+              assert.equal(timing.getY(k), frames)
+              assert.equal(timing.getX(k), timing.getX(i))
+              assert.ok(uv.getX(k) > 0 && uv.getX(k) < 1 && uv.getY(k) > 0 && uv.getY(k) < 1)
+            }
+          }
+          assert.equal(corners.size, frames)
+        }
+        assert.ok(offsets.size > 1)
+      }
       assert.equal(geo.index.count % 3, 0, name)
-      assert.ok(geo.index.array.every((index) => index < vertices), name)
+      assert.ok(
+        geo.index.array.every((index) => index < vertices),
+        name,
+      )
       geo.dispose()
     }
   } finally {
     await vite.close()
+  }
+})
+
+for (const name of ['signs', 'vending'])
+  test('packaged ' + name + ' graphics have separate sampling regions', async () => {
+    const atlas = JSON.parse(readFileSync('src/' + name + '.json', 'utf8'))
+    const art = await loadImage('dist/' + name + '.webp')
+    assert.equal(art.width, atlas.width)
+    assert.equal(art.height, atlas.height)
+    const areas = []
+    for (const [key, [x, y, w, h]] of Object.entries(atlas.rects)) {
+      assert.ok(x > 0 && y > 0 && w > 0 && h > 0 && x + w < art.width && y + h < art.height, key)
+      for (const [a, b, c, d] of areas) assert.ok(x + w < a || a + c < x || y + h < b || b + d < y, key)
+      areas.push([x, y, w, h])
+    }
+  })
+
+test('the landmark models are self contained', () => {
+  for (const asset of ['sensoji', 'skytree', 'drone']) {
+    const file = readFileSync('dist/' + asset + '.glb')
+    assert.equal(file.toString('ascii', 0, 4), 'glTF')
+    assert.equal(file.readUInt32LE(8), file.length)
+    const doc = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
+    assert.ok(doc.buffers.concat(doc.images || []).every((resource) => !resource.uri))
+    assert.ok(doc.nodes.some((node) => node.name.toLowerCase() === asset))
+    if (asset === 'drone') assert.equal(doc.nodes.filter((node) => node.name.startsWith('Rotor')).length, 4)
+    if (asset === 'skytree') assert.ok(doc.materials[0].emissiveTexture)
+    if (asset === 'sensoji') assert.notEqual(doc.meshes[0].primitives[0].attributes.COLOR_0, undefined)
   }
 })
 

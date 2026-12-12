@@ -1,12 +1,8 @@
 import { AudioLoader } from 'three'
-import { media } from './assets'
-import { useLoader } from '@react-three/fiber'
-import { useXRift } from '@xrift/world-components'
-
-import { useWorldAudio } from '@xrift/world-components'
-import { useFrame } from '@react-three/fiber'
+import { hasLead, media } from './assets'
+import { useFrame, useLoader } from '@react-three/fiber'
+import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useEffect, useRef } from 'react'
-import { score } from './music'
 type Mix = { enabled: boolean; live: boolean; chime: number; online: boolean }
 type Channel = 'rain' | 'rail' | 'street' | 'lead' | 'river' | 'arcade'
 type Rack = Record<Channel, GainNode>
@@ -17,10 +13,11 @@ function createRack(ctx: AudioContext, destination: AudioNode, clips: AudioBuffe
   const sources: AudioBufferSourceNode[] = []
   const nodes: AudioNode[] = []
   const start = ctx.currentTime + 0.24
-  function loop(channel: Channel, samples: Float32Array, frequency = 0) {
+  const noise = Float32Array.from({ length: rate * 5 }, () => Math.random() * 2 - 1)
+  function loop(channel: Channel, frequency = 0) {
     const clip = clips[channels.indexOf(channel)]
-    const buffer = clip ?? ctx.createBuffer(1, samples.length, rate)
-    if (!clip) buffer.getChannelData(0).set(samples)
+    const buffer = clip ?? ctx.createBuffer(1, noise.length, rate)
+    if (!clip) buffer.getChannelData(0).set(noise)
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.loop = true
@@ -35,22 +32,19 @@ function createRack(ctx: AudioContext, destination: AudioNode, clips: AudioBuffe
       nodes.push(filter)
     } else source.connect(gain)
     gain.connect(destination)
-    source.start(Math.max(ctx.currentTime, start))
     nodes.push(gain)
     sources.push(source)
     return gain
   }
-  const noise = Float32Array.from({ length: rate * 5 }, () => Math.random() * 2 - 1)
-  const { backing, vocal } = score(rate)
   const rack = {
-    rain: loop('rain', noise, 5600),
-    river: loop('river', noise, 500),
-    rail: loop('rail', noise, 220),
-    street: loop('street', backing),
-    lead: loop('lead', vocal),
-    arcade: loop('arcade', vocal, 1500),
+    rain: loop('rain', 5600),
+    river: loop('river', 500),
+    rail: loop('rail', 220),
+    street: loop('street'),
+    lead: loop('lead'),
+    arcade: loop('arcade'),
   }
-  if (!media.arcade) sources[sources.length - 1].playbackRate.value = 1.5
+  for (const source of sources) source.start(start)
   return {
     rack,
     dispose: () => {
@@ -105,14 +99,13 @@ export function Sound({ enabled, live, chime, online }: Mix) {
     const { x, z } = camera.position
     const near = (a: number, b: number, r: number) => 1 / (1 + ((a - x) ** 2 + (b - z) ** 2) / r ** 2)
     const ctx = getContext()
-    const mix = (key: Channel, level: number) =>
-      bus.current![key].gain.setTargetAtTime(level, ctx.currentTime, 0.15)
+    const mix = (key: Channel, level: number) => bus.current![key].gain.setTargetAtTime(level, ctx.currentTime, 0.15)
     const club = near(9, -2, 5)
     mix('rain', 0.052 - 0.04 * club)
     mix('river', near(0, 17, 8) * 0.24)
     mix('rail', near(-4, 4, 5) * (0.08 + 0.6 * Math.pow(0.5 + 0.5 * Math.cos(clock.elapsedTime * 0.48), 10)))
     mix('street', club * (live ? 0.59 : 0.28) + (online ? 0.24 * near(-3, -9.67, 3) : 0))
-    mix('lead', live && (!media.street || media.lead) ? club * 0.82 : 0)
+    mix('lead', live && hasLead ? club * 0.82 : 0)
     mix('arcade', online ? near(5, -20, 4) * 0.4 : 0)
   })
   return null

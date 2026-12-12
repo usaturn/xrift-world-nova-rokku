@@ -1,4 +1,5 @@
 import * as T from 'three'
+import atlas from './signs.json'
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 
@@ -175,22 +176,82 @@ export function Vapour() {
 
 // Opaque printed glass covers both physical signs and the addressable panels.
 // Derivatives fade diode lines and small water beads before they start to flicker.
-export function Lightbox({ map }: { map: T.Texture }) {
-  const uniforms = useMemo(() => ({ art: { value: map } }), [map])
+export function Lightbox({
+  map,
+  cycle = false,
+  programme,
+}: {
+  map: T.Texture
+  cycle?: boolean
+  programme?: T.Texture
+}) {
+  const uniforms = useMemo(() => {
+    const [x, y, w, h] = atlas.rects.audition
+    return {
+      art: { value: map },
+      seconds: { value: 0 },
+      programme: { value: programme },
+      audition: {
+        value: new T.Vector4(x / atlas.width, 1 - (y + h) / atlas.height, w / atlas.width, h / atlas.height),
+      },
+    }
+  }, [map, programme])
+  useFrame(({ clock }) => {
+    if (cycle || programme) uniforms.seconds.value = clock.elapsedTime
+  }, -1)
   return (
     <shaderMaterial
       vertexColors
-      side={T.DoubleSide}
+      side={cycle ? T.FrontSide : T.DoubleSide}
       uniforms={uniforms}
-      vertexShader={vertex}
+      defines={cycle ? { CAROUSEL: 1 } : programme ? { PROGRAMME: 1 } : {}}
+      vertexShader={
+        cycle
+          ? `
+        attribute vec2 second,third,schedule;
+        uniform float seconds;
+        varying vec2 st,nextFrame;
+        varying float blend;
+        varying vec3 p,pigment;
+        void main(){
+          float slot=mod((seconds+schedule.x)/7.2,schedule.y);
+          st=slot<1.?uv:(slot<2.?second:third);
+          nextFrame=slot<1.?second:(slot<2. && schedule.y>2.?third:uv);
+          blend=smoothstep(5.8,7.2,7.2*fract(slot));
+          pigment=color;
+          vec4 world=modelMatrix*vec4(position,1.);
+          p=world.xyz;
+          gl_Position=projectionMatrix*viewMatrix*world;
+        }
+      `
+          : vertex
+      }
       fragmentShader={`
     varying vec2 st;
     varying vec3 p,pigment;
     uniform sampler2D art;
+    #ifdef PROGRAMME
+      uniform sampler2D programme;
+      uniform vec4 audition;
+      uniform float seconds;
+    #endif
+    #ifdef CAROUSEL
+      varying vec2 nextFrame;
+      varying float blend;
+    #endif
     ${field}
     void main(){
       vec2 q=vec2(p.x+p.z,p.y);
       vec3 ink=texture2D(art,st).rgb*pigment;
+      #ifdef PROGRAMME
+        float delay=p.x>7.?(p.z>0.?5.:10.):0.;
+        float t=mod(seconds+delay,19.2);
+        float amount=smoothstep(10.6,12.,t)-smoothstep(17.8,19.2,t);
+        ink=mix(ink,texture2D(programme,audition.xy+st*audition.zw).rgb,amount);
+      #endif
+      #ifdef CAROUSEL
+        ink=mix(ink,texture2D(art,nextFrame).rgb*pigment,blend);
+      #endif
       float distanceFade=1.-smoothstep(.005,.024,length(fwidth(q)));
       float brights=dot(ink,vec3(.26,.57,.17));
       float line=.93+.07*sin(781.*q.y)*distanceFade;

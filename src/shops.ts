@@ -1,5 +1,7 @@
+import { vending } from './VendingMachine'
 import { counter, subway } from './workshop'
-import { machines, media } from './assets'
+import { media } from './assets'
+import { machines } from './layout'
 
 import { City, side, type Tile } from './build'
 
@@ -13,13 +15,7 @@ function lantern(c: City, x: number, y: number, z: number) {
   b.rod([x, y - 0.38, z], [x, y + 0.38, z], 0.116, black, 10)
   for (let k = -4; k <= 4; k++) {
     const h = y + 0.064 * k
-    b.rod(
-      [x, h - 0.03, z],
-      [x, h + 0.03, z],
-      0.154 - k * k * 0.0027,
-      Math.abs(k) > 2 ? '#cb4c1a' : '#ffac48',
-      16,
-    )
+    b.rod([x, h - 0.03, z], [x, h + 0.03, z], 0.154 - k * k * 0.0027, Math.abs(k) > 2 ? '#cb4c1a' : '#ffac48', 16)
   }
   for (const h of [-0.312, 0.312]) b.rod([x, y + h - 0.03, z], [x, y + h + 0.03, z], 0.141, '#281513', 12)
   for (const a of [0, 1.61, 3.14, 4.69]) {
@@ -42,7 +38,7 @@ function stall(c: City) {
     b.box(3.14, 2.44, z, 0.055, 0.05, 0.3, '#ffc056')
   }
   c.panel('food', 4.14, 2.63, 5.81, 2.34, 0.58, 0, gold)
-  c.panel('food', 2.76, 2.66, 3.65, 3.74, 0.55, -side, gold)
+  c.panel('flavours', 2.76, 2.66, 3.65, 3.74, 0.55, -side, gold)
   for (const z of [2.12, 3.04, 4.26, 5.18]) lantern(c, 3.23, 1.8, z)
   c.lamp(3.09, 1.45, 3.74, 4.3, 2.55, '#ff7e2b', -side)
   b.box(3.95, 1.14, 3.3, 1, 0.06, 2.36, black)
@@ -95,48 +91,37 @@ function passage(c: City) {
   }
   c.lamp(-4.24, 1.68, 5.74, 3.7, 4, cyan)
 }
-function vending(c: City, x: number, z: number) {
-  const b = c.solid,
-    dir = -Math.sign(x)
-  b.box(x, 1.05, z, 0.94, 2.1, 1.64, '#651f33')
-  for (const k of [-1, 1]) {
-    c.rain.panel('wall', x, 1.05, z + k * 0.822, 0.929, 2.09, k > 0 ? 0 : Math.PI, '#cb5347')
-    c.signs.card(x, 1.57, z + k * 0.83, 0.58, 0.81, k > 0 ? 0 : Math.PI, 'fuel')
-    c.rain.panel('grille', x, 0.272, z + k * 0.83, 0.719, 0.319, k > 0 ? 0 : Math.PI, '#6c5162')
-  }
-  c.rain.panel('scanner', x + 0.481 * dir, 0.508, z, 1.52, 0.925, dir * side)
-  for (const k of [-1, 1]) b.box(x + dir * 0.487, 1.39, z + 0.766 * k, 0.139, 1.35, 0.048, steel)
-  b.box(x + 0.53 * dir, 2.025, z, 0.11, 0.071, 1.539, '#ecfeff')
-  b.box(x + 0.49 * dir, 1.52, z, 0.08, 0.87, 1.48, '#8ef4ff')
-  for (let j = 0; j < 7; j++)
-    for (let k = 0; k < 3; k++) {
-      const h = 1.17 + k * 0.28,
-        a = x + 0.55 * dir,
-        d = z - 0.6 + j * 0.2
-      b.rod([a, h, d], [a, h + 0.18, d], 0.068, ['#931932', '#137992', steel, '#ab560c'][(j + k) % 4], 10)
-      for (const y of [h + 0.02, h + 0.136]) b.rod([a, y, d], [a, y + 0.016, d], 0.069, '#d3d9b4', 8)
-      b.box(a + 0.067 * dir, h - 0.038, d, 0.054, 0.02, 0.106, k % 2 ? red : cyan)
-      b.box(a, h - 0.04, d, 0.18, 0.047, 0.2, black)
-    }
-  b.box(x + 0.51 * dir, 0.36, z, 0.08, 0.25, 0.92, black)
-  b.box(x + 0.51 * dir, 0.81, z - 0.53, 0.1, 0.18, 0.21, gold)
-  c.lamp(x + 0.72 * dir, 1.52, z, 2.4, 2.4, cyan, dir * side)
-}
 export function market(c: City) {
   const { solid: b } = c
   stall(c)
   counter(c)
   subway(c)
   passage(c)
-  if (!media.vending) for (const [x, z] of machines) vending(c, x, z)
+  if (!media.vending) machines.forEach(([x, z], i) => vending(c, x, z, i))
   for (let j = 0; j < 12; j++)
     for (const s of [-1, 1]) {
       c.signs.floor(s * 2.27, 5 - j * 2.62, 1.02, ('star' + ((j + (s + 1)) % 4)) as Tile)
     }
   // A clear sightline west through a passage towards the temple.
-  for (const s of [-1, 1]) b.box(-14, 1.86, -2 + s * 2.68, 16, 4, 0.24, steel)
+  for (const s of [-1, 1]) {
+    b.box(-10.36, 1.86, -2 + s * 2.68, 8.9, 4, 0.24, steel)
+    const z = -2 + s * 2.42
+    b.box(-17.91, 0.28, z, 6.46, 0.56, 0.29, '#392c40')
+    b.box(-17.91, 0.93, z, 6.46, 0.117, 0.13, '#ab3320')
+    b.box(-17.91, 3.12, z, 6.46, 0.115, 0.14, '#9d3026')
+    for (const x of [-14.89, -16.74, -18.59, -20.44]) {
+      b.box(x, 1.56, z, 0.116, 3.12, 0.116, '#91302e')
+      b.box(x, 1.15, z, 0.184, 0.07, 0.184, gold)
+      b.box(x, 0.4, z, 0.239, 0.8, 0.239, steel)
+    }
+  }
   for (let k = 0; k < 8; k++) {
-    for (const s of [-1, 1]) lantern(c, -6.4 - k * 1.85, 2.52, -2 + s * 2.39)
+    for (const s of [-1, 1]) {
+      const x = -6.4 - k * 1.85,
+        z = -2 + s * 2.34
+      lantern(c, x, 2.52, z)
+      b.rod([x, 2.9, z], [x, 3.12, z], 0.014, black)
+    }
   }
   for (let i = 0; i < 3; i++) b.box(-11, 0.77 + i * 0.19, -2, 0.14, 0.075, 5.35, i === 2 ? gold : steel)
   for (const z of [-4.46, -2, 0.46]) b.box(-11, 0.6, z, 0.17, 1.2, 0.17, steel)
@@ -148,17 +133,18 @@ export function market(c: City) {
     }
   for (const s of [-1, 1]) {
     b.box(-12, 0.61, -2 + s * 2.36, 12, 0.1, 0.12, '#eb6641')
-    b.box(-23, 2.6, -2 + s * 2.4, 0.56, 5.2, 0.57, '#cc2832')
-    b.box(-23, 4.88, -2, 1, 0.56, 8.6, '#ec4130')
-    b.box(-23, 5.34, -2, 1.33, 0.37, 9.18, black)
-    b.box(-23, 3.77, -2, 1, 0.32, 7.6, '#d34035')
-    b.box(-25, 1.72, -2 + s * 7, 9, 3.5, 9, '#421e37')
-    c.lamp(-22.61, 3.22, -2 + s * 2.4, 3.5, 6, '#ff442f', side)
+    c.lamp(-21.14, 3.75, -2 + s * 1.79, 4.35, 2.5, '#b83136', side)
+    for (let j = 0; j < 6; j++) {
+      const xx = -24.9 - j * 2.45
+      b.box(xx, 1.11, -2 + s * 2.7, 2.37, 2.22, 2.18, j % 2 ? '#88302f' : '#34304b')
+      b.box(xx, 2.28, -2 + s * 2.52, 2.46, 0.21, 2.65, '#111932')
+      b.box(xx, 2.1, -2 + s * 1.38, 2.29, 0.11, 0.12, j % 2 ? '#ee4e29' : '#fdaf54')
+      lantern(c, xx + 0.71, 1.73, -2 + s * 1.32)
+    }
   }
-  for (let j = 0; j < 9; j++)
-    b.rod([-22, 1.98 + j * 0.17, -2], [-22, 2.14 + j * 0.17, -2], 0.82 - 0.017 * (j - 4) ** 2, '#f02422', 16)
-  b.rod([-22, 3.51, -2], [-22, 3.78, -2], 0.47, black)
-  c.panel('park', -10.92, 0.84, -2, 2.4, 0.74, side)
+  c.lamp(-21.82, 2.62, -2, 3.48, 3.74, '#ff4327', side)
+  b.box(-44, -0.24, -2, 48, 0.42, 25, '#27243a')
+  c.panel('park', -10.81, 0.84, -2, 2.4, 0.74, side)
   // Promenade
   b.box(0, -0.77, 16.74, 128, 1.48, 0.5, steel)
   for (let j = -12; j <= 12; j++) {
@@ -191,12 +177,7 @@ export function market(c: City) {
   for (let i = 0; i < 24; i++) {
     const a = (i * Math.PI) / 12,
       t = a + Math.PI / 12
-    b.rod(
-      [-9 + Math.cos(a) * 8, 9 + Math.sin(a) * 8, -42],
-      [-9 + Math.cos(t) * 8, 9 + Math.sin(t) * 8, -42],
-      0.13,
-      red,
-    )
+    b.rod([-9 + Math.cos(a) * 8, 9 + Math.sin(a) * 8, -42], [-9 + Math.cos(t) * 8, 9 + Math.sin(t) * 8, -42], 0.13, red)
     b.rod([-9, 9, -42], [-9 + Math.cos(a) * 8, 9 + Math.sin(a) * 8, -42], 0.063, cyan)
     if (i % 2 === 0) b.box(-9 + Math.cos(a) * 8, 8.7 + Math.sin(a) * 8, -42, 1.25, 1, 1.3, gold)
   }

@@ -1,6 +1,9 @@
+import { AdDrone, Skytree } from './Sky'
+import { Sensoji } from './Sensoji'
+import { VendingGlass } from './VendingMachine'
 import { visibility } from './visibility'
 import { Beams } from './venue'
-import { machines, media } from './assets'
+import { media } from './assets'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 import { Interactable, SpawnPoint, useXRift } from '@xrift/world-components'
@@ -10,8 +13,9 @@ import { useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import * as T from 'three'
 import { district } from './street'
 import { Batch, side, type Tile } from './build'
-import { kiosks, arrival, walls, type Point } from './layout'
+import { kiosks, arrival, machines, walls, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
+import { Passersby, StreetProps } from './Valley'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
 
@@ -65,8 +69,7 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
     b.box(0, 0, -0.114, 0.884, 0.47, 0.12, '#263045')
     for (const s of [-1, 1]) {
       b.box(s * 0.566, 0, -0.007, 0.046, 0.575, 0.174, '#65717b')
-      for (const j of [-1, 1])
-        b.rod([s * 0.565, j * 0.24, 0.083], [s * 0.565, j * 0.24, 0.091], 0.012, '#101627')
+      for (const j of [-1, 1]) b.rod([s * 0.565, j * 0.24, 0.083], [s * 0.565, j * 0.24, 0.091], 0.012, '#101627')
       b.box(s * 0.566, 0.04, 0.082, 0.02, 0.116, 0.009, s === 1 ? '#53edda' : '#ff8633')
     }
     return b.finish()
@@ -91,8 +94,7 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
 function Motion({ online, live }: { online: boolean; live: boolean }) {
   const pendant = useRef<T.Group>(null),
     show = useRef<T.Group>(null),
-    bars = useRef<T.Group>(null),
-    drone = useRef<T.Group>(null)
+    bars = useRef<T.Group>(null)
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
     if (pendant.current) {
@@ -103,36 +105,11 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
     bars.current?.children.forEach((o, i) => {
       o.scale.y =
         0.05 +
-        (live ? 0.77 : 0.19) *
-          (0.55 + 0.43 * Math.sin(i * 0.79 + t * 6)) *
-          (0.8 + 0.2 * Math.cos(t * Math.PI * 4))
+        (live ? 0.77 : 0.19) * (0.55 + 0.43 * Math.sin(i * 0.79 + t * 6)) * (0.8 + 0.2 * Math.cos(t * Math.PI * 4))
     })
-    if (drone.current) {
-      drone.current.position.set(
-        1.7 * Math.sin(t * 0.4),
-        7.43 + 0.72 * Math.cos(t * 0.54),
-        -7 + 18 * Math.sin(t * 0.233),
-      )
-    }
   })
   return (
     <>
-      <group ref={drone}>
-        <mesh>
-          <boxGeometry args={[0.8, 0.25, 0.57]} />
-          <meshBasicMaterial color="#556787" />
-        </mesh>
-        <mesh position={[0, -0.1, 0.29]}>
-          <boxGeometry args={[0.67, 0.088, 0.05]} />
-          <meshBasicMaterial color={offWhite} />
-        </mesh>
-        {[-1, 1].map((s) => (
-          <mesh key={s} position={[s * 0.5, 0, 0]} rotation-x={side}>
-            <torusGeometry args={[0.29, 0.045, 5, 22]} />
-            <meshBasicMaterial color={s === 1 ? '#ff3545' : '#3cffff'} />
-          </mesh>
-        ))}
-      </group>
       {online && (
         <group ref={pendant} position={[-4.89, 1.35, -8.16]}>
           <mesh>
@@ -171,14 +148,22 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
 
 function Rokku() {
   const { baseUrl } = useXRift()
-  const [atlas, poster, textures, plants, rain] = useLoader(T.TextureLoader, [
+  const [atlas, poster, textures, plants, rain, asphalt, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
     baseUrl + 'market.webp',
     baseUrl + 'plants.webp',
     baseUrl + 'rain.webp',
+    baseUrl + 'valley/asphalt.webp',
+    ...(media.vending ? [] : [baseUrl + 'vending.webp']),
   ])
+  asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
+  asphalt.anisotropy = 4
   for (const t of [atlas, poster, textures, plants, rain]) t.colorSpace = T.SRGBColorSpace
+  if (labels) {
+    labels.colorSpace = T.SRGBColorSpace
+    labels.anisotropy = 4
+  }
   atlas.anisotropy = rain.anisotropy = textures.anisotropy = 4
   const city = useMemo(district, [])
   useEffect(
@@ -224,7 +209,21 @@ function Rokku() {
   return (
     <>
       <group ref={source}>
-        {media.vending && <Machines path={baseUrl + media.vending} />}
+        <StreetProps />
+        <Skytree />
+        <Sensoji atlas={atlas} />
+        {media.vending ? (
+          <Machines path={baseUrl + media.vending} />
+        ) : (
+          <>
+            <mesh geometry={city.labels}>
+              <Lightbox map={labels} />
+            </mesh>
+            <mesh geometry={city.glass}>
+              <VendingGlass />
+            </mesh>
+          </>
+        )}
         <mesh geometry={city.grove} renderOrder={3}>
           <Surface textures={plants} kind="leaves" />
         </mesh>
@@ -240,8 +239,11 @@ function Rokku() {
         <mesh geometry={city.signs}>
           <Lightbox map={atlas} />
         </mesh>
+        <mesh geometry={city.screens}>
+          <Lightbox map={atlas} cycle />
+        </mesh>
         <mesh geometry={city.posters}>
-          <Lightbox map={poster} />
+          <Lightbox map={poster} programme={atlas} />
         </mesh>
         <mesh geometry={city.light}>
           <Glow />
@@ -257,6 +259,9 @@ function Rokku() {
             <mesh geometry={city.ads}>
               <Lightbox map={atlas} />
             </mesh>
+            <mesh geometry={city.ar}>
+              <Lightbox map={atlas} cycle />
+            </mesh>
             <mesh geometry={city.aura}>
               <Glow />
             </mesh>
@@ -268,7 +273,8 @@ function Rokku() {
       <mesh geometry={city.air}>
         <Vapour />
       </mesh>
-      <Pavement rain={rain} source={source} online={online} />
+      {online && <Passersby rain={rain} />}
+      <Pavement rain={rain} asphalt={asphalt} source={source} online={online} />
       <Pad id="ad" {...ad} />
       <Pad id="adWest" yaw={side} {...ad} />
       <Pad id="adNorth" {...ad} />
@@ -296,6 +302,7 @@ function Rokku() {
       <Pad id="band" yaw={-side} {...music} />
       <Pad id="mix" yaw={-side} {...music} />
       <Beams live={live} />
+      <AdDrone atlas={atlas} online={online} />
       <Motion online={online} live={live} />
       <Suspense fallback={null}>
         <Sound enabled={sound} live={live} chime={chime} online={online} />
