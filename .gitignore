@@ -22,3 +22,6 @@ dist
 __pycache__/
 *.swp
 .xrift
+
+# Locally licensed replacement media
+/public/local/

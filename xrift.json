@@ -1,8 +1,8 @@
 {
   "world": {
     "distDir": "./dist",
-    "title": "サンプルワールド",
-    "description": "React Three FiberとRapierで作られたサンプルワールドです",
+    "title": "トーキョーN◎VA ｜ 六区 雨の残響",
+    "description": "非公式ファンワールド。墨田川の岸から、雨のアサクサ六区へ。街頭端末で電脳広告を切り替えて、ライブハウスの音を追ってみてください。",
     "thumbnailPath": "thumbnail.png",
     "buildCommand": "npm run build",
     "ignore": [
@@ -26,11 +26,11 @@
     ],
     "physics": {
       "gravity": 9.81,
-      "allowInfiniteJump": true
+      "allowInfiniteJump": false
     },
     "camera": {
-      "near": 0.1,
-      "far": 1000
+      "near": 0.05,
+      "far": 600
     }
   }
 }

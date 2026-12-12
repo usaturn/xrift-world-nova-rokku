@@ -1,160 +1,53 @@
-# XRift World Template
+# トーキョーN◎VA ｜ 六区 雨の残響
 
-XRiftで動作するWebXRワールドを作成するための公式テンプレートです。
+雨のアサクサ六区を歩く、非公式のXRiftファンワールドです。正面の門をくぐると、路上ライブとゲームセンターの音が重なります。最初の角で電脳広告を切り、さっきまで人だかりのあった場所をもう一度見てください。
 
-## 概要
+![雨の六区と商店街の入口](public/thumbnail.png)
 
-このテンプレートは、XRift CLIで新しいワールドプロジェクトを作成する際に使用されます。React Three Fiber、Rapier物理エンジン、Three.jsを使用した3Dワールドの基本構成がセットアップ済みで、すぐに開発を始められます。
+## 起動
 
-## このテンプレートに含まれる機能
+Node.js 24 と npm で動作を確認しています。素材を追加しなくても体験できます。
 
-- **React Three Fiber**: Reactコンポーネントとして3Dシーンを構築
-- **Rapier物理エンジン**: リアルな物理演算（衝突判定、重力など）
-- **Three.js**: WebGLベースの3Dグラフィックス
-- **Module Federation**: XRiftプラットフォームでの動的読み込み対応（`three/addons` を shared 依存として利用可能）
-- **TypeScript**: 型安全な開発環境
-- **サンプルワールド**: 物理演算やオブジェクト配置の実装例
-
-## 使い方
-
-### 1. XRift CLIをインストール
-
-```bash
-npm install -g @xrift/cli
-```
-
-### 2. XRiftにログイン
-
-```bash
-xrift login
-```
-
-### 3. 新しいワールドプロジェクトを作成
-
-```bash
-xrift create world my-world
-```
-
-### 4. 開発サーバーを起動
-
-```bash
-cd my-world
-npm install
+```sh
+npm ci
 npm run dev
 ```
 
-ブラウザで http://localhost:5173 を開くと、一人称視点でワールドを確認できます。
+端末に表示されるローカルURLを開いてください。PCでは画面をクリックして視点操作を開始し、WASDで移動します。近くの端末を画面中央に合わせてクリックすると操作できます。Escでマウスを解放します。タッチ操作では左のスティックで移動し、画面のドラッグで視線を合わせて「インタラクト」を押します。ブラウザで音が出ないときは画面に触れてから音響端末を一度オフにしてオンにしてください。
 
-| 操作 | キー |
-|------|------|
-| 視点操作 | 画面クリックでマウスロック → マウス移動 |
-| 移動 | W / A / S / D |
-| 上昇 / 下降 | E・Space / Q |
-| インタラクト | 照準を合わせてクリック |
-| マウスロック解除 | ESC |
+## 散策
 
-### 5. ビルド
+- **墨田川の岸**　入場地点で振り返ると南です。欄干まで歩くと、橋の東に広がるマヨイガモリと巨大な食虫植物が見えます。
+- **六区の入口**　北を向いて左の地下連絡口がリニア方面です。階段の先は地下で、改札から先は見学範囲外です。そばの端末で電脳広告と音響を切り替えられます。右の屋台では注文するたびにニンキョウ焼きの中身が変わります。ゲーム内で実際に課金されることはありません。
+- **最初の十字路**　左の提灯は浅草寺方面。右の大型ポスターの下にライブハウス「ストリーム」があります。入口と店内の端末は連動します。試聴を始めると音とステージの演出が変わります。
+- **星の歩道**　さらに北にバーグラーレコード、ハーポドライブの順で店先が続きます。空き店舗と路上の演奏は電脳表示の状態で変わります。切り替えは来場者ごとに独立し、退場すると初期化されます。
 
-```bash
-npm run build
-```
+地図の方角と施設の並びをもとに距離を縮めた小さな街区です。道幅、建物の意匠、連絡口、店内、広告や楽曲はこのワールド用の創作です。川の向こうや、北西の花やしき、北のN◎VAスカイツリー、西の寺院は遠景です。
 
-## 開発コマンド
+## 素材の差し替え
 
-```bash
-# 開発サーバー起動（ホットリロード有効）
-npm run dev
+サーバーを停止し、使いたいファイルだけを `public/local/` に置いて再起動します。ビルドする場合は配置後に `npm run build` を実行します。元に戻すには対象をフォルダの外へ移して再起動します。
 
-# プロダクションビルド
-npm run build
+| ファイル | 用途と形式 |
+| --- | --- |
+| `poster.webp` | 縦横比 3 対 2 の縦長ポスター。表通りと店内で共用 |
+| `vending.glb` | 自販機3台。Y軸が上、正面が+Z。テクスチャ内蔵、圧縮拡張なしの静的GLB。幅1.64m・高さ2.1m・奥行き0.94mの枠に収めて接地 |
+| `rain.mp3` | 街全体の雨。店内では小さくなる |
+| `rail.mp3` | 地下からの走行音。リニアの連絡口付近で約13秒ごとに強まる |
+| `river.mp3` | 欄干に近づくと聞こえる水音 |
+| `arcade.mp3` | 北のゲームセンターの電脳音 |
+| `street.mp3` | ライブハウスと路上の伴奏。完成曲を使う場合はこの1本でよい |
+| `lead.mp3` | 試聴時に重なる追加トラック。伴奏と同じテンポ・尺・開始位置に合わせる。標準曲は120 BPMで16秒 |
 
-# ビルド結果のプレビュー
-npm run preview
+音はすべて繰り返します。接続部分が自然なループ用のファイルを推奨します。ステージの動きは規定テンポの演出です。音量はXRiftのワールド音量に従います。
 
-# TypeScript型チェック
-npm run typecheck
-```
+`public/local/` はGitの対象外です。**フォルダ内のファイルはビルド時に配布物へ入ります。** 素材の利用条件を確認し、使うファイルだけを置いてください。ダウンロードした原本一式、プロジェクトファイル、証明書等は置かないでください。
 
-## 物理設定（physics）
+## 制作と検証
 
-xrift.jsonの`world.physics`セクションでワールドの物理動作をカスタマイズできます。
+- 看板は `scripts/signs.mjs` とシステム書体 IPAGothic / DejaVu Sans を使って作成しました。作り直すときだけ両書体を導入し、`npm run signs` を実行します。看板画像と座標表を一緒に更新してください。
+- 大型ポスターはこの作品用に画像生成で制作しました。建物、植生、電脳像は手続き的に構築し、音は波形から合成しています。書籍のページ画像や本文、既存作品の映像、第三者の販売素材は含めていません。
+- `npm run typecheck` で型を確認し、`npm run build` のあと `node --test scripts/*.test.mjs` で通行範囲、音声、配布モジュール、判定処理を確認します。XRift CLI がある環境では `./scripts/verify.sh` で依存関係の再導入から `xrift check` まで実行できます。
+- 配布版は `dist/remoteEntry.js` を入口にXRiftが読み込みます。開発画面は `npm run dev` で開きます。検証コマンドはアップロードを行いません。
 
-| 設定 | 型 | デフォルト | 説明 |
-|------|-----|---------|------|
-| `gravity` | number | 9.81 | 重力の強さ |
-| `allowInfiniteJump` | boolean | true | 無限ジャンプを許可するか |
-| `allowFly` | boolean | true | 浮遊モード（フライモード）を許可するか |
-| `respawnThreshold` | number | -10 | この高さ（Y 座標）を下回るとスポーン地点へ戻す。スポーン地点より低くする |
-
-### 例：アスレチックワールド（無限ジャンプ禁止）
-
-```json
-{
-  "world": {
-    "physics": {
-      "allowInfiniteJump": false
-    }
-  }
-}
-```
-
-### 例：低重力ワールド
-
-```json
-{
-  "world": {
-    "physics": {
-      "gravity": 3.0
-    }
-  }
-}
-```
-
-## AI Agent Skills
-
-AIコーディングエージェントを使ってワールドを制作する場合、以下のコマンドでXRiftワールド制作に必要な情報をエージェントに取り込めます。
-
-```bash
-npx skills add WebXR-JP/xrift-skills
-```
-
-対応エージェント: Claude Code, Cursor, Copilot, Codex 等（40以上）
-
-## ドキュメント
-
-ワールド開発の詳細（アセットの読み込み、SpawnPoint、Interactable、useInstanceStateなど）については、公式ドキュメントをご覧ください。
-
-**[docs.xrift.net](https://docs.xrift.net)**
-
-## 関連リンク
-
-- [xrift-world-components](https://github.com/WebXR-JP/xrift-world-components) - ワールド開発用コンポーネントライブラリ
-- [xrift-cli](https://github.com/WebXR-JP/xrift-cli) - XRift CLI
-- [XRift](https://xrift.net) - XRiftプラットフォーム
-
-## サポート
-
-- Issues: [GitHub Issues](https://github.com/WebXR-JP/xrift-world-template/issues)
-
-## ライセンス
-
-MIT
-
-## agent-workspace での開発
-
-このリポジトリは [usaturn/agent-workspace](https://github.com/usaturn/agent-workspace) の `repo-create` の `xrift-world` profile で、XRift の公式テンプレートから作りました。ここより上はテンプレートの README のままです。開発は agent-workspace の登録プロジェクトとして行い、登録後は agent-workspace の `.agents/projects/xrift-world-nova-rokku.md` の規則を、このリポジトリの `AGENTS.md`・`CLAUDE.md` より優先します。
-
-- リポジトリ: `usaturn/xrift-world-nova-rokku`。XRift のプロジェクト名（`package.json` など）: `xrift-world-nova-rokku`（XRift CLI は小文字の英数字とハイフンの名前しか受け付けないため、リポジトリ名から作りました）
-- テンプレートと版: `scripts/template-assets.json` の `template` と `cli`
-- 検証入口: `./scripts/verify.sh`（空白の検査、テンプレートの資産の確認、依存の導入、型チェック、`dist/` を消してからのビルド、`xrift check`。警告も失敗にする）。npm への接続が必要で、XRift の認証は不要
-- 開発サーバー: `npm ci` の後に `npm run dev`。表示された `Local:` の URL を開き、Ctrl-C で止める
-
-### テンプレートの資産（画像など）
-
-初回 commit はテキストのファイルだけなので、テンプレートの画像などのバイナリは入っていません。一覧は `scripts/template-assets.json` の `assets` にあり、揃うまで検証入口は失敗します。作成後に次の手順で足します。
-
-1. `node scripts/template-assets.mjs restore` を実行する（同じ版のテンプレートを一時ディレクトリに生成し、内容が一覧と一致するものだけを写す。既にあるファイルは変えない）
-2. 写したファイルを commit する
-3. `./scripts/verify.sh` が通ることを確かめてから、通常の PR で取り込む
-
-資産は差し替えてかまいません。検証入口は、一覧のパスがあり `HEAD` に commit されていることだけを確かめます。パスを変えるときは `scripts/template-assets.json` の `assets` も直します。
+本作は『トーキョーN◎VA』の非公式二次創作です。原作の名称・設定に関する権利は各権利者に帰属します。

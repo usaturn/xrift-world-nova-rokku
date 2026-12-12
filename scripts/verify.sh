@@ -5,11 +5,15 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 git diff --check "$(git hash-object -t tree /dev/null)" HEAD
 node scripts/template-assets.mjs check
+for file in public/signs.webp public/reverb.png; do
+  test -s "$file" && git cat-file -e "HEAD:$file" || { echo "missing or uncommitted $file" >&2; exit 1; }
+done
 npm ci --no-audit --no-fund
 npm run typecheck
 node --test scripts/check-report.test.mjs
 rm -rf -- dist
 npm run build
+node --test scripts/world.test.mjs
 
 report="$(mktemp)"
 trap 'rm -f -- "$report"' EXIT
