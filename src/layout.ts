@@ -1,0 +1,83 @@
+export type Point = [number, number, number]
+export type Wall = [number, number, number, number, number, number]
+export const arrival: Point = [0, 0.01, 11.6]
+export const machines = [
+  [4.91, -12],
+  [-4.85, -18],
+  [-4.85, 9.8],
+] as const
+// Shops with a condenser shelf above the lightbox. Shared by the wall, lamps and models.
+export const shelves = [
+  [-1, 0],
+  [1, 0],
+  [1, 3],
+] as const
+export function isVirtualShop(side: number, bay: number) {
+  return side === -1 && bay === 3
+}
+export function aboveAwning(side: number, bay: number) {
+  if (isVirtualShop(side, bay)) return true
+  return shelves.some(([s, i]) => s === side && i === bay)
+}
+export const poles = [
+  [
+    [-3.38, -24],
+    [-3.38, -12],
+    [-3.38, 0],
+  ],
+  [
+    [3.38, -24],
+    [3.38, -13.42],
+    [5.38, 0],
+  ],
+] as const
+export const kiosks = {
+  ad: [-2.17, 1.35, 4.52],
+  audio: [-2.17, 0.84, 4.52],
+  adWest: [-4.58, 1.43, -6.24],
+  cook: [3, 1.32, 4.05],
+  band: [5.27, 1.34, -0.45],
+  mix: [10.83, 1.25, -2],
+  adNorth: [-2.05, 1.35, -23],
+} satisfies Record<string, Point>
+
+// Full dimensions. Only the street, west passage, promenade and club have floors.
+export const walls: Wall[] = [
+  [0, -3, -7, 11.4, 6, 40],
+  [0, -3, 14.76, 20, 6, 3.52],
+  [0, -3, -27.5, 11.4, 6, 1],
+  [9.1, -3, -2, 6.8, 6, 5.55],
+  [-8.5, -3, -2, 5.65, 6, 5.55],
+  [0, 4, 16.64, 20, 8, 0.29],
+  [0, 4, -28, 12, 8, 0.36],
+  [-11, 4, -2, 0.23, 8, 5.75],
+  [12.19, 4, -2, 0.16, 8, 5.75],
+  [-4.27, 1.56, 3.6, 2.33, 3.12, 5.3],
+  [4.32, 1.4, 3.67, 2.47, 2.8, 4.23],
+  [-3.53, 0.32, -8.86, 0.67, 0.64, 0.57],
+  ...machines.map(([x, z]): Wall => [x, 1.05, z, 1, 2.1, 1.65]),
+  // Deliveries, refuse and switch cabinets against the shop fronts.
+  [4.18, 0.45, 6.08, 1.65, 0.9, 0.92],
+  [-4.89, 0.54, 8.08, 0.72, 1.08, 1.62],
+  [-4.76, 0.32, 11.12, 0.99, 0.64, 0.75],
+  [4.93, 0.31, -10.82, 0.68, 0.62, 0.63],
+  [4.87, 0.31, -13.2, 0.62, 0.62, 0.66],
+  [5.11, 0.58, 8.31, 0.45, 1.16, 0.96],
+  [5.11, 0.58, -8.65, 0.45, 1.16, 0.96],
+  [10.83, 0.7, -2, 0.26, 1.5, 1.06],
+  [-2.17, 0.85, 4.52, 1.12, 1.71, 0.33],
+  [-4.58, 0.9, -6.24, 0.46, 1.86, 1.11],
+  [-2.05, 0.86, -23, 1.16, 1.75, 0.4],
+]
+for (const s of [-1, 1]) {
+  walls.push(
+    [s * 5.68, 4, 6.84, 0.5, 8, 12.76],
+    [s * 5.68, 4, -16.23, 0.5, 8, 23.6],
+    [s * 7.67, 4, 13, 4.66, 8, 0.36],
+    [s * 9.84, 4, 14.8, 0.36, 8, 4.4],
+    [s * 3.78, 3, -4.98, 0.57, 6, 0.65],
+    [s * 5, 2.15, 15.85, 0.2, 4.3, 0.2],
+  )
+  for (const z of [-4.55, 0.55]) walls.push([s * 8.88, 2, z, 7.1, 4, 0.26])
+  for (const [x, z] of poles[s < 0 ? 0 : 1]) walls.push([x, 4, z, 0.23, 8, 0.23])
+}

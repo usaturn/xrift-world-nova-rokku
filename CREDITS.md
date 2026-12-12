@@ -1,0 +1,39 @@
+# 六区 雨の残響 ｜ 外部素材
+
+## 浅草寺の制作データ
+
+[reso-world-sensoji の使用版](https://github.com/usaturn/reso-world-sensoji/tree/e6cdecc292a699b6c7a26f1e2d3ac552707678e4) から以下の素材を使用しました。
+
+| 制作元 | 六区での用途 |
+| --- | --- |
+| `assets/nova_creative` | 広告21点を選び、ストリームのオーディション告知にもレコード会社の絵柄を使用 |
+| `assets/nova_tatekan` | 10店舗の店名と口上をそれぞれ1枚ずつ収録 |
+| `assets/fonts` | Dela Gothic One と Yuji Syuku を看板、自販機、缶のラベルの描画に使用。フォントファイルは同梱していません |
+| `assets/meshy/drone`、`assets/meshy/skytree` | 機体と塔をGLBに変換。機体はローターを分離し、塔には夜間の発光を追加 |
+| `modeling/asakusa01` | 雷門、宝蔵門、五重塔と本堂の形状を遠景用にまとめ、六区の夜景に合わせて着色 |
+
+商品名と企業名は『トーキョーN◎VA』の設定を参考にしています。六区の店頭用の宣伝文は独自に作成しました。
+
+## 3D Valley
+
+[3D Valley](https://3dvalley.com/) のライブラリから取得した下記の素材を使用しています。各素材の配布時の表示は [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.ja) です。リンクはそれぞれの素材ページと提供元に通じます。
+
+| ワールド内の用途 | 素材 | 作者・提供元 | public/valley/ 内のファイル |
+| --- | --- | --- | --- |
+| 庇の上の室外機 | [Motel Aircon Unit](https://3dvalley.com/3d-models?asset=rb3%3Arileyb3d.motel-aircon-unit) | [Riley Brown](https://extensions.blender.org/asset-libraries/rileyb3d/) | `cooler.glb` |
+| 横道と自販機近くのごみ袋 | [Large Trash Bag](https://3dvalley.com/3d-models?asset=chg%3Acharge.trashbag-large-1) | [Blender Studio](https://extensions.blender.org/asset-libraries/charge/) | `bag.glb` |
+| 雨の奥の街の音 | [Busy Sci-Fi City Ambience](https://3dvalley.com/sound-effects?asset=oga%3Aoga-ambience-loops.busy_cyberworld) | [TinyWorlds](https://opengameart.org/content/scifi-city-ambient-loop) | `rain.mp3` |
+| 屋台の脇に置いた開封済みの箱 | [Cardboard Box Medium](https://3dvalley.com/3d-models?asset=chg%3Acharge.cardboard-box-medium) | [Blender Studio](https://extensions.blender.org/asset-libraries/charge/) | `boxes.glb` |
+| 発送ラベルが残る梱包箱 | [Battered Cardboard Box](https://3dvalley.com/3d-models?asset=rb3%3Arileyb3d.battered-cardboard-box) | [Riley Brown](https://extensions.blender.org/asset-libraries/rileyb3d/) | `carton.glb` |
+| 北へ歩く電脳像 | [Smooth Male Casual](https://3dvalley.com/3d-models?asset=qt%3Aanimatedmen.Smooth_Male_Casual) | [Quaternius](https://quaternius.com/packs/animatedmen.html) | `visitor.glb` |
+| 透明傘を持って歩く電脳像 | [Smooth Female Casual](https://3dvalley.com/3d-models?asset=qt%3Aanimatedwomen.Smooth_Female_Casual) | [Quaternius](https://quaternius.com/packs/animatedwomen.html) | `walker.glb` |
+| マヨイガモリの水際の下草 | [Fern 02](https://3dvalley.com/3d-models?asset=ph%3Afern_02) | [Rob Tuytel](https://polyhaven.com/a/fern_02) | `fern.glb` |
+| 通り全体の雨の基礎音 | [Rain Sound](https://3dvalley.com/sound-effects?asset=rd%3Ard-water.loop_rain) | [rubberduck](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | `rain.mp3` |
+| 近くで聞こえる細かい雨 | [Rain Sound 2](https://3dvalley.com/sound-effects?asset=px%3Apx-ninja-sfx.Rain2) | [Pixel-Boy and AAA](https://pixel-boy.itch.io/ninja-adventure-asset-pack) | `rain.mp3` |
+| 墨田川の欄干付近の水音 | [River Sound](https://3dvalley.com/sound-effects?asset=px%3Apx-ninja-sfx.River) | [Pixel-Boy and AAA](https://pixel-boy.itch.io/ninja-adventure-asset-pack) | `river.mp3` |
+| 舗装の凹凸と粗さ、地色の明暗 | [Asphalt 025 B](https://3dvalley.com/textures?asset=acg%3AAsphalt025B) | [ambientCG](https://ambientcg.com/a/Asphalt025B) | `asphalt.webp` |
+| 店先の配電箱 | [Utility Box 02](https://3dvalley.com/3d-models?asset=ph%3Autility_box_02) | [James Ray Cock](https://polyhaven.com/a/utility_box_02) | `cabinet.glb` |
+
+人物は歩行クリップのみを残し、パーツの統合、配色、傘を支える腕の調整を行いました。小物とシダはテクスチャを縮小し、室外機とごみ袋は形状を簡略化しています。舗装は法線のXY、粗さ、地色の明暗をRGBAに格納しました。音声は継ぎ目を調整し、2種類の雨と遠くの都市音を混ぜています。
+
+ここに示すCC0の対象はリンク先の各素材です。原作の名称・設定の権利は各権利者に帰属します。
