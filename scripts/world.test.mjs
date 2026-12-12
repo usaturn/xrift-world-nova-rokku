@@ -78,3 +78,52 @@ test('the federated entry can actually resolve the world with host-provided modu
   const factory = await get('./World')
   assert.equal(typeof factory().World, 'function')
 })
+
+test('all district meshes have finite coordinates and valid surface indices', async () => {
+  const { createServer } = await import('vite')
+  const vite = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    define: { __ROKKU_MEDIA__: '{}' },
+  })
+  try {
+    const { district } = await vite.ssrLoadModule('/src/street.ts')
+    const batches = district()
+    for (const [name, geo] of Object.entries(batches)) {
+      const vertices = geo.getAttribute('position').count
+      assert.ok(vertices > 0, name)
+      for (const key of ['position', 'color', 'uv']) {
+        const attr = geo.getAttribute(key)
+        assert.equal(attr.count, vertices, name)
+        assert.ok(attr.array.every(Number.isFinite), name + '/' + key)
+      }
+      assert.equal(geo.index.count % 3, 0, name)
+      assert.ok(geo.index.array.every((index) => index < vertices), name)
+      geo.dispose()
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
+test('the grove is culled facing uptown and restored facing the river or entering stereo', async () => {
+  const { BoxGeometry, Matrix4, PerspectiveCamera } = await import('three')
+  const { visibility } = await import('../src/visibility.ts')
+  const grove = new BoxGeometry(115, 30, 52).translate(29, 14, 67)
+  const local = new Matrix4()
+  const camera = new PerspectiveCamera(65, 1.6, 0.05, 600)
+  camera.position.set(...arrival)
+  const clip = visibility({ grove })
+  function look(z, stereo = false) {
+    camera.lookAt(0, 1, z)
+    camera.updateMatrixWorld()
+    clip(camera.matrixWorldInverse, camera.projectionMatrix, local, stereo)
+    return grove.drawRange.count
+  }
+  assert.equal(look(-20), 0)
+  assert.ok(look(50) > 0)
+  assert.equal(look(-20), 0)
+  assert.ok(look(-20, true) > 0)
+  grove.dispose()
+})

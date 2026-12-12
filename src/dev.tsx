@@ -26,7 +26,7 @@ createRoot(rootElement).render(
     <DevEnvironment
       physicsConfig={worldConfig.physics}
       camera={{ ...worldConfig.camera, fov: 68 }}
-      spawnPosition={[0, 1.6, 9.4]}
+      spawnPosition={[0, 1.6, 11.6]}
       shadows={false}
       outputBufferType={worldConfig.outputBufferType}
     >

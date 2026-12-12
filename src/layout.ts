@@ -1,6 +1,6 @@
 export type Point = [number, number, number]
 export type Wall = [number, number, number, number, number, number]
-export const arrival: Point = [0, 0.01, 9.4]
+export const arrival: Point = [0, 0.01, 11.6]
 export const kiosks = {
   ad: [-2.17, 1.35, 4.52],
   audio: [-2.17, 0.84, 4.52],

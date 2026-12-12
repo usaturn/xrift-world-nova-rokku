@@ -1,3 +1,5 @@
+import { visibility } from './visibility'
+import { Beams } from './venue'
 import { machines, media } from './assets'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -10,6 +12,7 @@ import { district } from './street'
 import { Batch, side, type Tile } from './build'
 import { kiosks, arrival, walls, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
+import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
 
 export interface WorldProps {
@@ -48,11 +51,30 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
     b.card(0, 0, 0.076, 1.04, 0.52, 0, tile)
     return b.finish()
   }, [tile])
+  const housing = useMemo(() => {
+    const b = new Batch()
+    if (id !== 'ad') {
+      b.box(0, -y * 0.5, -0.1, 0.139, y, 0.14, '#222a35')
+      b.box(0, 0.059 - y, -0.1, 0.374, 0.118, 0.31, '#10151d')
+      b.box(0, 0.139 - y, -0.1, 0.231, 0.043, 0.223, '#4f535d')
+      for (const j of [-1, 1]) {
+        b.box(j * 0.053, -y * 0.5, -0.024, 0.013, y, 0.019, '#677483')
+        b.box(j * 0.035, -y * 0.5, -0.021, 0.009, y * 0.54, 0.017, '#419eaa')
+      }
+    }
+    b.box(0, 0, -0.114, 0.884, 0.47, 0.12, '#263045')
+    for (const s of [-1, 1]) {
+      b.box(s * 0.566, 0, -0.007, 0.046, 0.575, 0.174, '#65717b')
+      for (const j of [-1, 1])
+        b.rod([s * 0.565, j * 0.24, 0.083], [s * 0.565, j * 0.24, 0.091], 0.012, '#101627')
+      b.box(s * 0.566, 0.04, 0.082, 0.02, 0.116, 0.009, s === 1 ? '#53edda' : '#ff8633')
+    }
+    return b.finish()
+  }, [id, y])
   return (
     <group position={[x, y, z]} rotation-y={yaw}>
-      <mesh position={[0, -y / 2, -0.1]}>
-        <boxGeometry args={[0.14, y, 0.14]} />
-        <meshBasicMaterial color="#384161" />
+      <mesh geometry={housing}>
+        <meshBasicMaterial vertexColors side={T.DoubleSide} />
       </mesh>
       <Interactable id={'rokku-' + id} onInteract={action} interactionText={hint}>
         <mesh>
@@ -81,7 +103,7 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
     bars.current?.children.forEach((o, i) => {
       o.scale.y =
         0.05 +
-        (live ? 1.7 : 0.35) *
+        (live ? 0.77 : 0.19) *
           (0.55 + 0.43 * Math.sin(i * 0.79 + t * 6)) *
           (0.8 + 0.2 * Math.cos(t * Math.PI * 4))
     })
@@ -125,7 +147,7 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
           ))}
         </group>
       )}
-      <group position={[12, 2, -2]} rotation-y={-side}>
+      <group position={[13.84, 2.19, -2]} rotation-y={-side}>
         <group ref={show}>
           {[0, 1, 2].map((i) => (
             <mesh key={i} rotation-z={i * 0.42}>
@@ -136,9 +158,9 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
         </group>
         <group ref={bars}>
           {Array.from({ length: 29 }, (_, i) => (
-            <mesh position={[(i - 14) * 0.141, -0.24, 0.08]} key={i}>
-              <boxGeometry args={[0.1, 1, 0.09]} />
-              <meshBasicMaterial color={i % 3 ? '#1fffee' : '#ff2466'} />
+            <mesh position={[(i - 14) * 0.092, 0.22, 0.08]} key={i}>
+              <boxGeometry args={[0.04, 1, 0.04]} />
+              <meshBasicMaterial color={i % 3 ? '#4ebcc9' : '#ed1957'} />
             </mesh>
           ))}
         </group>
@@ -149,12 +171,15 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
 
 function Rokku() {
   const { baseUrl } = useXRift()
-  const [atlas, poster] = useLoader(T.TextureLoader, [
+  const [atlas, poster, textures, plants, rain] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
+    baseUrl + 'market.webp',
+    baseUrl + 'plants.webp',
+    baseUrl + 'rain.webp',
   ])
-  atlas.colorSpace = poster.colorSpace = T.SRGBColorSpace
-  atlas.anisotropy = 4
+  for (const t of [atlas, poster, textures, plants, rain]) t.colorSpace = T.SRGBColorSpace
+  atlas.anisotropy = rain.anisotropy = textures.anisotropy = 4
   const city = useMemo(district, [])
   useEffect(
     () => () => {
@@ -163,6 +188,13 @@ function Rokku() {
     [city],
   )
   const source = useRef<T.Group>(null)
+  const clip = useMemo(() => visibility(city), [city])
+  useFrame(({ camera, gl }) => {
+    if (!source.current) return
+    camera.updateMatrixWorld()
+    source.current.updateWorldMatrix(true, false)
+    clip(camera.matrixWorldInverse, camera.projectionMatrix, source.current.matrixWorld, gl.xr.isPresenting)
+  })
   const [online, setOnline] = useState(true),
     [live, setLive] = useState(false),
     [sound, setSound] = useState(true),
@@ -193,28 +225,37 @@ function Rokku() {
     <>
       <group ref={source}>
         {media.vending && <Machines path={baseUrl + media.vending} />}
-        <mesh geometry={city.grove}>
-          <meshBasicMaterial {...material} />
+        <mesh geometry={city.grove} renderOrder={3}>
+          <Surface textures={plants} kind="leaves" />
         </mesh>
-        <mesh geometry={city.solid}>
-          <meshBasicMaterial {...material} />
+        <mesh geometry={city.solid} renderOrder={1}>
+          <Surface textures={textures} />
+        </mesh>
+        <mesh geometry={city.detail} renderOrder={-1}>
+          <meshBasicMaterial {...material} map={textures} />
+        </mesh>
+        <mesh geometry={city.rain} renderOrder={-2}>
+          <meshBasicMaterial {...material} map={rain} />
         </mesh>
         <mesh geometry={city.signs}>
-          <meshBasicMaterial {...material} map={atlas} />
+          <Lightbox map={atlas} />
         </mesh>
         <mesh geometry={city.posters}>
-          <meshBasicMaterial {...material} map={poster} />
+          <Lightbox map={poster} />
         </mesh>
         <mesh geometry={city.light}>
           <Glow />
         </mesh>
         {online && (
           <group>
+            <mesh geometry={city.shield}>
+              <Surface textures={rain} kind="canopy" />
+            </mesh>
             <mesh geometry={city.web}>
-              <meshBasicMaterial {...material} />
+              <Surface textures={rain} kind="ghost" />
             </mesh>
             <mesh geometry={city.ads}>
-              <meshBasicMaterial {...material} map={atlas} />
+              <Lightbox map={atlas} />
             </mesh>
             <mesh geometry={city.aura}>
               <Glow />
@@ -222,7 +263,12 @@ function Rokku() {
           </group>
         )}
       </group>
-      <Pavement source={source} online={online} />
+      <Contact geometry={city.contact} />
+      {online && <Contact geometry={city.feet} />}
+      <mesh geometry={city.air}>
+        <Vapour />
+      </mesh>
+      <Pavement rain={rain} source={source} online={online} />
       <Pad id="ad" {...ad} />
       <Pad id="adWest" yaw={side} {...ad} />
       <Pad id="adNorth" {...ad} />
@@ -249,6 +295,7 @@ function Rokku() {
       />
       <Pad id="band" yaw={-side} {...music} />
       <Pad id="mix" yaw={-side} {...music} />
+      <Beams live={live} />
       <Motion online={online} live={live} />
       <Suspense fallback={null}>
         <Sound enabled={sound} live={live} chime={chime} online={online} />
@@ -260,7 +307,7 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
   return (
     <>
       <color attach="background" args={['#26335f']} />
-      <fogExp2 attach="fog" args={['#304979', 0.012]} />
+      <fogExp2 attach="fog" args={['#385066', 0.013]} />
       <ambientLight intensity={1.35} color="#bcdcff" />
       <directionalLight position={[3, 10, -8]} intensity={2.2} color="#ffd8cc" />
       <group position={position} scale={scale}>

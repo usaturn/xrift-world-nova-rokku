@@ -86,3 +86,67 @@ function tower({ solid: b }: City) {
   for (let y = 57; y < 80; y += 2)
     b.rod([x, y, z], [x, y + 2, z], (87 - y) * 0.05, y % 4 === 1 ? '#fff5eb' : '#f85272')
 }
+
+export function uptown(c: City) {
+  const b = c.solid
+  b.box(0, -0.69, -80, 118, 1, 62, '#162230')
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 8; i++) {
+      const z = -34 - 7 * i,
+        x = s * (10 + (i % 3) * 2.7)
+      const h = i === 1 && s === -1 ? 4 : 13 + ((i * 11 + (s + 1) * 3) % 17)
+      b.box(x, h * 0.5, z, 7.89, h, 6.9, '#111b27')
+      for (let j = 0; j < h - 2; j += 3) {
+        c.detail.panel(
+          j === 0 ? 'bar' : (i + j) % 2 ? 'home' : 'blinds',
+          x,
+          j + 1.46,
+          z + 3.465,
+          6.71,
+          2.66,
+          0,
+          j === 0 ? '#fffaf0' : '#9aafb9',
+        )
+        c.detail.panel(i % 2 ? 'home' : 'blinds', x - s * 3.97, j + 1.45, z, 6.78, 2.58, -s * side)
+      }
+      b.box(x - s * 4, 4.23, z, 0.22, 0.16, 6.91, i % 2 ? '#ff6655' : '#55ddff')
+      b.rod([s * 4.6, 0, z], [s * 4.6, 5.64, z], 0.078, '#262036')
+      c.lamp(s * 4.6, 5.62, z, 3, 3, '#ffb066')
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = s * (11.5 + i * 9.3),
+        z = -78 - i * 5
+      const h = 46 + Math.sin(i * 3.83 + s * 2.8) * 24
+      b.box(x, h * 0.5, z, 9, h, 13, '#111729')
+      for (let j = 0; j < h - 1; j += 2.3) {
+        for (let k = 0; k < 6; k++)
+          if (c.rand() > 0.53)
+            b.card(
+              x - 3.59 + k * 1.4,
+              j + 1,
+              z + 6.51,
+              0.85,
+              0.68,
+              0,
+              undefined,
+              c.rand() < 0.53 ? '#83bfd2' : '#ffb36e',
+            )
+      }
+      b.box(x + 2.77, h * 0.56, z + 6.6, 0.18, h * 0.84, 0.15, i % 2 ? '#ff2747' : '#5588ff')
+    }
+    for (let i = 0; i < 10; i++) {
+      const z = -30 - i * 2.06,
+        x = s * (1.56 + c.rand() * 1.385)
+      b.rod([x, 0, z], [x, 1.38, z], 0.191, '#1a1730', 6, 0.305)
+      b.rod([x, 1.37, z], [x, 1.71, z], 0.173, '#372536', 8)
+      if (i % 2) b.rod([x, 1.76, z], [x, 2.13, z], 0.757, '#303554', 12, 0.09)
+    }
+  }
+  b.box(0, 4.2, -57, 17, 8.4, 6, '#203849')
+  for (const i of [-1, 0, 1]) c.detail.panel('blinds', i * 4.36, 3.6, -53.94, 4.29, 6.21)
+  c.panel('cme', 0, 6.8, -53.8, 7, 1.68, 0, '#2fcadd')
+  for (const s of [-1, 1]) {
+    c.air.card(s * 3, 3.55, -32, 12, 8, 0, undefined, '#5d858f')
+    c.air.card(s * 4, 29, -68, 29, 27, 0, undefined, '#7797a7')
+  }
+}

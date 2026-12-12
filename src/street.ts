@@ -1,8 +1,11 @@
+import { rig } from './venue'
+import { backroom, fittings } from './workshop'
+import { walls } from './layout'
 import { crowd } from './performers'
 import { forest } from './forest'
 
 import { City, side, type XYZ, type Tile } from './build'
-import { skyline } from './skyline'
+import { skyline, uptown } from './skyline'
 import { venue, market } from './shops'
 
 const metal = '#202940',
@@ -34,11 +37,36 @@ function facade(c: City, s: number, i: number) {
   if (i === 2) {
     const clearance = s < 0 ? 7.8 : 4
     wall(11, (h + clearance) / 2, 0, 9.8, h - clearance, w, color)
-  } else wall(11, h / 2, 0, 9.8, h, w, color)
+  } else {
+    wall(11, (h + 3.15) / 2, 0, 9.8, h - 3.15, w, color)
+    wall(11.9, 1.58, 0, 8, 3.16, w, black)
+    for (const j of [-1, 1]) wall(6.81, 1.56, j * 2.81, 2.2, 3.12, 0.32, color)
+  }
+  for (let j = 0; j < h - 4; j += 3) {
+    if (i === 2 && j < 6) continue
+    for (const k of [-1, 1])
+      c.rain.panel(
+        (k + i + j) % 3 ? 'wall' : 'riser',
+        s * 6.085,
+        j + 4.57,
+        z + 1.48 * k,
+        2.95,
+        2.99,
+        ang,
+        '#898694',
+        k > 0,
+      )
+  }
+  if (i !== 2) {
+    for (const j of [-1, 1]) {
+      c.rain.panel('wall', s * 5.169, 1.42, z + 2.5 * j, 0.385, 2.78, ang, '#b6c0d7')
+      c.rain.panel('riser', s * 5.62, 3.28, z + j * 1.36, 2.67, 1.52, ang, '#b8ab98')
+    }
+  }
   wall(10, h + 0.88, 0, 5, 1.8, 4, metal)
   wall(8, h + 1.8, 0.8, 0.12, 4.3, 0.12, black)
   wall(8, h + 4, 0.8, 0.17, 0.2, 0.17, '#ff3550')
-  if (i !== 2) wall(6.09, 1.6, 0, 0.2, 3.2, w - 0.2, black)
+
   // Framed upper windows, balconies, cladding and pipe risers
   for (let y = s < 0 && i === 2 ? 7.8 : 4; y < h - 2; y += 2.9) {
     wall(6.04, y, 0, 0.22, 0.19, w, color)
@@ -46,7 +74,18 @@ function facade(c: City, s: number, i: number) {
     for (let j = -2; j <= 2; j++) {
       wall(6.06, y + 1.38, j * 1.06, 0.18, 1.94, 0.99, black)
       const shade = rand() > 0.52 ? windowLight[Math.floor(rand() * 7)] : '#18233c'
-      wall(5.95, y + 1.35, j * 1.06, 0.1, 1.69, 0.82, shade)
+      wall(5.95, y + 1.35, j * 1.06, 0.1, 1.69, 0.82, black)
+      c.detail.panel(
+        (i + j + dir + Math.floor(y)) % 3 ? 'blinds' : 'home',
+        s * 5.89,
+        y + 1.38,
+        z + j * 1.06,
+        0.91,
+        1.76,
+        ang,
+        shade === '#18233c' ? '#435876' : '#fff8f1',
+        j > 0,
+      )
       wall(5.89, y + 1.69, j * 1.06, 0.06, 0.08, 0.9, metal)
       if (rand() > 0.68) wall(5.88, y + 1.9, j * 1.06, 0.07, 0.62, 0.87, color)
     }
@@ -67,31 +106,24 @@ function facade(c: City, s: number, i: number) {
     b.rod([a, 0, z - 2.79], [a, h - 1, z - 2.79], k === 0 ? 0.12 : 0.06, k === 1 ? '#995553' : metal)
     for (let y = 1; y < h; y += 3) wall(Math.abs(a), y, -2.79, 0.26, 0.09, 0.26, black)
   }
+  if (i === 0) {
+    c.rain.panel('riser', s * 5.32, 4.89, z + 1.58, 1.64, 2.64, ang)
+    c.rain.panel('riser', s * 5.32, 4.89, z - 1.61, 1.64, 2.64, ang)
+  }
   // Layers of glass, mullions, open shelves, reflected ceiling lamps
   const vacant = s === -1 && i === 3
   if (i === 2) {
     if (s === -1) c.panel('park', -5.55, 5.5, z, 4.91, 1.06, ang, teal)
   } else if (vacant) {
     for (let k = 0; k < 24; k++) wall(5.94, 0.08 + k * 0.13, 0, 0.13, 0.114, 5.28, '#4b455b')
+    for (const k of [-1, 1])
+      c.detail.panel('shutter', -5.865, 1.56, z + k * 1.32, 2.64, 3.1, ang, '#acaec5', k < 0)
     c.panel('rent', -5.84, 1.7, z, 2.05, 0.64, ang)
     c.web.card(-5.74, 1.5, z, 5.25, 2.97, ang, undefined, '#1d0832')
     c.ads.card(-5.63, 2.51, z, 3.95, 1, ang, 'shop')
     c.aura.card(-5.18, 1.4, z, 6, 3.6, ang, undefined, '#ff1695')
   } else {
-    wall(5.98, 1.4, 0, 0.08, 2.7, 5.52, warm ? '#864142' : '#135079')
-    for (let level = 0; level < 3; level++) {
-      const y = 0.64 + level * 0.51
-      for (let j = -7; j <= 7; j++) {
-        wall(5.86, y, j * 0.33, 0.2, 0.31 + rand() * 0.18, 0.23, windowLight[Math.floor(rand() * 7)])
-      }
-      wall(5.74, y - 0.22, 0, 0.45, 0.09, 5.3, metal)
-    }
-    for (let k = -2; k <= 2; k++) wall(5.58, 1.53, k * 1.27, 0.17, 3.1, 0.11, black)
-    wall(5.65, 0.24, 0, 0.6, 0.48, 5.44, color)
-    wall(5.75, 1.37, 0, 0.4, 2.7, 1.17, black)
-    wall(5.53, 1.65, 0, 0.08, 1.84, 0.94, warm ? '#aa3943' : '#1b4874')
-    wall(5.44, 1.28, 0.32, 0.08, 0.49, 0.04, cream)
-    wall(5.58, 2.51, 0, 0.17, 0.123, 5.12, warm ? '#ffdc8f' : '#a5ffff')
+    backroom(c, s, i, z, fronts[dir][i], warm)
     c.lamp(5.24 * s, 2.22, z, 6.46, 2.26, col, ang)
   }
   if (i !== 2 && i !== 1) {
@@ -121,7 +153,7 @@ function facade(c: City, s: number, i: number) {
     const yaw = -0.68
     b.box(5.16, 7.52, -2.58, 4.84, 7.41, 0.32, metal, yaw)
     c.posters.card(5.04, 7.52, -2.43, 4.6, 7.12, yaw)
-    c.lamp(4.90, 7.52, -2.18, 9.2, 13, '#f73722', yaw)
+    c.lamp(4.9, 7.52, -2.18, 9.2, 13, '#f73722', yaw)
     for (const dy of [-3.68, 3.68]) b.box(4.96, 7.52 + dy, -2.37, 4.9, 0.118, 0.11, '#ff6e28', yaw)
   } else {
     c.panel(
@@ -198,7 +230,7 @@ function cable(b: City['solid'], start: XYZ, end: XYZ, sag: number, r: number) {
       start[1] + (end[1] - start[1]) * t - 4 * sag * t * (1 - t),
       start[2] + (end[2] - start[2]) * t,
     ]
-    b.rod(a, p, r, '#070b19', 3)
+    b.rod(a, p, r, '#070b19', 3, r, false)
     a = p
   }
 }
@@ -211,6 +243,13 @@ export function district() {
   utility(c)
   market(c)
   venue(c)
+  rig(c)
   crowd(c)
+  fittings(c)
+  uptown(c)
+  for (const [x, y, z, w, , d] of walls) {
+    if (y <= 0 || w > 4 || d > 7) continue
+    c.contact.contact(x, z, w * 0.73 + 0.58, d * 0.73 + 0.58)
+  }
   return c.finish()
 }
