@@ -131,10 +131,23 @@ export class Fixture {
       mode,
     )
   }
-  wrap(key: Motif, x: number, y: number, z: number, r: number, h: number, arc = Math.PI, col = '#ffffff', n = 12) {
+  // As for face(), y is the centre. Match adjacent rings even where a shaft tapers.
+  wrap(
+    key: Motif,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    h: number,
+    arc = Math.PI,
+    col = '#ffffff',
+    n = 12,
+    end = r,
+  ) {
     const at = (j: number, v: number): XYZ => {
       const angle = (j / n - 0.5) * arc
-      return [x + r * Math.sin(angle), y + v * h, z + r * Math.cos(angle)]
+      const radius = v === 0 ? r : end
+      return [x + radius * Math.sin(angle), y + (v - 0.5) * h, z + radius * Math.cos(angle)]
     }
     for (let j = 0; j < n; j++)
       this.surface(key, at(j, 0), at(j + 1, 0), at(j + 1, 1), at(j, 1), col, art.print, j / n, (j + 1) / n)

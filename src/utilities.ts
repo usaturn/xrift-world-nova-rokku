@@ -11,14 +11,14 @@ export function powerPole(c: City, s: number, index: number, x: number, z: numbe
   const tau = Math.PI * 2
   f.post(0, 0, 0, 0.198, 0.17, coal, 12, 0.177)
   f.shade(0, 0.011, 0, 0.68, 0.68)
-  // The concrete jacket narrows at each steel splice.
+  // Match the concrete taper on both sides of each steel splice.
   for (const [y, top] of [
     [0.15, 1.29],
     [1.29, 3.54],
     [3.54, 6.62],
     [6.62, 9.35],
   ]) {
-    f.wrap('concrete', 0, (top + y) / 2, 0, r(y), top - y, tau, '#b7bcc7')
+    f.wrap('concrete', 0, (top + y) / 2, 0, r(y), top - y, tau, '#b7bcc7', 12, r(top))
     f.post(0, y - 0.024, 0, r(y) + 0.017, 0.056, steel, 12)
   }
   f.post(0, 9.32, 0, 0.102, 0.085, coal, 12, 0.075)
