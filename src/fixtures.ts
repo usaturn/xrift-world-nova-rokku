@@ -1,6 +1,7 @@
 import { Color } from 'three'
 import { type City, type XYZ, type FixtureBatch, type fixtureKeys } from './build'
 import sheet from './frontage.json'
+import optics from './optics.json'
 
 export const ink = '#0c1320',
   coal = '#222b38',
@@ -21,19 +22,18 @@ export const art = {
   pulse: 7,
   meter: 8,
   diode: 9,
+  iris: 10,
+  optics: 11,
 } as const
-export type Motif = keyof typeof sheet.rects
+const rects = { ...sheet.rects, ...optics.rects }
+export type Motif = keyof typeof rects
 type Stock = (typeof fixtureKeys)[number]
 const tint = new Color()
 
 export function bounds(key: Motif) {
-  const [x, y, w, h] = sheet.rects[key]
-  return [
-    (x + 1) / sheet.width,
-    1 - (y + h - 1) / sheet.height,
-    (x + w - 1) / sheet.width,
-    1 - (y + 1) / sheet.height,
-  ] as const
+  const [x, y, w, h] = rects[key]
+  const { width, height } = key in optics.rects ? optics : sheet
+  return [(x + 1) / width, 1 - (y + h - 1) / height, (x + w - 1) / width, 1 - (y + 1) / height] as const
 }
 
 // Local coordinates in metres. The observer stands on the positive z side.
@@ -80,7 +80,7 @@ export class Fixture {
     u1 = 1,
   ) {
     const batch = this.batch
-    batch.finishId = mode
+    batch.finishId = key && key in optics.rects ? art.optics : mode
     batch.quad(this.p(...a), this.p(...b), this.p(...c), this.p(...d), tint.set(col))
     if (key) {
       const [l, v, r, t] = bounds(key)

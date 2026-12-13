@@ -1,9 +1,10 @@
 import { columnFoot, powerPole } from './utilities'
 import { storefront } from './retail'
+import { cyberEye } from './optics'
 import { eatery } from './eateries'
 import { rig } from './venue'
 import { backroom, fittings } from './workshop'
-import { aboveAwning, isVirtualShop, poles, walls } from './layout'
+import { hasAwning, isVirtualShop, poles, shelves, shopCenter, walls } from './layout'
 import { crowd } from './performers'
 import { forest } from './forest'
 
@@ -52,7 +53,7 @@ const windowLight = ['#ff9151', '#9066ff', '#3085a5', '#60c1dd', '#495482', '#d1
 function facade(c: City, s: number, i: number) {
   const { solid: b, rand } = c
   const dir = s < 0 ? 0 : 1,
-    z = 10 - i * 6,
+    z = shopCenter(i),
     ang = -s * side
   const color = paint[(i + dir * 2) % 7],
     w = 5.98,
@@ -125,7 +126,7 @@ function facade(c: City, s: number, i: number) {
   }
   // Layers of glass, mullions, open shelves, reflected ceiling lamps
   const vacant = isVirtualShop(s, i)
-  const raised = aboveAwning(s, i)
+  const raised = hasAwning(i)
   if (i === 2) {
     if (s === -1) c.panel('temple', -5.55, 5.5, z, 4.91, 1.06, ang, teal)
   } else if (vacant) {
@@ -143,6 +144,8 @@ function facade(c: City, s: number, i: number) {
       eatery(c, s, z, shop)
     } else if (shop === 'records' || shop === 'arcade' || shop === 'change') {
       storefront(c, z, shop)
+    } else if (shop === 'eye') {
+      cyberEye(c, z)
     } else if (shop === 'food') {
       // The sweets cart is freestanding, with a closed delivery shutter behind it.
       for (const j of [-1, 1]) c.detail.panel('shutter', 5.86, 1.56, z + j * 1.32, 2.64, 3.1, ang, '#756760', j < 0)
@@ -151,7 +154,7 @@ function facade(c: City, s: number, i: number) {
       c.lamp(5.24 * s, 2.22, z, 6.46, 2.26, col, ang)
     }
   }
-  if (i !== 2 && i !== 1) {
+  if (raised) {
     wall(5.37, 2.92, 0, 1.69, 0.16, 5.72, metal)
     wall(4.55, 2.83, 0, 0.16, 0.3, 5.73, color)
     wall(4.46, 2.94, 0, 0.05, 0.08, 5.7, col)
@@ -160,8 +163,8 @@ function facade(c: City, s: number, i: number) {
     // Lightboxes sit on the awning, ahead of the wall fixtures.
     wall(5.26, 3.64, 0, 0.91, 1.26, 5.32, black)
     c.panel(fronts[dir][i], s * 4.64, 3.64, z, 5.24, 1.16, ang, col)
-    wall(5.57, 4.49, -1.12, 0.78, 0.1, 1.48, metal)
-  } else if (!vacant && i !== 2 && i !== 1) c.panel(fronts[dir][i], s * 5.53, 3.64, z, 5.24, 1.16, ang, col)
+    if (shelves.some(([sx, bay]) => sx === s && bay === i)) wall(5.57, 4.49, -1.12, 0.78, 0.1, 1.48, metal)
+  }
   for (const dz of [-2.5, 2.5]) {
     wall(5.48, 1.4, dz, 0.6, 2.8, 0.38, metal)
     columnFoot(c, s, z + dz)
@@ -170,8 +173,8 @@ function facade(c: City, s: number, i: number) {
   const blade = hanging[dir][i]
   if (blade) {
     const size = i % 3 === 1 ? 5 : 4.36
-    const zz = z - (raised ? 2.82 : 2.23),
-      xx = 4.33 * s,
+    const zz = z - (raised ? 2.82 : blade === 'bar' ? 2.37 : 2.23),
+      xx = 4.51 * s,
       y = 3.36 + size * 0.5
     const animated = blade !== 'rockV' && blade !== 'gameV' && blade !== 'mokaV'
     const width = animated ? size / 5 : size * 0.24
@@ -188,20 +191,23 @@ function facade(c: City, s: number, i: number) {
     }
     if (i % 2 === 0) {
       const rail = zz - z - 0.09
-      wall(3.72, y, rail, 0.07, size, 0.2, hue)
-      for (let k = 0; k < 12; k++) wall(3.62, y - size * 0.46 + (k * size) / 12, rail, 0.085, 0.075, 0.07, '#ffefac')
+      const edge = Math.abs(xx) - width / 2 - 0.09
+      wall(edge, y, rail, 0.07, size, 0.2, hue)
+      for (let k = 0; k < 12; k++)
+        wall(edge - 0.07, y - size * 0.46 + (k * size) / 12, rail, 0.085, 0.075, 0.07, '#ffefac')
     }
   }
   if (i === 2 && s === 1) {
-    // Clear the pipes and the balconies behind the south edge of the display.
-    const yaw = -1.076
-    b.box(4.63, 7.52, -2.34, 4.84, 7.41, 0.32, metal, yaw)
-    c.posters.card(4.46, 7.52, -2.25, 4.6, 7.12, yaw)
-    c.lamp(4.25, 7.52, -2.13, 9.2, 13, '#f73722', yaw)
-    for (const dy of [-3.68, 3.68]) b.box(4.42, 7.52 + dy, -2.21, 4.9, 0.118, 0.11, '#ff6e28', yaw)
+    // Mount the programme above STREAM, outside the sightline to the district gate.
+    const yaw = -1.29
+    b.box(5.02, 8.17, -2.32, 4.15, 6.39, 0.32, metal, yaw)
+    c.posters.card(4.84, 8.17, -2.27, 3.98, 6.16, yaw)
+    c.lamp(4.62, 8.17, -2.2, 8, 11, '#f73722', yaw)
+    for (const dy of [-3.17, 3.17]) b.box(4.81, 8.17 + dy, -2.26, 4.18, 0.118, 0.11, '#ff6e28', yaw)
   } else {
     const reel = wallAds[dir][i]
-    if (reel) c.panel(reel, 5.06 * s, 10.32, z, 4.8, 2.4, ang, undefined, 3.73 * i + 1.83 * dir)
+    // Stand the frame clear of the illuminated balcony rail at 5.06 m.
+    if (reel) c.panel(reel, 4.85 * s, 10.32, z, 4.8, 2.4, ang, undefined, 3.73 * i + 1.83 * dir)
   }
 }
 const cream = '#ffefb0'
@@ -220,8 +226,8 @@ function gate(c: City) {
   for (let i = 0; i < 3; i++) b.box(0, 5.86 + i * 0.12, z, 8.68 - i * 0.42, 0.1, 0.74, i === 1 ? '#ff5a39' : black)
   b.box(0, 4.16, z, 8.13, 0.25, 0.76, black)
   b.box(0, 4.05, z + 0.4, 7.7, 0.082, 0.087, '#ff8a4c')
-  c.panel('gate', 0, 5, z + 0.33, 7.94, 1.6, 0, '#ff2344')
-  c.panel('toward', 0, 4.98, z - 0.36, 5.5, 1.44, Math.PI, teal)
+  c.panel('gate', 0, 5.04, z + 0.425, 7.72, 1.52, 0, '#ff2344')
+  c.panel('toward', 0, 5.04, z - 0.41, 5.5, 1.44, Math.PI, teal)
   c.lamp(0, 4.12, z + 0.48, 11, 2, '#ff4635')
   for (let k = -8; k <= 8; k++) b.box(k * 0.43, 3.99, z, 0.16, 0.094, 0.18, cream)
 }
@@ -232,10 +238,25 @@ function utility(c: City) {
     for (const [index, [x, z]] of poles[s < 0 ? 0 : 1].entries()) {
       const previous = poles[s < 0 ? 0 : 1][index - 1]
       powerPole(c, s, index, x, z)
+      // The last east pole stands against the wall. Take its lower lines
+      // over the gate crossarm instead of through the two projecting signs.
+      const aboveGate = s === 1 && z === 0
+      if (aboveGate) {
+        b.box(3.24, 6.71, -4.88, 1.42, 0.085, 0.092, metal)
+        b.box(3.78, 6.42, -4.88, 0.096, 0.612, 0.102, metal)
+      }
       for (const y of [6.7, 8.7]) {
         for (const i of [-0.55, -0.17, 0.17, 0.55]) {
-          if (previous)
-            cable(b, [x + i, y + 0.2, z], [previous[0] + i, y + 0.2, previous[1]], 0.4 + rand() * 1.3, 0.022)
+          if (!previous) continue
+          const start: XYZ = [x + i, y + 0.2, z]
+          const end: XYZ = [previous[0] + i, y + 0.2, previous[1]]
+          const drop = 0.4 + rand() * 1.3
+          if (aboveGate && y === 6.7) {
+            const anchor: XYZ = [3.24 + i, 6.9, -4.88]
+            b.rod([anchor[0], 6.72, anchor[2]], anchor, 0.044, '#8595a6')
+            cable(b, start, anchor, drop * 0.26, 0.022)
+            cable(b, anchor, end, drop * 0.64, 0.022)
+          } else cable(b, start, end, drop, 0.022)
         }
       }
       if (s === -1)
@@ -269,8 +290,8 @@ export function district() {
   crowd(c)
   fittings(c)
   uptown(c)
-  for (const [x, y, z, w, , d] of walls) {
-    if (y <= 0 || w > 4 || d > 7) continue
+  for (const [x, y, z, w, h, d] of walls) {
+    if (y <= 0 || y > h / 2 || w > 4 || d > 7) continue
     c.contact.contact(x, z, w * 0.73 + 0.58, d * 0.73 + 0.58)
   }
   return c.finish()

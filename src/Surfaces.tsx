@@ -192,25 +192,29 @@ export function Lightbox({
   cycle?: boolean
   programme?: T.Texture
 }) {
-  const uniforms = useMemo(() => {
+  // R3F copies individual uniform props. Constructor parameters keep the
+  // changing clock shared with the material, including its reflected image.
+  const parameters = useMemo(() => {
     const [x, y, w, h] = atlas.rects.audition
     return {
-      art: { value: map },
-      seconds: { value: 0 },
-      programme: { value: programme },
-      audition: {
-        value: new T.Vector4(x / atlas.width, 1 - (y + h) / atlas.height, w / atlas.width, h / atlas.height),
+      uniforms: {
+        art: { value: map },
+        seconds: { value: 0 },
+        programme: { value: programme },
+        audition: {
+          value: new T.Vector4(x / atlas.width, 1 - (y + h) / atlas.height, w / atlas.width, h / atlas.height),
+        },
       },
     }
   }, [map, programme])
   useFrame(({ clock }) => {
-    if (cycle || programme) uniforms.seconds.value = clock.elapsedTime
+    if (cycle || programme) parameters.uniforms.seconds.value = clock.elapsedTime
   }, -1)
   return (
     <shaderMaterial
       vertexColors
       side={cycle ? T.FrontSide : T.DoubleSide}
-      uniforms={uniforms}
+      args={[parameters]}
       defines={cycle ? { CAROUSEL: 1 } : programme ? { PROGRAMME: 1 } : {}}
       vertexShader={
         cycle

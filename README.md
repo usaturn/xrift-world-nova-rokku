@@ -21,6 +21,7 @@ npm run dev
 - **六区の入口**　北を向いて左の地下連絡口がリニア方面です。階段の先は地下で、改札から先は見学範囲外です。そばの端末で電脳広告と音響を切り替えられます。右の屋台では注文するたびにニンキョウ焼きの中身が変わります。ゲーム内で実際に課金されることはありません。
 - **最初の十字路**　左の提灯は浅草寺方面。右の大型ポスターの下にライブハウス「ストリーム」があります。両脇のウェブゴースト席には4人の電脳像が投影されます。入口とステージ左の試聴端末は連動します。試聴を始めると、歪んだギターのリフにソロが加わり、ステージの照明も変わります。
 - **星の歩道**　さらに北にBURGLARのレコード棚と試聴盤、カッパー両替の窓口、ハーポドライブのゲーム筐体の順で店先が続きます。両替レートは架空の値で、試聴盤と筐体のデモ画面は鑑賞用です。空き店舗と路上の演奏は電脳表示の状態で変わります。切り替えは来場者ごとに独立し、退場すると初期化されます。
+- **サイバーアイ**　ハーポドライブの向かいにある、目の看板が目印の工房です。左に6色の虹彩見本、右に検眼器と焦点調整台があります。中央の入口から奥の青い目に近づくと、瞳孔が小さくなります。
 - **花やしきの観覧車**　通りの北端で案内板の少し右に立ち、赤い提灯ときっぷ売場の上に、桜の紋を中心に16台のゴンドラがゆっくり回っています。一周は2分32秒です。乗り場は見学範囲の外にあります。
 
 六区の「ロック」に合わせて、路上、ストリーム、ゲームセンターで同じリフのアレンジが変わります。墨田川沿いの遊歩道の西端には「夜光」の自販機があります。六区の門から北へ進むと、右手に「雷鳴」、左手に「無重力」が見えます。自販機は街の演出用で、購入操作はありません。
@@ -67,9 +68,10 @@ npm run dev
 - 通常の起動とビルドには生成済みの `public/signs.webp` と `src/signs.json` を使用します。看板を再生成する場合は IPAGothic と DejaVu Sans を導入し、[浅草寺の制作元](CREDITS.md)の `assets` を指定して `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run signs` を実行してください。画像と座標表を一緒に更新します。
 - 花やしきの門、ライブハウス、電柱、レコード店、両替店、ゲームセンターに使う絵柄は `public/frontage.webp` と `src/frontage.json` に収録しています。再生成する場合は、看板と同じフォント環境で `node scripts/frontage.mjs <原画ディレクトリ>` を実行します。店内とステージを2×2に並べた `rooms.png` と、ジャケットや建材を4×4に並べた `materials.png` は別管理です。
 - 飲食店の絵柄は `public/dining.webp`、配置は `src/dining.json` に収録しています。再生成する場合は看板と同じフォント環境で `node scripts/dining.mjs <原画ディレクトリ>` を実行します。制作時の原画3枚（厨房4区画の `kitchens.png`、料理と素材9区画の `food.png`、屋台の奥壁の `stall.png`）は別管理です。通常のビルドには配布用の絵柄と配置だけを使います。
+- サイバーアイの奥壁、視力表、調整画面、店内表示は `public/optics.webp` と `src/optics.json` に収録しています。再生成する場合は、別管理の奥壁の原画 `workshop.png` を用意し、看板と同じフォント環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets node scripts/optics.mjs <原画ディレクトリ>` を実行します。
 - 自販機の形状とガラスの表現は `src/VendingMachine.tsx` にあります。缶や筐体の絵柄は `scripts/vending.mjs` で作画し、看板と同じ環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run vending` を実行すると `public/vending.webp` と `src/vending.json` を再生成できます。
 - ロックの各パートは `src/music.ts` で作曲・音声合成し、書き出した音源を `public/band/` に収録しています。再生成する場合は Node.js 24 と libmp3lame を使える FFmpeg を用意し、`npm run rock` を実行します。実行ファイルの場所は環境変数 `FFMPEG` で指定できます。
-- 看板の作画は `scripts/signs.mjs`、シートからの絵柄選択は `scripts/lettering.mjs` にあります。広告の組み合わせは壁面と縦看板が `src/street.ts`、店頭が `src/retail.ts` と `src/workshop.ts`、路上が `src/performers.ts`、広告機が `src/Sky.tsx` です。切り替え時間は `src/Surfaces.tsx` で調整できます。
+- 看板の作画は `scripts/signs.mjs`、シートからの絵柄選択は `scripts/lettering.mjs` にあります。広告の組み合わせは壁面と縦看板が `src/street.ts`、店頭が `src/retail.ts` と `src/optics.ts`、路上が `src/performers.ts`、広告機が `src/flight.ts` です。切り替え時間は `src/Surfaces.tsx` で調整できます。
 - 飲食店の奥壁や料理、屋台、街の素材、植物、大型ポスターにはこの作品用に生成した画像を使用しています。建物、捕虫葉、傘などはプログラムで構築しています。書籍のページ画像や本文、既存作品の映像は含めていません。
 - 歩行する2人、街の小物、下草、舗装、雨と川の音には[3D Valley](https://3dvalley.com/)で取得したCC0素材を使用しました。[素材と加工内容](CREDITS.md)を参照してください。`public/local/` の雨と川の音は、入れたものが優先されます。
 - `npm run typecheck` で型を確認し、`npm run build` のあと `node --test scripts/*.test.mjs` で通行範囲、音声、配布モジュール、判定処理、形状データ、視野外の描画省略を確認します。XRift CLI がある環境では `./scripts/verify.sh` で依存関係の再導入から `xrift check` まで実行できます。

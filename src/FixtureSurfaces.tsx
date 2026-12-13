@@ -22,7 +22,7 @@ const fragment = `
  varying vec2 st;
  varying float mode;
  uniform float t,live;
- uniform sampler2D atlas;
+ uniform sampler2D atlas,optics;
  uniform vec4 metal;
  ${field}
  const vec3 cyan=vec3(.033,.85,1.);
@@ -77,6 +77,31 @@ const fragment = `
    }
    return c*(.83+.17*cos(q.y*423.))*(1.-smoothstep(.40,.53,max(abs(a.x),abs(a.y))));
  }
+ // The recessed iris sits behind a convex cover. Shift its reflection
+ // with the viewer and soften the radial detail at street distances.
+ vec3 lens(vec2 q,vec3 view){
+   float r=length(q);
+   float detail=1.-smoothstep(.012,.06,fwidth(r));
+   if(r>1.) discard;
+   float phase=t*1.7+p.z*2.;
+   float focus=1.-smoothstep(.7,2.5,length(cameraPosition-p));
+   float pupil=.37-.13*focus+.055*sin(phase)+.015*sin(phase*2.3);
+   float a=atan(q.y,q.x);
+   float fibres=.6+.22*sin(49.*a+6.*r)+.24*cos(87.*a-5.*r);
+   fibres*=.7+.5*hash(vec2(floor(a*38.),.1));
+   vec3 c=base*mix(.55,fibres,detail)*(.57+.43*cos(10.*r));
+   c+=base*(1.-smoothstep(.0,.038,abs(r-.76)));
+   c*=1.-smoothstep(.78,.97,r);
+   c+=vec3(1.,.57,.18)*(1.-smoothstep(.0,.025,abs(r-pupil)));
+   c=mix(vec3(.002,.006,.019),c,smoothstep(pupil-.02,pupil,r));
+   c+=base*.69*step(.86,r)*step(r,.94)*step(.25,fract(12.*a/6.283+.06*t));
+   c+=base*.34*pow(max(0.,cos(a-1.4*t)),10.)*smoothstep(.44,.73,r);
+   vec2 glint=q+vec2(-view.z,view.y)*.32;
+   float streak=length((glint-vec2(-.29,.36))*vec2(.55,1.5));
+   c+=vec3(.86,.99,1.)*(1.-smoothstep(.06,.13,streak));
+   c+=vec3(.45,.87,1.)*(1.-smoothstep(.04,.086,length(glint-vec2(.33,-.28))));
+   return c+vec3(.025,.044,.068)*(.8+q.y);
+ }
  void main(){
    vec3 n=normalize(cross(dFdx(p),dFdy(p)));
    vec3 view=normalize(cameraPosition-p);
@@ -117,10 +142,11 @@ const fragment = `
      float b=floor(st.x*21.);
      float wave=.5+.28*cos(7.2*t+b*3.7)+.16*sin(12.56*t+2.*b);
      c=(.08+step(st.y,.1+wave*(.27+.73*live)))*mix(cyan,pink,smoothstep(.55,.8,st.y))*step(.13,fract(st.x*21.))*step(.18,fract(st.y*10.));
-   }else{
+   }else if(mode<9.5){
      float flare=pow(.5+.5*cos(p.z*3.7+p.x*2.6-t*4.1),4.);
      c=base*(.83+flare*1.74);
-   }
+   }else if(mode<10.5)c=lens(st*2.-1.,view);
+   else c=base*texture2D(optics,st).rgb;
    float fog=1.-exp(-.000112*dot(cameraPosition-p,cameraPosition-p));
    gl_FragColor=vec4(mix(c,vec3(.033,.063,.094),fog),1.);
    #include <colorspace_fragment>
@@ -129,22 +155,28 @@ const fragment = `
 export function FixtureSurfaces({
   city,
   map,
+  optics,
   live,
 }: {
   city: Record<string, BufferGeometry>
   map: Texture
+  optics: Texture
   live: boolean
 }) {
-  const uniforms = useMemo(
+  const parameters = useMemo(
     () => ({
-      t: { value: 0 },
-      live: { value: 0 },
-      atlas: { value: map },
-      metal: { value: new Vector4(...bounds('metal')) },
+      uniforms: {
+        t: { value: 0 },
+        live: { value: 0 },
+        atlas: { value: map },
+        optics: { value: optics },
+        metal: { value: new Vector4(...bounds('metal')) },
+      },
     }),
-    [map],
+    [map, optics],
   )
   useFrame(({ clock }) => {
+    const { uniforms } = parameters
     uniforms.t.value = clock.elapsedTime
     uniforms.live.value = live ? 1 : 0
   })
@@ -155,7 +187,7 @@ export function FixtureSurfaces({
           <shaderMaterial
             vertexColors
             side={DoubleSide}
-            uniforms={uniforms}
+            args={[parameters]}
             vertexShader={vertex}
             fragmentShader={fragment}
           />
