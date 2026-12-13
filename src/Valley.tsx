@@ -7,10 +7,11 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { Batch } from './build'
 import { umbrella } from './performers'
 import { Surface } from './Surfaces'
-import { shelves } from './layout'
+import { riversideBags, shelves } from './layout'
 
 type Placement = [x: number, y: number, z: number, angle: number, scale: number]
 const east = Math.PI / 2
+const [bagX, , bagZ] = riversideBags
 const placements: Record<string, Placement[]> = {
   carton: [
     [3.73, 0, 5.94, -0.11, 1.06],
@@ -24,8 +25,8 @@ const placements: Record<string, Placement[]> = {
     [4.99, 0, -10.81, 2.31, 1.06],
   ],
   bag: [
-    [-4.84, 0, 8.82, 1.05, 1.16],
-    [-4.43, 0, 9.02, -0.2, 0.81],
+    [bagX - 0.08, 0, bagZ - 0.08, 1.05, 1.16],
+    [bagX + 0.28, 0, bagZ + 0.12, -0.2, 0.81],
     [4.8, 0, -13.21, 0.52, 1.17],
   ],
   cabinet: [

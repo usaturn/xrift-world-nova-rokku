@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { loadImage } from '@napi-rs/canvas'
-import { arrival, kiosks, machines, poles, walls } from '../src/layout.ts'
+import { arrival, kiosks, machines, poles, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
 
 test('walk from spawn to both bankside lookouts, each terminal, the club and passage without falling', () => {
@@ -28,6 +28,16 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
       [0, -1],
     ])
       queue.push([x + 0.2 * a, z + 0.2 * b])
+  }
+  // Keep the last stretch of pavement to both ticket gates clear. The steps themselves are closed.
+  const [cx, , cz, width, , depth] = stationEntrance
+  const reach = width / 2 - radius
+  const gate = cz + depth / 2
+  for (let x = Math.ceil((cx - reach) * 5); x <= (cx + reach) * 5; x++) {
+    for (let z = Math.ceil((gate + radius) * 5); z <= (gate + 2.5) * 5; z++) {
+      const key = x + ',' + z
+      assert.ok(reached.has(key), 'blocked approach to ticket gate at ' + key)
+    }
   }
   for (const [x, z] of machines) {
     // Stand square to the cabinet at arm's length and approach either side of the display.

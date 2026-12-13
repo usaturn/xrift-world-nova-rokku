@@ -1,11 +1,14 @@
 export type Point = [number, number, number]
 export type Wall = [number, number, number, number, number, number]
+export const stationEntrance: Wall = [-4.27, 1.56, 3.6, 2.33, 3.12, 5.3]
 export const arrival: Point = [0, 0.01, 11.6]
 export const machines = [
   [4.91, -12],
   [-4.85, -18],
-  [-4.85, 7.54],
+  [-9.14, 14.26],
 ] as const
+// Place the bags against the same end wall, clear of the promenade and ticket gates.
+export const riversideBags: Wall = [-9.12, 0.32, 15.81, 0.99, 0.64, 0.75]
 // Shops with a condenser shelf above the lightbox. Shared by the wall, lamps and models.
 export const shelves = [
   [-1, 0],
@@ -53,14 +56,14 @@ export const walls: Wall[] = [
   [0, 4, -28, 12, 8, 0.36],
   [-11, 4, -2, 0.23, 8, 5.75],
   [12.19, 4, -2, 0.16, 8, 5.75],
-  [-4.27, 1.56, 3.6, 2.33, 3.12, 5.3],
+  stationEntrance,
   [4.32, 1.4, 3.67, 2.47, 2.8, 4.23],
   [-3.53, 0.32, -8.86, 0.67, 0.64, 0.57],
   ...machines.map(([x, z]): Wall => [x, 1.05, z, 1, 2.1, 1.65]),
   // Deliveries, refuse and switch cabinets against the shop fronts.
   [4.18, 0.45, 6.08, 1.65, 0.9, 0.92],
   [-4.89, 0.54, 12.04, 0.72, 1.08, 1.62],
-  [-4.76, 0.32, 8.9, 0.99, 0.64, 0.75],
+  riversideBags,
   [4.93, 0.31, -10.82, 0.68, 0.62, 0.63],
   [4.87, 0.31, -13.2, 0.62, 0.62, 0.66],
   [5.11, 0.58, 7.72, 0.45, 1.16, 0.96],
