@@ -1,7 +1,8 @@
+import { auditorium } from './auditorium'
 import { useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
-import { City, side, type XYZ } from './build'
+import { City, side } from './build'
 
 const steel = '#546477',
   black = '#151927',
@@ -30,26 +31,10 @@ export function rig(c: City) {
       const x = 6.52 + j
       const yaw = s === 1 ? Math.PI : 0
       for (const h of [0.97, 2.96]) r.panel('grille', x, h, -2 + s * 2.597, 0.908, 1.93, yaw, '#535373')
-      if (j === 0 || j === 4) c.detail.panel('flyers', x, 1.91, -2 + s * 2.558, 0.858, 1.37, yaw, '#f3dcce')
+      if (j === 0) c.detail.panel('flyers', x, 1.91, -2 + s * 2.558, 0.858, 1.37, yaw, '#f3dcce')
       b.box(x, 0.24, -2 + s * 2.48, 0.962, 0.38, 0.18, black)
       b.box(x, 0.435, -2 + s * 2.43, 0.97, 0.034, 0.067, s === 1 ? '#18f8ff' : '#ff5977')
     }
-    b.box(12.23, 0.299, z, 0.41, 0.583, 1.35, black)
-    r.panel('grille', 11.999, 0.293, z, 1.285, 0.487, -side, '#9b9c9c')
-    for (const h of [0.77, 2.08]) {
-      for (const k of [-1, 1]) {
-        b.box(12.127, h, z + 0.593 * k, 0.09, 1.266, 0.045, black)
-        b.box(12.101, h + 0.621 * k, z, 0.082, 0.053, 1.21, steel)
-      }
-      for (let j = 0; j < 12; j++) {
-        const q = (j * Math.PI) / 6,
-          u = ((j + 1) * Math.PI) / 6
-        const edge = (a: number): XYZ => [12.163, h + 0.521 * Math.cos(a), z + 0.521 * Math.sin(a)]
-        b.rod(edge(q), edge(u), 0.016, steel, 4, 0.016, false)
-      }
-    }
-    for (const j of s > 0 ? [0, 1] : [-1, 0, 1])
-      c.rain.panel('riser', 14.17, 2, -2 + s * (j + 1) * 0.94, 0.92, 3.8, -side, '#543364')
     c.air.card(11.37, 1.74, z, 2.67, 3.47, -side, undefined, s === 1 ? '#497888' : '#963e71')
   }
   // Brass cymbals, tension rods, kick drum and stands.
@@ -77,13 +62,7 @@ export function rig(c: City) {
     for (let j = 0; j < 3; j++)
       b.rod([x, 0.84, t], [x + 0.28 * Math.cos(j * 2.09), 0.551, t + 0.28 * Math.sin(j * 2.09)], 0.01, steel)
   }
-  // A small mixer below the existing listening terminal.
-  b.box(10.83, 0.819, -2, 0.22, 0.138, 1, black)
-  for (let j = 0; j < 13; j++) {
-    const z = -2.443 + j * 0.073
-    b.box(10.83, 0.891, z, 0.16, 0.009, 0.023, steel)
-    b.box(10.806 + 0.047 * Math.sin(j), 0.906, z, 0.027, 0.03, 0.049, j % 3 === 0 ? '#ff343b' : '#e4d6d1')
-  }
+  auditorium(c)
 }
 export function Beams({ live }: { live: boolean }) {
   const beams = useRef<T.Group>(null)

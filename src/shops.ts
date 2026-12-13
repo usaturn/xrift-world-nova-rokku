@@ -1,5 +1,5 @@
 import { vending } from './VendingMachine'
-import { parkName } from './wheel'
+import { parkEntrance } from './park'
 import { stall } from './stall'
 import { subway } from './workshop'
 import { media } from './assets'
@@ -128,9 +128,8 @@ export function market(c: City) {
   }
   b.box(0, -0.13, -43, 31, 0.24, 30, steel)
   // Mount the wayfinding board on the rail to preserve the view of the park.
-  c.panel('north', 0, 1.03, -27.77, 4.35, 1.07, 0, cyan)
-  parkName(c)
-  for (const x of [-1.98, 1.98]) b.box(x, 0.84, -28, 0.12, 1.66, 0.14, steel)
+  c.panel('north', 0, 0.565, -27.77, 3.84, 0.944, 0, cyan)
+  parkEntrance(c)
   c.panel('cme', 7.8, 7, -46, 6.2, 2.1)
   b.box(8, 10, -50, 9, 20, 7, steel)
 }
@@ -143,14 +142,8 @@ export function venue(c: City) {
       b.box(x, 3.94, -2, 0.032, 0.12, 5.08, x % 2 === 0 ? cyan : red)
     }
     const z = -2 + s * 1.85
-    b.box(12.9, 1.44, z, 1, 2.88, 1.27, steel)
-    for (const y of [0.77, 2.08]) {
-      b.rod([12.4, y, z], [12.29, y, z], 0.52, black, 18)
-      b.rod([12.29, y, z], [12.25, y, z], 0.37, '#39405d', 18)
-      b.rod([12.25, y, z], [12.18, y, z], 0.23, black, 18)
-    }
     c.lamp(11.9, 2, z, 2.9, 4, s > 0 ? cyan : red, -side)
-    c.posters.card(8.6, 1.9, -2 + s * 2.57, 1.58, 2.4, s > 0 ? Math.PI : 0)
+    c.posters.card(11.2, 1.88, -2 + s * 2.493, 1.54, 2.34, s > 0 ? Math.PI : 0)
     b.box(5.65, 1.5, -2 + s * 2.51, 0.24, 3.1, 0.22, '#6cfbff')
   }
   b.box(10, 4.1, -2, 9, 0.25, 6, black)

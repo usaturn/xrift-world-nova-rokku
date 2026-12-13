@@ -37,10 +37,11 @@ export const kiosks = {
   adWest: [-4.58, 1.43, -6.24],
   cook: [3.082, 0.777, 4.875],
   band: [5.27, 1.34, -0.45],
-  mix: [10.83, 1.25, -2],
+  mix: [10.83, 1.306, -3.57],
   adNorth: [-2.05, 1.35, -23],
 } satisfies Record<string, Point>
 
+export const ghostSeats = [7.38, 9.24].flatMap((x) => [-1, 1].map((s) => ({ x, z: -2 + 1.773 * s, s })))
 // Full dimensions. Only the street, west passage, promenade and club have floors.
 export const walls: Wall[] = [
   [0, -3, -7, 11.4, 6, 40],
@@ -63,8 +64,9 @@ export const walls: Wall[] = [
   [4.93, 0.31, -10.82, 0.68, 0.62, 0.63],
   [4.87, 0.31, -13.2, 0.62, 0.62, 0.66],
   [5.11, 0.58, 7.72, 0.45, 1.16, 0.96],
-  [5.11, 0.58, -8.65, 0.45, 1.16, 0.96],
-  [10.83, 0.7, -2, 0.26, 1.5, 1.06],
+  [5.11, 0.58, -5.747, 0.45, 1.16, 0.96],
+  [10.62, 0.798, kiosks.mix[2], 0.87, 1.596, 1.31],
+  ...ghostSeats.map(({ x, z }): Wall => [x, 0.706, z, 1.158, 1.412, 1.175]),
   [-2.17, 0.85, 4.52, 1.12, 1.71, 0.33],
   [-4.58, 0.9, -6.24, 0.46, 1.86, 1.11],
   [-2.05, 0.86, -23, 1.16, 1.75, 0.4],
@@ -79,5 +81,5 @@ for (const s of [-1, 1]) {
     [s * 5, 2.15, 15.85, 0.2, 4.3, 0.2],
   )
   for (const z of [-4.55, 0.55]) walls.push([s * 8.88, 2, z, 7.1, 4, 0.26])
-  for (const [x, z] of poles[s < 0 ? 0 : 1]) walls.push([x, 4, z, 0.23, 8, 0.23])
+  for (const [x, z] of poles[s < 0 ? 0 : 1]) walls.push([x, 4, z, 0.39, 8, 0.39])
 }

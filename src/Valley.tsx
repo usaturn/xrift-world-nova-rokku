@@ -31,7 +31,7 @@ const placements: Record<string, Placement[]> = {
   cabinet: [
     [5.11, 0, 7.72, -east, 1.04],
     [-5.11, 0, 12.5, east, 1.04],
-    [5.11, 0, -8.65, -east, 1.04],
+    [5.11, 0, -5.747, -east, 1.04],
   ],
   cooler: shelves.map(([s, i]): Placement => [s * 5.65, 4.54, 8.88 - 6 * i, -s * east, 1.23]),
   fern: [

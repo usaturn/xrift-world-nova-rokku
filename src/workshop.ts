@@ -1,3 +1,4 @@
+import { riverHatch } from './utilities'
 import { City, side, random, type Tile, type XYZ } from './build'
 import { aboveAwning, poles } from './layout'
 const steel = '#3d4859',
@@ -9,15 +10,13 @@ export function backroom(c: City, s: number, i: number, z: number, shop: Tile, w
   const { solid: b, detail: d } = c,
     yaw = -s * side,
     rng = random(i + 97 * s)
-  const vinyl = shop === 'records' || shop === 'arcade'
-  const art = vinyl ? 'vinyl' : 'parts'
   const beam = iron
   const wall = (x: number, y: number, dz: number, w: number, h: number, t: number, color: string) =>
     b.box(s * x, y, z + dz, w, h, t, color)
   wall(6.75, 0.035, 0, 2.42, 0.07, 5.5, beam)
   wall(6.75, 2.91, 0, 2.43, 0.32, 5.49, iron)
   for (const j of [-1, 1]) {
-    d.panel(art, s * 7.81, 1.45, z + j * 1.335, 2.69, 2.85, yaw, j === 1 ? '#fff5e0' : '#b6cedc', j === -1)
+    d.panel('parts', s * 7.81, 1.45, z + j * 1.335, 2.69, 2.85, yaw, j === 1 ? '#fff5e0' : '#b6cedc', j === -1)
     d.panel('flyers', s * 6.76, 1.55, z + j * 2.64, 2.28, 2.68, j > 0 ? Math.PI : 0, '#b4a0ae')
     wall(6.56, 2.63, j * 1.24, 0.23, 0.06, 2.19, cyan)
     wall(6.34, 0.49, j * 1.51, 0.52, 0.86, 1.98, beam)
@@ -27,8 +26,7 @@ export function backroom(c: City, s: number, i: number, z: number, shop: Tile, w
       const zz = z + j * (0.72 + k * 0.26),
         x = s * (6.25 + rng() * 0.32)
       b.box(x, 1.18, zz, 0.25, 0.39, 0.23, iron)
-      if (vinyl) d.panel('vinyl', x - s * 0.135, 1.18, zz, 0.222, 0.34, yaw)
-      else b.box(x - s * 0.127, 1.24, zz, 0.02, 0.036, 0.151, k % 2 ? cyan : amber)
+      b.box(x - s * 0.127, 1.24, zz, 0.02, 0.036, 0.151, k % 2 ? cyan : amber)
     }
     d.panel('flyers', s * 5.539, 0.35, z + j * 1.54, 1.86, 0.53, yaw, '#b2c3d4', j < 0)
     for (const dz of [0.56, 1.84, 2.53]) wall(5.61, 1.48, j * dz, 0.14, 2.94, 0.068, beam)
@@ -39,16 +37,12 @@ export function backroom(c: City, s: number, i: number, z: number, shop: Tile, w
   wall(5.58, 2.67, 0, 0.24, 0.093, 5.14, '#88e8ff')
   wall(5.61, 0.16, 0, 0.19, 0.19, 5.13, iron)
   const specials = {
-    records: ['mix', 'rockSoul', 'adRecords'],
     eye: ['adBios', 'adWork', 'adClean'],
-    change: ['phone', 'adGalapagos', 'adNews'],
-    arcade: ['diver', 'adCalm', 'adShow'],
   } as const
   if (shop in specials)
     c.screens.add(specials[shop as keyof typeof specials], (s + 1) * 2 + i * 3.19, 5.51 * s, 1.61, z, 0.8, 0.4, yaw)
   else c.signs.card(5.51 * s, 1.59, z, 0.79, 0.23, yaw, shop)
   if (i !== 1) {
-    c.detail.panel('fan', s * 5.13, 0.73, z - 2.42, 0.64, 1.26, yaw, '#e9c1ae')
     c.detail.panel('flyers', s * 5.44, 1.66, z + 2.21, 0.5, 0.9, yaw)
   }
 }
@@ -64,9 +58,6 @@ function sag(c: City, a: XYZ, b: XYZ, bend: number, r: number, tint: string) {
 function tracks(c: City, s: number) {
   const b = c.solid
   for (const [xx, z] of poles[s < 0 ? 0 : 1]) {
-    b.box(xx, 3.94, z, 0.39, 0.84, 0.39, steel)
-    c.detail.panel('fan', xx, 3.94, z + 0.204, 0.36, 0.76)
-    for (const y of [3.41, 4.48, 6.55, 8.44]) b.box(xx, y, z, 0.26, 0.052, 0.26, '#9192a2')
     const start: XYZ = [xx, 4.62, z],
       end: XYZ = [s * 5.69, 5.34, z - 1.17]
     for (let t = 0; t < 3; t++) sag(c, start, end, 0.33 + t * 0.27, 0.014, iron)
@@ -105,6 +96,7 @@ function tracks(c: City, s: number) {
   }
 }
 export function fittings(c: City) {
+  riverHatch(c)
   const b = c.solid
   for (const s of [-1, 1]) {
     tracks(c, s)
@@ -136,7 +128,7 @@ export function fittings(c: City) {
       b.box(x, 1.14, 16.5, 0.76, 0.02, 0.04, i % 4 === 0 ? amber : steel)
     }
     b.box(s * 6.17, 1.23, 12.94, 1.53, 2.52, 0.22, iron)
-    c.detail.panel(s === 1 ? 'flyers' : 'fan', s * 6.17, 1.23, 13.059, 1.47, 2.46)
+    if (s === 1) c.detail.panel('flyers', s * 6.17, 1.23, 13.059, 1.47, 2.46)
     c.detail.panel('shutter', s * 8.27, 1.59, 13.055, 2.59, 3.16)
     c.lamp(s * 6, 2.6, 13.3, 4, 2, cyan)
   }
@@ -183,7 +175,7 @@ export function subway(c: City) {
     const x = -4.27 + s * 1.084
     for (let j = 0; j < 4; j++) {
       r.panel(
-        j === 3 ? 'scanner' : j === 1 ? 'riser' : 'wall',
+        j === 3 ? 'scanner' : j === 1 ? 'grille' : 'wall',
         x + s * 0.082,
         0.423,
         1.64 + j * 1.264,
@@ -208,7 +200,7 @@ export function subway(c: City) {
     b.box(x, 2.86, 6.16, 0.13, 0.175, 0.12, cyan)
     r.panel('scanner', x, 0.469, 6.128, 0.213, 0.89)
   }
-  r.panel('riser', -4.26, 0.31, 1.105, 2.08, 1.89, 0, '#77a9bf')
+  r.panel('grille', -4.26, 0.31, 1.105, 2.08, 1.89, 0, '#77a9bf')
   b.box(-4.26, 1.844, 1.044, 2.14, 0.054, 0.103, cyan)
   for (let i = 0; i < 15; i++) b.box(-4.29 + i * 0.15, 2.785, 3.5, 0.027, 0.062, 5.44, steel)
   for (const z of [1.43, 2.81, 4.24, 5.61]) {

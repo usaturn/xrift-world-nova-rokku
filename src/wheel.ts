@@ -1,6 +1,5 @@
 import { Color, Float32BufferAttribute, Sphere, Vector3 } from 'three'
-import { Batch, type City, type XYZ } from './build'
-import atlas from './signs.json'
+import { Batch, type XYZ } from './build'
 
 // Dimensions in metres, relative to the axle. The wheel faces southeast down the street.
 export const wheel = {
@@ -50,21 +49,6 @@ class Assembly extends Batch {
   lamp(p: XYZ, d: number, col: string) {
     this.card(...p, d, d, 0, undefined, col)
   }
-}
-
-// Reuse the park lettering from the direction sign on the ticket-office fascia.
-export function parkName(city: City) {
-  const [x, y] = atlas.rects.north
-  const [cx, , cz] = wheel.center
-  const dx = Math.sin(wheel.yaw),
-    dz = Math.cos(wheel.yaw)
-  city.signs.card(cx + 5.22 * dx, 3.29, cz + 5.22 * dz, 2.12, 0.95, wheel.yaw)
-  city.signs.region(
-    (x + 135) / atlas.width,
-    1 - (y + 170) / atlas.height,
-    (x + 369) / atlas.width,
-    1 - (y + 47) / atlas.height,
-  )
 }
 
 function station(b: Assembly, glow: Assembly) {
@@ -117,35 +101,6 @@ function station(b: Assembly, glow: Assembly) {
   b.card(0, 0, 2.23, 2.04, 2.04)
   glow.lamp([0, 0, 2.33], 5.2, rose)
   b.finishType = 0
-
-  // Raised boarding platform, ticket windows and a lantern canopy on the near side.
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 5; i++)
-      b.box(side * (4.25 - i * 0.31), y + 0.071 * (i + 1), 4.52, 0.34, 0.142 * (i + 1), 1.91, blue)
-    for (const x of [1.24, 2.85]) b.box(side * x, y + 1.87, 4.03, 0.138, 2.43, 0.16, enamel)
-    b.box(side * 2.03, y + 1.27, 4, 1.52, 1.1, 0.3, dark)
-    b.box(side * 2.03, y + 2.21, 4, 1.52, 0.97, 0.19, apricot)
-    for (let j = 0; j < 6; j++) b.box(side * (1.39 + 0.25 * j), y + 2.23, 4.11, 0.034, 1, 0.057, dark)
-    b.box(side * 2.03, y + 1.74, 4.15, 1.69, 0.077, 0.48, brass)
-  }
-  b.box(0, y + 0.33, 4.56, 5.98, 0.69, 1.91, blue)
-  b.box(0, y + 3.11, 4, 6.64, 0.28, 2.05, dark)
-  b.box(0, y + 3.29, 5.11, 2.25, 1.04, 0.2, brass)
-  for (const x of [-3.2, 3.2]) {
-    b.box(x, y + 3.25, 4, 0.26, 0.15, 2.43, enamel)
-    b.rod([x, y + 3.33, 5.06], [x, y + 3.53, 5.06], 0.105, brass, 8, 0.042)
-  }
-  for (let i = 0; i < 4; i++)
-    b.box(0, y + 3.28 + i * 0.108, 4, 6.88 - i * 0.36, 0.14, 2.35 - i * 0.42, i % 2 ? blue : steel)
-  b.finishType = 1
-  b.box(0, y + 3.1, 5.04, 6.6, 0.061, 0.06, rose)
-  for (const s of [-1, 1]) b.box(0, y + 3.29 + s * 0.505, 5.207, 2.25, 0.031, 0.039, apricot)
-  for (let i = -6; i <= 6; i++) {
-    if (Math.abs(i) < 3) continue
-    b.rod([i * 0.47, y + 2.52, 4.86], [i * 0.47, y + 2.92, 4.86], 0.135, i % 3 === 0 ? white : rose, 8)
-    b.box(i * 0.47, y + 2.96, 4.86, 0.14, 0.1, 0.14, brass)
-    glow.lamp([i * 0.47, y + 2.77, 5.03], 1.03, i % 3 === 0 ? apricot : rose)
-  }
 }
 
 // Double lattice rim with end plates, transverse suspension pins and paired spoke fans.

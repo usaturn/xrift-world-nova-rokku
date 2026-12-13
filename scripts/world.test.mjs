@@ -36,7 +36,15 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
       assert.ok(reached.has(key), 'blocked vending machine at ' + key)
     }
   }
-  for (const [x, , z] of [...Object.values(kiosks), [-8, 0, 15], [8, 0, 15], [-9, 0, -2], [9, 0, -2], [0, 0, -26]]) {
+  for (const [x, , z] of [
+    ...Object.values(kiosks),
+    [-8, 0, 15],
+    [8, 0, 15],
+    [-9, 0, -2],
+    [9, 0, -2],
+    [11.5, 0, -2],
+    [0, 0, -26],
+  ]) {
     assert.ok(
       [...reached].some((key) => {
         const [a, b] = key.split(',').map(Number)
@@ -128,7 +136,14 @@ test('all district meshes have finite coordinates and valid surface indices', as
     })
     await t.test('the north rail has a clear view of the hub and upper rim at Hanayashiki', async () => {
       const { Mesh, Raycaster, Vector3 } = await import('three')
-      const surroundings = [batches.solid, batches.signs, batches.detail, batches.rain].map((geo) => new Mesh(geo))
+      const surroundings = [
+        batches.solid,
+        batches.signs,
+        batches.detail,
+        batches.rain,
+        batches.entrance,
+        batches.utilities,
+      ].map((geo) => new Mesh(geo))
       const eye = new Vector3(1.24, 1.62, -25.88)
       const center = new Vector3(...wheel.center)
       const targets = [center]
@@ -220,11 +235,86 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       material.dispose()
     })
+    const { fixtureKeys } = await vite.ssrLoadModule('/src/build.ts')
+    const { art, bounds } = await vite.ssrLoadModule('/src/fixtures.ts')
+    await t.test('both ticket windows, shop displays and seat numbers are legible along the street', async () => {
+      const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } = await import('three')
+      const mat = new MeshBasicMaterial({ side: DoubleSide })
+      const objects = [...fixtureKeys, 'solid', 'signs', 'ads', 'rain', 'detail', 'screens', 'posters'].map(
+        (name) => new Mesh(batches[name], mat),
+      )
+      // Identify the actual printed quads. A ray must hit the same UV region
+      // first, even when occluders and the sign share a single draw call.
+      function check(batch, key, observer, expected = 1) {
+        const eye = new Vector3(...observer)
+        const [l, b, r, t] = bounds(key)
+        const inside = (x, y) => x >= l - 0.000001 && x <= r + 0.000001 && y >= b - 0.000001 && y <= t + 0.000001
+        const geo = batches[batch],
+          { position, uv } = geo.attributes
+        let count = 0
+        for (let i = 0; i < uv.count; i += 4) {
+          if (!inside(uv.getX(i), uv.getY(i))) continue
+          const from = (j) => new Vector3().fromBufferAttribute(position, i + j)
+          const center = from(0).lerp(from(2), 0.5)
+          for (let j = 0; j < 4; j++) {
+            const target = center.clone().lerp(from(j), 0.65)
+            const hit = new Raycaster(eye, target.sub(eye).normalize()).intersectObjects(objects)[0]
+            assert.ok(
+              hit?.object.geometry === geo && inside(hit.uv.x, hit.uv.y),
+              'blocked ' + key + ' corner ' + j + ' at ' + center.toArray(),
+            )
+          }
+          count++
+        }
+        assert.equal(count, expected, key)
+      }
+      const eye = [1.24, 1.62, -25.88]
+      check('entrance', 'hanayashiki', eye)
+      check('entrance', 'ticket', eye, 2)
+      for (const key of ['road', 'beat', 'stars', 'pulse']) check('retail', key, [3.98, 1.6, -20])
+      check('retail', 'rates', [3.99, 1.65, -15.5])
+      check('retail', 'listen', [4.12, 1.43, -8])
+      for (let j = 0; j < 4; j++) check('auditorium', 'link' + j, [8.2, 1.6, -2])
+      mat.dispose()
+    })
+    await t.test('the controls leave the animated screens and turntables visible from the pavement', async () => {
+      const { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } = await import('three')
+      const material = new MeshBasicMaterial({ side: DoubleSide })
+      const retail = new Mesh(batches.retail, material)
+      const objects = [retail, new Mesh(batches.screens, material), new Mesh(batches.solid, material)]
+      const { finishId, position } = batches.retail.attributes
+      const displays = new Set([art.road, art.beat, art.stars, art.pulse, art.disc])
+      const seen = new Set()
+      for (let i = 0; i < finishId.count; i += 4) {
+        const mode = finishId.getX(i)
+        if (!displays.has(mode)) continue
+        const from = (j) => new Vector3().fromBufferAttribute(position, i + j)
+        const center = from(0).lerp(from(2), 0.5)
+        const eye = new Vector3(4.15, 1.63, center.z)
+        for (const k of [0, 1, 2, 3]) {
+          const target = center.clone().lerp(from(k), 0.54)
+          const hit = new Raycaster(eye, target.sub(eye).normalize()).intersectObjects(objects)[0]
+          assert.ok(
+            hit?.object === retail && hit.face.a >= i && hit.face.a < i + 4,
+            'obscured animation at ' + center.toArray(),
+          )
+        }
+        seen.add(mode)
+      }
+      assert.deepEqual(seen, displays)
+      material.dispose()
+    })
     for (const [name, geo] of Object.entries(batches)) {
       const vertices = geo.getAttribute('position').count
       assert.ok(vertices > 0, name)
       const display = name === 'screens' || name === 'ar'
-      for (const key of ['position', 'color', 'uv', ...(display ? ['second', 'third', 'schedule'] : [])]) {
+      for (const key of [
+        'position',
+        'color',
+        'uv',
+        ...(fixtureKeys.includes(name) ? ['finishId'] : []),
+        ...(display ? ['second', 'third', 'schedule'] : []),
+      ]) {
         const attr = geo.getAttribute(key)
         assert.equal(attr.count, vertices, name)
         assert.ok(attr.array.every(Number.isFinite), name + '/' + key)
@@ -262,7 +352,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
   }
 })
 
-for (const name of ['signs', 'vending', 'dining'])
+for (const name of ['signs', 'vending', 'dining', 'frontage'])
   test('packaged ' + name + ' graphics have separate sampling regions', async () => {
     const atlas = JSON.parse(readFileSync('src/' + name + '.json', 'utf8'))
     const art = await loadImage('dist/' + name + '.webp')

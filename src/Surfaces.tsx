@@ -36,6 +36,7 @@ const finish = `
  varying vec2 st;
  varying vec3 p,pigment;
  uniform sampler2D textures;
+ uniform float gust;
  ${field}
  vec3 light(vec3 ray, vec3 rgb, vec3 n, vec3 v){
     float d=dot(ray,ray);
@@ -111,6 +112,12 @@ const finish = `
        c+=wetCloth*(.29+.47*grazing+.33*rays);
        c+=vec3(.004,.024,.029)*(.24+scan*.51+grazing*2.);
        c+=rgb*(.11+.49*grazing);
+       // The club's seated projections are made of light, with gaps between scan lines.
+       if(p.x>6.){
+         float sweep=fract(p.y*.85-gust*.24);
+         if(scan<.16) discard;
+         c=rgb*(.29+.51*scan+grazing+.44*smoothstep(.92,1.,sweep));
+       }
      #endif
     #endif
     float fog=1.-exp(-dist*dist*.000113);
