@@ -101,6 +101,48 @@ test('all district meshes have finite coordinates and valid surface indices', as
   try {
     const { district } = await vite.ssrLoadModule('/src/street.ts')
     const batches = district()
+    const { wheel, wheelGeometry } = await vite.ssrLoadModule('/src/wheel.ts')
+    await t.test('the wheel and its light pass carry the same suspended cabins clear of the platform', () => {
+      const { body, lights } = wheelGeometry()
+      for (const geo of [body, lights]) {
+        const { position, part } = geo.attributes
+        assert.equal(part.count, position.count)
+        assert.ok(position.array.every(Number.isFinite))
+        assert.ok(geo.index.array.every((index) => index < position.count))
+        const cars = new Set()
+        for (let i = 0; i < part.count; i++) {
+          const id = part.getX(i)
+          if (id < 2) continue
+          cars.add(id)
+          if (geo === body) {
+            const lowest = wheel.center[1] - wheel.radius + position.getY(i)
+            assert.ok(lowest > 0.685, 'cabin intersects boarding platform')
+          }
+        }
+        assert.deepEqual(
+          [...cars].sort((a, b) => a - b),
+          Array.from({ length: wheel.cabins }, (_, i) => i + 2),
+        )
+        geo.dispose()
+      }
+    })
+    await t.test('the north rail has a clear view of the hub and upper rim at Hanayashiki', async () => {
+      const { Mesh, Raycaster, Vector3 } = await import('three')
+      const surroundings = [batches.solid, batches.signs, batches.detail, batches.rain].map((geo) => new Mesh(geo))
+      const eye = new Vector3(1.24, 1.62, -25.88)
+      const center = new Vector3(...wheel.center)
+      const targets = [center]
+      for (let i = 0; i <= 8; ++i) {
+        const angle = (Math.PI * i) / 8
+        const offset = new Vector3(Math.cos(angle), Math.sin(angle), 0).multiplyScalar(wheel.radius)
+        targets.push(offset.applyAxisAngle(new Vector3(0, 1, 0), wheel.yaw).add(center))
+      }
+      for (const target of targets) {
+        const ray = new Raycaster(eye, target.clone().sub(eye).normalize(), 0, eye.distanceTo(target))
+        assert.equal(ray.intersectObjects(surroundings).length, 0, 'blocked wheel at ' + target.toArray())
+      }
+      for (const mesh of surroundings) mesh.material.dispose()
+    })
     await t.test('wall fittings and floating ads leave the virtual clothing sign visible', async () => {
       const { Mesh, Raycaster, Vector3 } = await import('three')
       const sign = new Mesh(batches.ads)
