@@ -1,4 +1,5 @@
 import { vending } from './VendingMachine'
+import { parkName } from './wheel'
 import { counter, subway } from './workshop'
 import { media } from './assets'
 import { machines } from './layout'
@@ -169,19 +170,12 @@ export function market(c: City) {
     b.box(x, 1.01, -28, 1.026, 0.11, 0.14, '#f57334')
   }
   b.box(0, -0.13, -43, 31, 0.24, 30, steel)
-  c.panel('north', 0, 4.1, -28, 6.1, 1.49, 0, cyan)
-  for (const x of [-3, 3]) b.box(x, 2.52, -28, 0.16, 5, 0.21, steel)
+  // Mount the wayfinding board on the rail to preserve the view of the park.
+  c.panel('north', 0, 1.03, -27.77, 4.35, 1.07, 0, cyan)
+  parkName(c)
+  for (const x of [-1.98, 1.98]) b.box(x, 0.84, -28, 0.12, 1.66, 0.14, steel)
   c.panel('cme', 7.8, 7, -46, 6.2, 2.1)
   b.box(8, 10, -50, 9, 20, 7, steel)
-  // Small wheel in the amusement district northwest of the record office.
-  for (let i = 0; i < 24; i++) {
-    const a = (i * Math.PI) / 12,
-      t = a + Math.PI / 12
-    b.rod([-9 + Math.cos(a) * 8, 9 + Math.sin(a) * 8, -42], [-9 + Math.cos(t) * 8, 9 + Math.sin(t) * 8, -42], 0.13, red)
-    b.rod([-9, 9, -42], [-9 + Math.cos(a) * 8, 9 + Math.sin(a) * 8, -42], 0.063, cyan)
-    if (i % 2 === 0) b.box(-9 + Math.cos(a) * 8, 8.7 + Math.sin(a) * 8, -42, 1.25, 1, 1.3, gold)
-  }
-  b.rod([-9, 0, -42], [-9, 9, -42], 0.63, steel)
 }
 export function venue(c: City) {
   const { solid: b } = c

@@ -1,4 +1,5 @@
 import { AdDrone, Skytree } from './Sky'
+import { FerrisWheel } from './FerrisWheel'
 import { Sensoji } from './Sensoji'
 import { VendingGlass } from './VendingMachine'
 import { visibility } from './visibility'
@@ -211,6 +212,7 @@ function Rokku() {
       <group ref={source}>
         <StreetProps />
         <Skytree />
+        <FerrisWheel />
         <Sensoji atlas={atlas} />
         {media.vending ? (
           <Machines path={baseUrl + media.vending} />

@@ -51,10 +51,13 @@ export function skyline(city: City) {
 export function uptown(c: City) {
   const b = c.solid
   b.box(0, -0.69, -80, 118, 1, 62, '#162230')
+  b.box(-19, -0.15, -40, 9, 0.26, 20, '#17243a')
   for (const s of [-1, 1]) {
     for (let i = 0; i < 8; i++) {
+      // Set the two western frontages behind the turning circle at Hanayashiki.
+      const park = s < 0 && i < 2
       const z = -34 - 7 * i,
-        x = s * (10 + (i % 3) * 2.7)
+        x = park ? -22.5 : s * (10 + (i % 3) * 2.7)
       const h = i === 1 && s === -1 ? 4 : 13 + ((i * 11 + (s + 1) * 3) % 17)
       b.box(x, h * 0.5, z, 7.89, h, 6.9, '#111b27')
       for (let j = 0; j < h - 2; j += 3) {
@@ -71,8 +74,10 @@ export function uptown(c: City) {
         c.detail.panel(i % 2 ? 'home' : 'blinds', x - s * 3.97, j + 1.45, z, 6.78, 2.58, -s * side)
       }
       b.box(x - s * 4, 4.23, z, 0.22, 0.16, 6.91, i % 2 ? '#ff6655' : '#55ddff')
-      b.rod([s * 4.6, 0, z], [s * 4.6, 5.64, z], 0.078, '#262036')
-      c.lamp(s * 4.6, 5.62, z, 3, 3, '#ffb066')
+      const lampX = park ? -17.95 : s * 4.6
+      b.rod([lampX, 0, z], [lampX, 5.64, z], 0.078, '#262036')
+      if (park) b.box(lampX, 5.64, z, 0.42, 0.18, 0.42, '#ffba78')
+      c.lamp(lampX, 5.62, z, 3, 3, '#ffb066')
     }
     for (let i = 0; i < 5; i++) {
       const x = s * (11.5 + i * 9.3),
