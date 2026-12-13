@@ -29,6 +29,8 @@ npm run dev
 
 ## 街で見てほしい細部
 
+墨田川から北を向くと、左手のダークネスモカにドリッパーと琥珀プリン、右手のタタラ煮込みに煮込み定食が並んでいます。屋台では鉢巻き姿のドロイドがだるまの焼き印を付けたニンキョウ焼きを売っています。右下の「度胸試し」で注文できます。門をくぐって左手に合成拉麺、北端の右手に自家焙煎の UDO COFFEE があります。飲食店のカウンターは通りから眺められます。
+
 通りを歩く電脳像が2人います。透明傘を持つ人は墨田川の方へ、もう1人は門の奥へ進みます。地下連絡口脇で電脳広告を切ると、2人と路上の観客が消え、荷物や配電箱は残ります。
 
 リニアの入口では、反対側の屋台から漏れる暖色の光と、改札の青い光が水たまりで混ざります。店の横に回ると、ひさしの下から鍋の湯気や重ねた器が見えます。門の北では透明な傘の骨と水滴越しに路上の演奏者が見えます。ストリームの店内では試聴中に天井からの光が広がり、ステージを横切ります。
@@ -63,10 +65,11 @@ npm run dev
 ## 制作と検証
 
 - 通常の起動とビルドには生成済みの `public/signs.webp` と `src/signs.json` を使用します。看板を再生成する場合は IPAGothic と DejaVu Sans を導入し、[浅草寺の制作元](CREDITS.md)の `assets` を指定して `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run signs` を実行してください。画像と座標表を一緒に更新します。
+- 飲食店の絵柄は `public/dining.webp`、配置は `src/dining.json` に収録しています。再生成する場合は看板と同じフォント環境で `node scripts/dining.mjs <原画ディレクトリ>` を実行します。制作時の原画3枚（厨房4区画の `kitchens.png`、料理と素材9区画の `food.png`、屋台の奥壁の `stall.png`）は別管理です。通常のビルドには配布用の絵柄と配置だけを使います。
 - 自販機の形状とガラスの表現は `src/VendingMachine.tsx` にあります。缶や筐体の絵柄は `scripts/vending.mjs` で作画し、看板と同じ環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run vending` を実行すると `public/vending.webp` と `src/vending.json` を再生成できます。
 - ロックの各パートは `src/music.ts` で作曲・音声合成し、書き出した音源を `public/band/` に収録しています。再生成する場合は Node.js 24 と libmp3lame を使える FFmpeg を用意し、`npm run rock` を実行します。実行ファイルの場所は環境変数 `FFMPEG` で指定できます。
 - 看板の作画は `scripts/signs.mjs`、シートからの絵柄選択は `scripts/lettering.mjs` にあります。広告の組み合わせは壁面と縦看板が `src/street.ts`、店頭が `src/workshop.ts`、路上が `src/performers.ts`、広告機が `src/Sky.tsx` です。切り替え時間は `src/Surfaces.tsx` で調整できます。
-- 大型ポスターと、店舗・雨に濡れた素材・植物に使う3枚のテクスチャはこの作品用に画像生成で制作しました。建物、捕虫葉、傘などはプログラムで構築しています。書籍のページ画像や本文、既存作品の映像は含めていません。
+- 飲食店の奥壁や料理、屋台、街の素材、植物、大型ポスターにはこの作品用に生成した画像を使用しています。建物、捕虫葉、傘などはプログラムで構築しています。書籍のページ画像や本文、既存作品の映像は含めていません。
 - 歩行する2人、街の小物、下草、舗装、雨と川の音には[3D Valley](https://3dvalley.com/)で取得したCC0素材を使用しました。[素材と加工内容](CREDITS.md)を参照してください。`public/local/` の雨と川の音は、入れたものが優先されます。
 - `npm run typecheck` で型を確認し、`npm run build` のあと `node --test scripts/*.test.mjs` で通行範囲、音声、配布モジュール、判定処理、形状データ、視野外の描画省略を確認します。XRift CLI がある環境では `./scripts/verify.sh` で依存関係の再導入から `xrift check` まで実行できます。
 - 配布版は `dist/remoteEntry.js` を入口にXRiftが読み込みます。開発画面は `npm run dev` で開きます。検証コマンドはアップロードを行いません。

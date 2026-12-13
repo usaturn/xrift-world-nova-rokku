@@ -44,13 +44,13 @@ export class Batch {
   private rgb: number[] = []
   private uv: number[] = []
   private indices: number[] = []
-  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ, color: Color, tile?: Tile) {
+  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ, color: Color, tile?: Tile | number[]) {
     const i = this.pos.length / 3
     this.pos.push(...a, ...b, ...c, ...d)
     for (let k = 0; k < 4; k++) this.rgb.push(color.r, color.g, color.b)
     this.indices.push(i, i + 1, i + 2)
     if (c !== d) this.indices.push(i, i + 2, i + 3)
-    if (tile) this.uv.push(...corners(tile))
+    if (tile) this.uv.push(...(typeof tile === 'string' ? corners(tile) : tile))
     else this.uv.push(0, 0, 1, 0, 1, 1, 0, 1)
   }
   card(x: number, y: number, z: number, w: number, h: number, yaw = 0, key?: Tile, col = '#ffffff') {
@@ -184,6 +184,7 @@ export class Screens {
 }
 
 export class City {
+  dining = new Batch()
   rain = new Batch()
   detail = new Batch()
   air = new Batch()
@@ -217,6 +218,7 @@ export class City {
   }
   finish() {
     return {
+      dining: this.dining.finish(),
       rain: this.rain.finish(),
       detail: this.detail.finish(),
       air: this.air.finish(),

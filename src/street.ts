@@ -1,3 +1,4 @@
+import { eatery } from './eateries'
 import { rig } from './venue'
 import { backroom, fittings } from './workshop'
 import { aboveAwning, isVirtualShop, poles, walls } from './layout'
@@ -146,8 +147,16 @@ function facade(c: City, s: number, i: number) {
     c.aura.card(-4.39, 3.64, z, 7.2, 2.64, ang, undefined, '#ff1695')
     c.aura.card(-5.18, 1.4, z, 6, 3.6, ang, undefined, '#ff1695')
   } else {
-    backroom(c, s, i, z, fronts[dir][i], warm)
-    c.lamp(5.24 * s, 2.22, z, 6.46, 2.26, col, ang)
+    const shop = fronts[dir][i]
+    if (shop === 'cafe' || shop === 'udo' || shop === 'soup' || shop === 'ramen') {
+      eatery(c, s, z, shop)
+    } else if (shop === 'food') {
+      // The sweets cart is freestanding, with a closed delivery shutter behind it.
+      for (const j of [-1, 1]) c.detail.panel('shutter', 5.86, 1.56, z + j * 1.32, 2.64, 3.1, ang, '#756760', j < 0)
+    } else {
+      backroom(c, s, i, z, shop, warm)
+      c.lamp(5.24 * s, 2.22, z, 6.46, 2.26, col, ang)
+    }
   }
   if (i !== 2 && i !== 1) {
     wall(5.37, 2.92, 0, 1.69, 0.16, 5.72, metal)

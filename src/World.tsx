@@ -17,6 +17,7 @@ import { Batch, side, type Tile } from './build'
 import { kiosks, arrival, machines, walls, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
+import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
 
@@ -58,7 +59,7 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
   }, [tile])
   const housing = useMemo(() => {
     const b = new Batch()
-    if (id !== 'ad') {
+    if (id !== 'ad' && id !== 'cook') {
       b.box(0, -y * 0.5, -0.1, 0.139, y, 0.14, '#222a35')
       b.box(0, 0.059 - y, -0.1, 0.374, 0.118, 0.31, '#10151d')
       b.box(0, 0.139 - y, -0.1, 0.231, 0.043, 0.223, '#4f535d')
@@ -149,23 +150,24 @@ function Motion({ online, live }: { online: boolean; live: boolean }) {
 
 function Rokku() {
   const { baseUrl } = useXRift()
-  const [atlas, poster, textures, plants, rain, asphalt, labels] = useLoader(T.TextureLoader, [
+  const [atlas, poster, textures, plants, rain, asphalt, dining, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
     baseUrl + 'market.webp',
     baseUrl + 'plants.webp',
     baseUrl + 'rain.webp',
     baseUrl + 'valley/asphalt.webp',
+    baseUrl + 'dining.webp',
     ...(media.vending ? [] : [baseUrl + 'vending.webp']),
   ])
   asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
   asphalt.anisotropy = 4
-  for (const t of [atlas, poster, textures, plants, rain]) t.colorSpace = T.SRGBColorSpace
+  for (const t of [atlas, poster, textures, plants, rain, dining]) t.colorSpace = T.SRGBColorSpace
   if (labels) {
     labels.colorSpace = T.SRGBColorSpace
     labels.anisotropy = 4
   }
-  atlas.anisotropy = rain.anisotropy = textures.anisotropy = 4
+  dining.anisotropy = atlas.anisotropy = rain.anisotropy = textures.anisotropy = 4
   const city = useMemo(district, [])
   useEffect(
     () => () => {
@@ -232,6 +234,9 @@ function Rokku() {
         <mesh geometry={city.solid} renderOrder={1}>
           <Surface textures={textures} />
         </mesh>
+        <mesh geometry={city.dining}>
+          <DiningSurface map={dining} />
+        </mesh>
         <mesh geometry={city.detail} renderOrder={-1}>
           <meshBasicMaterial {...material} map={textures} />
         </mesh>
@@ -292,7 +297,7 @@ function Rokku() {
       />
       <Pad
         id="cook"
-        yaw={-1.22}
+        yaw={-side}
         map={atlas}
         tile={(['order', 'mint', 'curry', 'bean'] as const)[order]}
         hint="ニンキョウ焼きを頼む"

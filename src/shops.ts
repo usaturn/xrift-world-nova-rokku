@@ -1,6 +1,7 @@
 import { vending } from './VendingMachine'
 import { parkName } from './wheel'
-import { counter, subway } from './workshop'
+import { stall } from './stall'
+import { subway } from './workshop'
 import { media } from './assets'
 import { machines } from './layout'
 
@@ -27,49 +28,6 @@ function lantern(c: City, x: number, y: number, z: number) {
   c.lamp(x, y, z + 0.23, 1.7, 1.7, '#ff541e')
   c.lamp(x - 0.24, y, z, 1.7, 1.7, '#ff541e', side)
 }
-function stall(c: City) {
-  const b = c.solid
-  b.box(4.18, 0.5, 3.65, 1.6, 1, 3.68, '#712d31')
-  b.box(4.15, 1.05, 3.65, 1.86, 0.13, 3.86, '#df7641')
-  for (const x of [3.39, 4.91]) for (const z of [1.89, 5.42]) b.box(x, 1.53, z, 0.09, 2.86, 0.09, '#7a3931')
-  for (let k = 0; k < 14; k++) {
-    const z = 1.68 + k * 0.3
-    b.box(4.14, 2.68, z, 2.39, 0.16, 0.3, k % 2 ? '#ba2832' : '#7c182c')
-    b.box(2.98, 2.48, z, 0.08, 0.44, 0.297, k % 2 ? '#fc5d26' : '#b5232a')
-    b.box(3.14, 2.44, z, 0.055, 0.05, 0.3, '#ffc056')
-  }
-  c.panel('food', 4.14, 2.63, 5.81, 2.34, 0.58, 0, gold)
-  c.panel('flavours', 2.76, 2.66, 3.65, 3.74, 0.55, -side, gold)
-  for (const z of [2.12, 3.04, 4.26, 5.18]) lantern(c, 3.23, 1.8, z)
-  c.lamp(3.09, 1.45, 3.74, 4.3, 2.55, '#ff7e2b', -side)
-  b.box(3.95, 1.14, 3.3, 1, 0.06, 2.36, black)
-  for (let j = 0; j < 8; j++)
-    for (let k = 0; k < 3; k++) {
-      const x = 3.63 + k * 0.3,
-        z = 2.3 + j * 0.28
-      b.rod([x, 1.15, z], [x, 1.25, z], 0.12, '#e1843b', 10, 0.095)
-    }
-  // Counter service droid
-  c.rain.panel('scanner', 4.415, 1.494, 3.7, 0.59, 0.54, -side)
-  c.rain.panel('grille', 4.65, 1.914, 4.051, 0.54, 0.433)
-  c.rain.panel('grille', 4.65, 1.914, 3.349, 0.54, 0.433, Math.PI)
-  b.box(4.7, 1.49, 3.7, 0.55, 0.58, 0.62, steel)
-  b.box(4.65, 1.92, 3.7, 0.54, 0.45, 0.68, '#5d5050')
-  for (const k of [-1, 1]) {
-    const z = 3.7 + k * 0.37
-    b.rod([4.65, 1.95, z], [4.65, 1.95, z + 0.036 * k], 0.134, steel, 12)
-    b.rod([4.65, 1.95, z + 0.036 * k], [4.65, 1.95, z + 0.044 * k], 0.086, gold, 12)
-    b.rod([4.19, 1.42, z], [4.19, 1.29, z], 0.071, black)
-    b.rod([4.19, 1.29, z], [4.012, 1.23, z], 0.014, steel)
-    b.box(4.03, 1.239, z, 0.141, 0.021, 0.08, steel)
-  }
-  b.rod([4.65, 2.14, 3.7], [4.65, 2.173, 3.7], 0.282, '#342020', 16)
-  b.box(4.36, 1.95, 3.7, 0.06, 0.25, 0.57, black)
-  for (const j of [-1, 1]) {
-    b.box(4.31, 1.95, 3.7 + j * 0.13, 0.06, 0.135, 0.051, cyan)
-    b.rod([4.73, 1.56, 3.7 + j * 0.32], [4.17, 1.41, 3.7 + j * 0.39], 0.074, '#8683a1')
-  }
-}
 function passage(c: City) {
   const b = c.solid
   // Below grade. The gate at the head of the steps is closed.
@@ -95,7 +53,6 @@ function passage(c: City) {
 export function market(c: City) {
   const { solid: b } = c
   stall(c)
-  counter(c)
   subway(c)
   passage(c)
   if (!media.vending) machines.forEach(([x, z], i) => vending(c, x, z, i))

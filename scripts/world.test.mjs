@@ -168,6 +168,58 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       for (const mesh of surfaces) mesh.material.dispose()
     })
+    await t.test('the kitchen and a serving are visible from each food counter', async () => {
+      const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } = await import('three')
+      const { width, height, rects } = JSON.parse(readFileSync('src/dining.json', 'utf8'))
+      const material = new MeshBasicMaterial({ side: DoubleSide })
+      const dining = new Mesh(batches.dining, material)
+      const objects = [
+        dining,
+        ...[batches.solid, batches.detail, batches.rain, batches.signs, batches.screens, batches.labels].map(
+          (geo) => new Mesh(geo, material),
+        ),
+      ]
+      function visible(eye, target, key) {
+        const ray = new Raycaster(eye, target.clone().sub(eye).normalize())
+        const hit = ray.intersectObjects(objects)[0]
+        if (hit?.object !== dining || !hit.uv) return false
+        const [x, y, w, h] = rects[key]
+        const u = (hit.uv.x - 2) * width - x,
+          v = (1 - hit.uv.y) * height - y
+        return u >= 0 && u <= w && v >= 0 && v <= h
+      }
+      // Look over the serving ledge from the street, then down at the meal from up close.
+      for (const [s, z, shop, food] of [
+        [-1, 10, 'cafe', 'latte'],
+        [1, -26, 'udo', 'latte'],
+        [-1, -14, 'ramen', 'noodles'],
+        [1, 10, 'soup', 'stew'],
+        [-1, -26, 'soup', 'stew'],
+        [1, 3.65, 'stall', 'cake'],
+      ]) {
+        const cart = shop === 'stall'
+        const back = new Vector3(s * (cart ? 5.1 : 7.8), 1.8, z)
+        const eye = new Vector3(s * (cart ? 1 : 2.55), 1.62, z)
+        assert.ok(visible(eye, back, shop), 'blocked kitchen at ' + back.toArray())
+        const { position, uv } = batches.dining.attributes
+        const [x, y, w, h] = rects[food]
+        const targets = new Map()
+        for (let i = 0; i < uv.count; i++) {
+          if (
+            Math.abs((uv.getX(i) - 2) * width - x - w / 2) > 0.01 ||
+            Math.abs((1 - uv.getY(i)) * height - y - h / 2) > 0.01
+          )
+            continue
+          const p = new Vector3().fromBufferAttribute(position, i)
+          if (Math.sign(p.x) === s && Math.abs(p.z - z) < 2.4) targets.set(p.toArray().join(), p)
+        }
+        assert.ok(
+          [...targets.values()].some((p) => visible(new Vector3(s * (cart ? 2.47 : 4.16), 1.65, p.z), p, food)),
+          'no visible serving at ' + z,
+        )
+      }
+      material.dispose()
+    })
     for (const [name, geo] of Object.entries(batches)) {
       const vertices = geo.getAttribute('position').count
       assert.ok(vertices > 0, name)
@@ -210,7 +262,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
   }
 })
 
-for (const name of ['signs', 'vending'])
+for (const name of ['signs', 'vending', 'dining'])
   test('packaged ' + name + ' graphics have separate sampling regions', async () => {
     const atlas = JSON.parse(readFileSync('src/' + name + '.json', 'utf8'))
     const art = await loadImage('dist/' + name + '.webp')
