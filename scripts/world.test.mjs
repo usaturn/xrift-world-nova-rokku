@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { loadImage } from '@napi-rs/canvas'
-import { arrival, kiosks, machines, walls } from '../src/layout.ts'
+import { arrival, kiosks, machines, poles, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
 
 test('walk from spawn to both bankside lookouts, each terminal, the club and passage without falling', () => {
@@ -29,6 +29,16 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
     ])
       queue.push([x + 0.2 * a, z + 0.2 * b])
   }
+  // Keep the last stretch of pavement to both ticket gates clear. The steps themselves are closed.
+  const [cx, , cz, width, , depth] = stationEntrance
+  const reach = width / 2 - radius
+  const gate = cz + depth / 2
+  for (let x = Math.ceil((cx - reach) * 5); x <= (cx + reach) * 5; x++) {
+    for (let z = Math.ceil((gate + radius) * 5); z <= (gate + 2.5) * 5; z++) {
+      const key = x + ',' + z
+      assert.ok(reached.has(key), 'blocked approach to ticket gate at ' + key)
+    }
+  }
   for (const [x, z] of machines) {
     // Stand square to the cabinet at arm's length and approach either side of the display.
     for (const offset of [-0.55, 0, 0.55]) {
@@ -36,7 +46,15 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
       assert.ok(reached.has(key), 'blocked vending machine at ' + key)
     }
   }
-  for (const [x, , z] of [...Object.values(kiosks), [-8, 0, 15], [8, 0, 15], [-9, 0, -2], [9, 0, -2], [0, 0, -26]]) {
+  for (const [x, , z] of [
+    ...Object.values(kiosks),
+    [-8, 0, 15],
+    [8, 0, 15],
+    [-9, 0, -2],
+    [9, 0, -2],
+    [11.5, 0, -2],
+    [0, 0, -26],
+  ]) {
     assert.ok(
       [...reached].some((key) => {
         const [a, b] = key.split(',').map(Number)
@@ -128,7 +146,14 @@ test('all district meshes have finite coordinates and valid surface indices', as
     })
     await t.test('the north rail has a clear view of the hub and upper rim at Hanayashiki', async () => {
       const { Mesh, Raycaster, Vector3 } = await import('three')
-      const surroundings = [batches.solid, batches.signs, batches.detail, batches.rain].map((geo) => new Mesh(geo))
+      const surroundings = [
+        batches.solid,
+        batches.signs,
+        batches.detail,
+        batches.rain,
+        batches.entrance,
+        batches.utilities,
+      ].map((geo) => new Mesh(geo))
       const eye = new Vector3(1.24, 1.62, -25.88)
       const center = new Vector3(...wheel.center)
       const targets = [center]
@@ -168,11 +193,168 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       for (const mesh of surfaces) mesh.material.dispose()
     })
+    await t.test('the kitchen and a serving are visible from each food counter', async () => {
+      const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } = await import('three')
+      const { width, height, rects } = JSON.parse(readFileSync('src/dining.json', 'utf8'))
+      const material = new MeshBasicMaterial({ side: DoubleSide })
+      const dining = new Mesh(batches.dining, material)
+      const objects = [
+        dining,
+        ...[batches.solid, batches.detail, batches.rain, batches.signs, batches.screens, batches.labels].map(
+          (geo) => new Mesh(geo, material),
+        ),
+      ]
+      function visible(eye, target, key) {
+        const ray = new Raycaster(eye, target.clone().sub(eye).normalize())
+        const hit = ray.intersectObjects(objects)[0]
+        if (hit?.object !== dining || !hit.uv) return false
+        const [x, y, w, h] = rects[key]
+        const u = (hit.uv.x - 2) * width - x,
+          v = (1 - hit.uv.y) * height - y
+        return u >= 0 && u <= w && v >= 0 && v <= h
+      }
+      // Look over the serving ledge from the street, then down at the meal from up close.
+      for (const [s, z, shop, food] of [
+        [-1, 10, 'cafe', 'latte'],
+        [1, -26, 'udo', 'latte'],
+        [-1, -14, 'ramen', 'noodles'],
+        [1, 10, 'soup', 'stew'],
+        [-1, -26, 'soup', 'stew'],
+        [1, 3.65, 'stall', 'cake'],
+      ]) {
+        const cart = shop === 'stall'
+        const back = new Vector3(s * (cart ? 5.1 : 7.8), 1.8, z)
+        const eye = new Vector3(s * (cart ? 1 : 2.55), 1.62, z)
+        assert.ok(visible(eye, back, shop), 'blocked kitchen at ' + back.toArray())
+        const { position, uv } = batches.dining.attributes
+        const [x, y, w, h] = rects[food]
+        const targets = new Map()
+        for (let i = 0; i < uv.count; i++) {
+          if (
+            Math.abs((uv.getX(i) - 2) * width - x - w / 2) > 0.01 ||
+            Math.abs((1 - uv.getY(i)) * height - y - h / 2) > 0.01
+          )
+            continue
+          const p = new Vector3().fromBufferAttribute(position, i)
+          if (Math.sign(p.x) === s && Math.abs(p.z - z) < 2.4) targets.set(p.toArray().join(), p)
+        }
+        assert.ok(
+          [...targets.values()].some((p) => visible(new Vector3(s * (cart ? 2.47 : 4.16), 1.65, p.z), p, food)),
+          'no visible serving at ' + z,
+        )
+      }
+      material.dispose()
+    })
+    const { fixtureKeys } = await vite.ssrLoadModule('/src/build.ts')
+    const { art, bounds } = await vite.ssrLoadModule('/src/fixtures.ts')
+    await t.test('each pole has a continuous concrete surface with no gaps between collars', () => {
+      const { position, uv } = batches.utilities.attributes
+      const [l, b, r, t] = bounds('concrete')
+      for (const [x, z] of poles.flat()) {
+        // Follow each vertical seam of the generated jacket from bottom to top.
+        // A box or wire in front of a hole must not mask a missing section.
+        const seams = new Map()
+        for (let i = 0; i < uv.count; i += 4) {
+          if (uv.getX(i) < l - 1e-6 || uv.getX(i) > r + 1e-6 || uv.getY(i) < b - 1e-6 || uv.getY(i) > t + 1e-6) continue
+          if (Math.hypot(position.getX(i) - x, position.getZ(i) - z) > 1) continue
+          const angle = uv.getX(i)
+          if (!seams.has(angle)) seams.set(angle, [])
+          seams.get(angle).push([i, i + 3])
+        }
+        assert.ok(seams.size > 0, 'missing shaft at ' + [x, z])
+        for (const spans of seams.values()) {
+          spans.sort(([a], [b]) => position.getY(a) - position.getY(b))
+          for (let j = 1; j < spans.length; j++) {
+            const from = spans[j - 1][1],
+              to = spans[j][0]
+            const gap = Math.hypot(
+              position.getX(from) - position.getX(to),
+              position.getY(from) - position.getY(to),
+              position.getZ(from) - position.getZ(to),
+            )
+            assert.ok(gap < 1e-5, 'pole at ' + [x, z] + ' has a gap or overlap of ' + gap + ' m')
+          }
+        }
+      }
+    })
+    await t.test('both ticket windows, shop displays and seat numbers are legible along the street', async () => {
+      const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } = await import('three')
+      const mat = new MeshBasicMaterial({ side: DoubleSide })
+      const objects = [...fixtureKeys, 'solid', 'signs', 'ads', 'rain', 'detail', 'screens', 'posters'].map(
+        (name) => new Mesh(batches[name], mat),
+      )
+      // Identify the actual printed quads. A ray must hit the same UV region
+      // first, even when occluders and the sign share a single draw call.
+      function check(batch, key, observer, expected = 1) {
+        const eye = new Vector3(...observer)
+        const [l, b, r, t] = bounds(key)
+        const inside = (x, y) => x >= l - 0.000001 && x <= r + 0.000001 && y >= b - 0.000001 && y <= t + 0.000001
+        const geo = batches[batch],
+          { position, uv } = geo.attributes
+        let count = 0
+        for (let i = 0; i < uv.count; i += 4) {
+          if (!inside(uv.getX(i), uv.getY(i))) continue
+          const from = (j) => new Vector3().fromBufferAttribute(position, i + j)
+          const center = from(0).lerp(from(2), 0.5)
+          for (let j = 0; j < 4; j++) {
+            const target = center.clone().lerp(from(j), 0.65)
+            const hit = new Raycaster(eye, target.sub(eye).normalize()).intersectObjects(objects)[0]
+            assert.ok(
+              hit?.object.geometry === geo && inside(hit.uv.x, hit.uv.y),
+              'blocked ' + key + ' corner ' + j + ' at ' + center.toArray(),
+            )
+          }
+          count++
+        }
+        assert.equal(count, expected, key)
+      }
+      const eye = [1.24, 1.62, -25.88]
+      check('entrance', 'hanayashiki', eye)
+      check('entrance', 'ticket', eye, 2)
+      for (const key of ['road', 'beat', 'stars', 'pulse']) check('retail', key, [3.98, 1.6, -20])
+      check('retail', 'rates', [3.99, 1.65, -15.5])
+      check('retail', 'listen', [4.12, 1.43, -8])
+      for (let j = 0; j < 4; j++) check('auditorium', 'link' + j, [8.2, 1.6, -2])
+      mat.dispose()
+    })
+    await t.test('the controls leave the animated screens and turntables visible from the pavement', async () => {
+      const { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } = await import('three')
+      const material = new MeshBasicMaterial({ side: DoubleSide })
+      const retail = new Mesh(batches.retail, material)
+      const objects = [retail, new Mesh(batches.screens, material), new Mesh(batches.solid, material)]
+      const { finishId, position } = batches.retail.attributes
+      const displays = new Set([art.road, art.beat, art.stars, art.pulse, art.disc])
+      const seen = new Set()
+      for (let i = 0; i < finishId.count; i += 4) {
+        const mode = finishId.getX(i)
+        if (!displays.has(mode)) continue
+        const from = (j) => new Vector3().fromBufferAttribute(position, i + j)
+        const center = from(0).lerp(from(2), 0.5)
+        const eye = new Vector3(4.15, 1.63, center.z)
+        for (const k of [0, 1, 2, 3]) {
+          const target = center.clone().lerp(from(k), 0.54)
+          const hit = new Raycaster(eye, target.sub(eye).normalize()).intersectObjects(objects)[0]
+          assert.ok(
+            hit?.object === retail && hit.face.a >= i && hit.face.a < i + 4,
+            'obscured animation at ' + center.toArray(),
+          )
+        }
+        seen.add(mode)
+      }
+      assert.deepEqual(seen, displays)
+      material.dispose()
+    })
     for (const [name, geo] of Object.entries(batches)) {
       const vertices = geo.getAttribute('position').count
       assert.ok(vertices > 0, name)
       const display = name === 'screens' || name === 'ar'
-      for (const key of ['position', 'color', 'uv', ...(display ? ['second', 'third', 'schedule'] : [])]) {
+      for (const key of [
+        'position',
+        'color',
+        'uv',
+        ...(fixtureKeys.includes(name) ? ['finishId'] : []),
+        ...(display ? ['second', 'third', 'schedule'] : []),
+      ]) {
         const attr = geo.getAttribute(key)
         assert.equal(attr.count, vertices, name)
         assert.ok(attr.array.every(Number.isFinite), name + '/' + key)
@@ -210,7 +392,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
   }
 })
 
-for (const name of ['signs', 'vending'])
+for (const name of ['signs', 'vending', 'dining', 'frontage'])
   test('packaged ' + name + ' graphics have separate sampling regions', async () => {
     const atlas = JSON.parse(readFileSync('src/' + name + '.json', 'utf8'))
     const art = await loadImage('dist/' + name + '.webp')

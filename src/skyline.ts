@@ -103,6 +103,7 @@ export function uptown(c: City) {
     for (let i = 0; i < 10; i++) {
       const z = -30 - i * 2.06,
         x = s * (1.56 + c.rand() * 1.385)
+      if (s<0 && i<4) continue
       b.rod([x, 0, z], [x, 1.38, z], 0.191, '#1a1730', 6, 0.305)
       b.rod([x, 1.37, z], [x, 1.71, z], 0.173, '#372536', 8)
       if (i % 2) b.rod([x, 1.76, z], [x, 2.13, z], 0.757, '#303554', 12, 0.09)

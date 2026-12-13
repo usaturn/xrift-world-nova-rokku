@@ -1,3 +1,6 @@
+import { columnFoot, powerPole } from './utilities'
+import { storefront } from './retail'
+import { eatery } from './eateries'
 import { rig } from './venue'
 import { backroom, fittings } from './workshop'
 import { aboveAwning, isVirtualShop, poles, walls } from './layout'
@@ -68,23 +71,12 @@ function facade(c: City, s: number, i: number) {
   }
   for (let j = 0; j < h - 4; j += 3) {
     if (i === 2 && j < 6) continue
-    for (const k of [-1, 1])
-      c.rain.panel(
-        (k + i + j) % 3 ? 'wall' : 'riser',
-        s * 6.085,
-        j + 4.57,
-        z + 1.48 * k,
-        2.95,
-        2.99,
-        ang,
-        '#898694',
-        k > 0,
-      )
+    for (const k of [-1, 1]) c.rain.panel('wall', s * 6.085, j + 4.57, z + 1.48 * k, 2.95, 2.99, ang, '#898694', k > 0)
   }
   if (i !== 2) {
     for (const j of [-1, 1]) {
       c.rain.panel('wall', s * 5.169, 1.42, z + 2.5 * j, 0.385, 2.78, ang, '#b6c0d7')
-      c.rain.panel('riser', s * 5.62, 3.28, z + j * 1.36, 2.67, 1.52, ang, '#b8ab98')
+      c.rain.panel('grille', s * 5.62, 3.28, z + j * 1.36, 2.67, 1.52, ang, '#b8ab98')
     }
   }
   wall(10, h + 0.88, 0, 5, 1.8, 4, metal)
@@ -146,8 +138,18 @@ function facade(c: City, s: number, i: number) {
     c.aura.card(-4.39, 3.64, z, 7.2, 2.64, ang, undefined, '#ff1695')
     c.aura.card(-5.18, 1.4, z, 6, 3.6, ang, undefined, '#ff1695')
   } else {
-    backroom(c, s, i, z, fronts[dir][i], warm)
-    c.lamp(5.24 * s, 2.22, z, 6.46, 2.26, col, ang)
+    const shop = fronts[dir][i]
+    if (shop === 'cafe' || shop === 'udo' || shop === 'soup' || shop === 'ramen') {
+      eatery(c, s, z, shop)
+    } else if (shop === 'records' || shop === 'arcade' || shop === 'change') {
+      storefront(c, z, shop)
+    } else if (shop === 'food') {
+      // The sweets cart is freestanding, with a closed delivery shutter behind it.
+      for (const j of [-1, 1]) c.detail.panel('shutter', 5.86, 1.56, z + j * 1.32, 2.64, 3.1, ang, '#756760', j < 0)
+    } else {
+      backroom(c, s, i, z, shop, warm)
+      c.lamp(5.24 * s, 2.22, z, 6.46, 2.26, col, ang)
+    }
   }
   if (i !== 2 && i !== 1) {
     wall(5.37, 2.92, 0, 1.69, 0.16, 5.72, metal)
@@ -160,7 +162,10 @@ function facade(c: City, s: number, i: number) {
     c.panel(fronts[dir][i], s * 4.64, 3.64, z, 5.24, 1.16, ang, col)
     wall(5.57, 4.49, -1.12, 0.78, 0.1, 1.48, metal)
   } else if (!vacant && i !== 2 && i !== 1) c.panel(fronts[dir][i], s * 5.53, 3.64, z, 5.24, 1.16, ang, col)
-  for (const dz of [-2.5, 2.5]) wall(5.48, 1.4, dz, 0.6, 2.8, 0.38, metal)
+  for (const dz of [-2.5, 2.5]) {
+    wall(5.48, 1.4, dz, 0.6, 2.8, 0.38, metal)
+    columnFoot(c, s, z + dz)
+  }
   // Blade signs, braces, framing bulbs
   const blade = hanging[dir][i]
   if (blade) {
@@ -226,21 +231,13 @@ function utility(c: City) {
   for (const s of [-1, 1])
     for (const [index, [x, z]] of poles[s < 0 ? 0 : 1].entries()) {
       const previous = poles[s < 0 ? 0 : 1][index - 1]
-      b.rod([x, 0, z], [x, 9.35, z], 0.09, '#162035', 8, 0.057)
+      powerPole(c, s, index, x, z)
       for (const y of [6.7, 8.7]) {
-        b.box(x, y, z, 1.34, 0.12, 0.12, black)
         for (const i of [-0.55, -0.17, 0.17, 0.55]) {
-          b.box(x + i, y + 0.13, z, 0.09, 0.23, 0.12, metal)
           if (previous)
             cable(b, [x + i, y + 0.2, z], [previous[0] + i, y + 0.2, previous[1]], 0.4 + rand() * 1.3, 0.022)
         }
       }
-      b.rod([x, 4.7, z], [x - s * 1, 5.3, z], 0.057, metal)
-      b.box(x - s * 1, 5.3, z, 0.68, 0.17, 0.31, metal)
-      b.box(x - s * 1, 5.21, z, 0.66, 0.06, 0.29, cream)
-      c.lamp(x - s * 1, 5.17, z + 0.18, 3.7, 2.24, '#ff995e')
-      c.lamp(x - s * 1, 5.17, z - 0.18, 3.7, 2.24, '#ff995e', Math.PI)
-      for (let j = 0; j < 3; j++) b.box(x, 1 + j * 0.12, z, 0.23, 0.06, 0.22, amber)
       if (s === -1)
         for (let i = 0; i < 4; i++)
           cable(b, [x, 8.8, z], [4, 8.4 + i * 0.33, z - 3 + i * 0.46], 0.7 + rand() * 2, 0.025)

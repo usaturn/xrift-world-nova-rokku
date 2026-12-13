@@ -18,7 +18,6 @@ export const panels = {
   bar: 0,
   parts: 1,
   vinyl: 2,
-  fan: 3,
   flyers: 4,
   shutter: 5,
   home: 6,
@@ -27,7 +26,6 @@ export const panels = {
   wood: 0,
   tarp: 1,
   scanner: 2,
-  riser: 3,
   grille: 4,
   asphalt: 5,
   kitchen: 6,
@@ -44,13 +42,13 @@ export class Batch {
   private rgb: number[] = []
   private uv: number[] = []
   private indices: number[] = []
-  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ, color: Color, tile?: Tile) {
+  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ, color: Color, tile?: Tile | number[]) {
     const i = this.pos.length / 3
     this.pos.push(...a, ...b, ...c, ...d)
     for (let k = 0; k < 4; k++) this.rgb.push(color.r, color.g, color.b)
     this.indices.push(i, i + 1, i + 2)
     if (c !== d) this.indices.push(i, i + 2, i + 3)
-    if (tile) this.uv.push(...corners(tile))
+    if (tile) this.uv.push(...(typeof tile === 'string' ? corners(tile) : tile))
     else this.uv.push(0, 0, 1, 0, 1, 1, 0, 1)
   }
   card(x: number, y: number, z: number, w: number, h: number, yaw = 0, key?: Tile, col = '#ffffff') {
@@ -183,7 +181,28 @@ export class Screens {
   }
 }
 
+// Directly lit machinery, artwork and animated displays share a vertex format.
+export class FixtureBatch extends Batch {
+  private finishes: number[] = []
+  finishId = 0
+  override quad(...args: Parameters<Batch['quad']>) {
+    super.quad(...args)
+    for (let i = 0; i < 4; i++) this.finishes.push(this.finishId)
+  }
+  override finish() {
+    const geo = super.finish()
+    geo.setAttribute('finishId', new Float32BufferAttribute(this.finishes, 1))
+    return geo
+  }
+}
+
+export const fixtureKeys = ['retail', 'utilities', 'auditorium', 'entrance'] as const
 export class City {
+  retail = new FixtureBatch()
+  utilities = new FixtureBatch()
+  auditorium = new FixtureBatch()
+  entrance = new FixtureBatch()
+  dining = new Batch()
   rain = new Batch()
   detail = new Batch()
   air = new Batch()
@@ -217,6 +236,11 @@ export class City {
   }
   finish() {
     return {
+      retail: this.retail.finish(),
+      utilities: this.utilities.finish(),
+      auditorium: this.auditorium.finish(),
+      entrance: this.entrance.finish(),
+      dining: this.dining.finish(),
       rain: this.rain.finish(),
       detail: this.detail.finish(),
       air: this.air.finish(),
