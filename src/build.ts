@@ -196,9 +196,10 @@ export class FixtureBatch extends Batch {
   }
 }
 
-export const fixtureKeys = ['retail', 'utilities', 'auditorium', 'entrance'] as const
+export const fixtureKeys = ['retail', 'optics', 'utilities', 'auditorium', 'entrance'] as const
 export class City {
   retail = new FixtureBatch()
+  optics = new FixtureBatch()
   utilities = new FixtureBatch()
   auditorium = new FixtureBatch()
   entrance = new FixtureBatch()
@@ -237,6 +238,7 @@ export class City {
   finish() {
     return {
       retail: this.retail.finish(),
+      optics: this.optics.finish(),
       utilities: this.utilities.finish(),
       auditorium: this.auditorium.finish(),
       entrance: this.entrance.finish(),

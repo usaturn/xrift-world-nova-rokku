@@ -5,9 +5,9 @@ import { loadImage } from '@napi-rs/canvas'
 import { arrival, kiosks, machines, poles, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
 
-test('walk from spawn to both bankside lookouts, each terminal, the club and passage without falling', () => {
+test('walk from spawn to the lookouts, terminals, club, passage and optical workshop without falling', () => {
   const floors = walls.filter((w) => w[1] < 0),
-    obstacles = walls.filter((w) => w[1] >= 0)
+    obstacles = walls.filter((w) => w[1] >= 0 && w[1] - w[4] / 2 < 2)
   const radius = 0.4
   const inside = ([cx, , cz, w, , d], x, z, r) => Math.abs(x - cx) < w / 2 + r && Math.abs(z - cz) < d / 2 + r
   const reached = new Set()
@@ -39,6 +39,8 @@ test('walk from spawn to both bankside lookouts, each terminal, the club and pas
       assert.ok(reached.has(key), 'blocked approach to ticket gate at ' + key)
     }
   }
+  // Walk through the doorway to within arm’s length of the calibration lens.
+  assert.ok(reached.has([-6.6 * 5, -20 * 5].join(',')), 'blocked optical workshop')
   for (const [x, z] of machines) {
     // Stand square to the cabinet at arm's length and approach either side of the display.
     for (const offset of [-0.55, 0, 0.55]) {
@@ -168,20 +170,25 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       for (const mesh of surroundings) mesh.material.dispose()
     })
-    await t.test('wall fittings and floating ads leave the virtual clothing sign visible', async () => {
-      const { Mesh, Raycaster, Vector3 } = await import('three')
-      const sign = new Mesh(batches.ads)
-      const surfaces = [sign, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
+    const { Vector3 } = await import('three')
+    function signCorners(geometry, name) {
       const { rects, width, height } = JSON.parse(readFileSync('src/signs.json', 'utf8'))
-      const [left, top, w, h] = rects.shop
-      const { position, uv } = batches.ads.attributes
+      const [left, top, w, h] = rects[name]
+      const { position, uv } = geometry.attributes
       const corners = []
       for (let i = 0; i < uv.count; i++) {
         const x = uv.getX(i) * width - left
         const y = (1 - uv.getY(i)) * height - top
         if (x > 0 && x < w && y > 0 && y < h) corners.push(new Vector3().fromBufferAttribute(position, i))
       }
-      assert.equal(corners.length, 4)
+      assert.equal(corners.length, 4, name)
+      return corners
+    }
+    await t.test('wall fittings and floating ads leave the virtual clothing sign visible', async () => {
+      const { Mesh, Raycaster } = await import('three')
+      const sign = new Mesh(batches.ads)
+      const surfaces = [sign, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
+      const corners = signCorners(batches.ads, 'shop')
       const center = corners.reduce((sum, point) => sum.add(point), new Vector3()).multiplyScalar(0.25)
       for (const z of [-5.7, -8, -10.8]) {
         const eye = new Vector3(0, 1.6, z)
@@ -192,6 +199,56 @@ test('all district meshes have finite coordinates and valid surface indices', as
         }
       }
       for (const mesh of surfaces) mesh.material.dispose()
+    })
+    await t.test('the flying billboard and club poster clear the gate on the approach from the river', async () => {
+      const { Group, Mesh, Raycaster, DoubleSide } = await import('three')
+      const { flightBoard, positionDrone } = await vite.ssrLoadModule('/src/flight.ts')
+      const { frame, faces } = flightBoard()
+      const flight = new Group()
+      const poster = new Mesh(batches.posters)
+      poster.material.side = DoubleSide
+      const gate = signCorners(batches.signs, 'gate')
+      const eye = new Vector3(0, 1.65, 16)
+      for (const corner of gate) {
+        const ray = new Raycaster(eye, corner.clone().sub(eye).normalize(), 0, eye.distanceTo(corner))
+        assert.equal(ray.intersectObject(poster).length, 0)
+      }
+      // Project the moving board onto the plane of the gate for a full turnaround.
+      const { position } = faces.attributes
+      const top = gate[2]
+      for (let t = 0; t < 24; t += 0.1) {
+        positionDrone(flight, t)
+        flight.updateMatrixWorld()
+        for (let i = 0; i < position.count; i++) {
+          const p = new Vector3().fromBufferAttribute(position, i).applyMatrix4(flight.matrixWorld)
+          const y = eye.y + ((p.y - eye.y) * (top.z - eye.z)) / (p.z - eye.z)
+          assert.ok(y > top.y, 'ad overlaps gate at ' + t)
+        }
+      }
+      poster.material.dispose()
+      frame.dispose()
+      faces.dispose()
+    })
+    await t.test('cables and balcony trim do not run through the animated signs', async () => {
+      const { Box3, Triangle } = await import('three')
+      const { position } = batches.screens.attributes
+      const panels = []
+      for (let i = 0; i < position.count; i += 4) {
+        const panel = new Box3()
+        for (let j = 0; j < 4; j++) panel.expandByPoint(new Vector3().fromBufferAttribute(position, i + j))
+        panels.push(panel.expandByScalar(0.001))
+      }
+      const tri = new Triangle()
+      const { index, attributes } = batches.solid
+      for (let i = 0; i < index.count; i += 3) {
+        tri.a.fromBufferAttribute(attributes.position, index.getX(i))
+        tri.b.fromBufferAttribute(attributes.position, index.getX(i + 1))
+        tri.c.fromBufferAttribute(attributes.position, index.getX(i + 2))
+        for (const panel of panels) {
+          if (panel.intersectsTriangle(tri))
+            assert.fail('obstructed screen at ' + panel.getCenter(new Vector3()).toArray())
+        }
+      }
     })
     await t.test('the kitchen and a serving are visible from each food counter', async () => {
       const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } = await import('three')
@@ -290,17 +347,19 @@ test('all district meshes have finite coordinates and valid surface indices', as
         const [l, b, r, t] = bounds(key)
         const inside = (x, y) => x >= l - 0.000001 && x <= r + 0.000001 && y >= b - 0.000001 && y <= t + 0.000001
         const geo = batches[batch],
-          { position, uv } = geo.attributes
+          { position, uv, finishId } = geo.attributes
+        // The two atlases can have overlapping UVs in the same fixture batch.
+        const onSheet = (i) => (finishId.getX(i) === art.optics) === (batch === 'optics')
         let count = 0
         for (let i = 0; i < uv.count; i += 4) {
-          if (!inside(uv.getX(i), uv.getY(i))) continue
+          if (!onSheet(i) || !inside(uv.getX(i), uv.getY(i))) continue
           const from = (j) => new Vector3().fromBufferAttribute(position, i + j)
           const center = from(0).lerp(from(2), 0.5)
           for (let j = 0; j < 4; j++) {
             const target = center.clone().lerp(from(j), 0.65)
             const hit = new Raycaster(eye, target.sub(eye).normalize()).intersectObjects(objects)[0]
             assert.ok(
-              hit?.object.geometry === geo && inside(hit.uv.x, hit.uv.y),
+              hit?.object.geometry === geo && onSheet(hit.face.a) && inside(hit.uv.x, hit.uv.y),
               'blocked ' + key + ' corner ' + j + ' at ' + center.toArray(),
             )
           }
@@ -314,7 +373,35 @@ test('all district meshes have finite coordinates and valid surface indices', as
       for (const key of ['road', 'beat', 'stars', 'pulse']) check('retail', key, [3.98, 1.6, -20])
       check('retail', 'rates', [3.99, 1.65, -15.5])
       check('retail', 'listen', [4.12, 1.43, -8])
+      check('optics', 'samples', [-3.77, 1.58, -18.65])
+      check('optics', 'chart', [-4.16, 1.6, -21.95])
+      check('optics', 'focus', [-4.16, 1.6, -21.95])
       for (let j = 0; j < 4; j++) check('auditorium', 'link' + j, [8.2, 1.6, -2])
+      mat.dispose()
+    })
+    await t.test('the central iris is visible through the doorway with advertising enabled', async () => {
+      const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster } = await import('three')
+      const mat = new MeshBasicMaterial({ side: DoubleSide })
+      const shop = new Mesh(batches.optics, mat)
+      const scene = [
+        shop,
+        ...['solid', 'screens', 'ar', 'ads', 'web', 'shield'].map((key) => new Mesh(batches[key], mat)),
+      ]
+      const { finishId, position } = batches.optics.attributes
+      // Identify the largest actual lens, independently of its position and the ad schedule.
+      const lenses = []
+      for (let i = 0; i < finishId.count; i += 4) {
+        if (finishId.getX(i) !== art.iris) continue
+        const a = new Vector3().fromBufferAttribute(position, i)
+        const b = new Vector3().fromBufferAttribute(position, i + 2)
+        lenses.push({ i, diameter: b.y - a.y, center: a.lerp(b, 0.5) })
+      }
+      const lens = lenses.sort((a, b) => b.diameter - a.diameter)[0]
+      for (const x of [-1, -4.2]) {
+        const eye = new Vector3(x, 1.6, -20)
+        const hit = new Raycaster(eye, lens.center.clone().sub(eye).normalize()).intersectObjects(scene)[0]
+        assert.ok(hit?.object === shop && hit.face.a === lens.i, 'entrance blocked from ' + eye.toArray())
+      }
       mat.dispose()
     })
     await t.test('the controls leave the animated screens and turntables visible from the pavement', async () => {
@@ -392,7 +479,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
   }
 })
 
-for (const name of ['signs', 'vending', 'dining', 'frontage'])
+for (const name of ['signs', 'vending', 'dining', 'frontage', 'optics'])
   test('packaged ' + name + ' graphics have separate sampling regions', async () => {
     const atlas = JSON.parse(readFileSync('src/' + name + '.json', 'utf8'))
     const art = await loadImage('dist/' + name + '.webp')

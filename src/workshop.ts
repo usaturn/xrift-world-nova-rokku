@@ -1,6 +1,6 @@
 import { riverHatch } from './utilities'
 import { City, side, random, type Tile, type XYZ } from './build'
-import { aboveAwning, poles } from './layout'
+import { hasAwning, poles, shopCenter } from './layout'
 const steel = '#3d4859',
   iron = '#15192c',
   brass = '#bd7144',
@@ -36,12 +36,7 @@ export function backroom(c: City, s: number, i: number, z: number, shop: Tile, w
   }
   wall(5.58, 2.67, 0, 0.24, 0.093, 5.14, '#88e8ff')
   wall(5.61, 0.16, 0, 0.19, 0.19, 5.13, iron)
-  const specials = {
-    eye: ['adBios', 'adWork', 'adClean'],
-  } as const
-  if (shop in specials)
-    c.screens.add(specials[shop as keyof typeof specials], (s + 1) * 2 + i * 3.19, 5.51 * s, 1.61, z, 0.8, 0.4, yaw)
-  else c.signs.card(5.51 * s, 1.59, z, 0.79, 0.23, yaw, shop)
+  c.signs.card(5.51 * s, 1.59, z, 0.79, 0.23, yaw, shop)
   if (i !== 1) {
     c.detail.panel('flyers', s * 5.44, 1.66, z + 2.21, 0.5, 0.9, yaw)
   }
@@ -58,12 +53,12 @@ function sag(c: City, a: XYZ, b: XYZ, bend: number, r: number, tint: string) {
 function tracks(c: City, s: number) {
   const b = c.solid
   for (const [xx, z] of poles[s < 0 ? 0 : 1]) {
-    const start: XYZ = [xx, 4.62, z],
-      end: XYZ = [s * 5.69, 5.34, z - 1.17]
+    const start: XYZ = [xx, 5.06, z],
+      end: XYZ = [s * 5.69, 5.34, z === 0 ? 0.81 : z - 1.17]
     for (let t = 0; t < 3; t++) sag(c, start, end, 0.33 + t * 0.27, 0.014, iron)
   }
   for (let i = 0; i < 7; i++) {
-    const z = 10 - 6 * i
+    const z = shopCenter(i)
     for (const h of [3.01, 4.24]) {
       b.box(s * 5.45, h, z, 0.22, 0.043, 5.46, iron)
       for (const j of [-2.48, 2.48]) {
@@ -72,11 +67,11 @@ function tracks(c: City, s: number) {
       }
     }
     if (i !== 2) {
-      const u = s * 4.32
+      const u = s * 3.88
       // Keep lamps clear of physical and projected signs above the awning.
-      const raised = aboveAwning(s, i)
-      const start: XYZ = raised ? [u, 5.06, z - 2.82] : [u, 4.12, z - 2.18]
-      const end: XYZ = raised ? [u, 5.06, z + 2.77] : [u, 4.29, z + (aboveAwning(s, i - 1) ? 3.18 : 3.81)]
+      const raised = hasAwning(i)
+      const start: XYZ = raised ? [u, 5.06, z - 2.68] : [u, 4.12, z - 2.18]
+      const end: XYZ = raised ? [u, 5.06, z + 2.77] : [u, 4.29, z + 3.18]
       if (raised) {
         b.rod(end, [s * 6.16, end[1], end[2]], 0.036, steel)
         b.rod([s * 4.62, end[1], end[2]], [s * 5.5, 4.28, end[2]], 0.026, iron)
@@ -91,7 +86,7 @@ function tracks(c: City, s: number) {
     }
     if (i > 0) {
       for (let j = 0; j < 2; j++)
-        sag(c, [s * 5.01, 7.02, z - 1.3], [s * 4.81, 7.3, z + 4.74], 0.93 + j * 0.22, 0.027, '#171628')
+        sag(c, [s * 5.39, 7.02, z - 1.3], [s * 5.24, 7.3, z + 4.74], 0.93 + j * 0.22, 0.027, '#171628')
     }
   }
 }

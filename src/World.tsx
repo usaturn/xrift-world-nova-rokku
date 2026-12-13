@@ -124,7 +124,7 @@ function Motion({ online }: { online: boolean }) {
 
 function Rokku() {
   const { baseUrl } = useXRift()
-  const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, labels] = useLoader(T.TextureLoader, [
+  const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
     baseUrl + 'market.webp',
@@ -133,16 +133,17 @@ function Rokku() {
     baseUrl + 'valley/asphalt.webp',
     baseUrl + 'dining.webp',
     baseUrl + 'frontage.webp',
+    baseUrl + 'optics.webp',
     ...(media.vending ? [] : [baseUrl + 'vending.webp']),
   ])
   asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
   asphalt.anisotropy = 4
-  for (const t of [atlas, poster, textures, plants, rain, dining, frontage]) t.colorSpace = T.SRGBColorSpace
+  for (const t of [atlas, poster, textures, plants, rain, dining, frontage, optics]) t.colorSpace = T.SRGBColorSpace
   if (labels) {
     labels.colorSpace = T.SRGBColorSpace
     labels.anisotropy = 4
   }
-  frontage.anisotropy = dining.anisotropy = atlas.anisotropy = rain.anisotropy = textures.anisotropy = 4
+  for (const t of [frontage, dining, atlas, rain, textures, optics]) t.anisotropy = 4
   const city = useMemo(district, [])
   useEffect(
     () => () => {
@@ -209,7 +210,7 @@ function Rokku() {
         <mesh geometry={city.solid} renderOrder={1}>
           <Surface textures={textures} />
         </mesh>
-        <FixtureSurfaces city={city} map={frontage} live={live} />
+        <FixtureSurfaces city={city} map={frontage} optics={optics} live={live} />
         <mesh geometry={city.dining}>
           <DiningSurface map={dining} />
         </mesh>

@@ -11,7 +11,7 @@ export function crowd(c: City) {
     [-1.61, -10.39, -1.15, 1.03, '#ffb43c'],
     [2.76, -14.27, -1.33, 1.07, '#e093ff'],
     [2.07, -13.02, 2.51, 1.11, '#ff7455'],
-    [-3.34, -20.04, 1.79, 0.98, '#63fffc'],
+    [-3.14, -17.35, -1.34, 0.98, '#63fffc'],
     [3.37, -20.79, 1.45, 1.04, '#fa57af'],
     [3.74, -21.55, 1.65, 0.92, '#8ce9ff'],
     [-2.92, -0.44, 1.69, 1.06, '#6bfeff'],
@@ -127,8 +127,8 @@ export function crowd(c: City) {
         ['quiz', 'adMarionette', 'adNews'],
       ] as const
     )[i]
-    // The first two-sided screen hangs above the virtual clothing shop's sightline.
-    const y = i === 0 ? 4.82 : 3.02 + (i % 3) * 0.34
+    // Leave the entrance and the raised lightboxes visible along both approaches.
+    const y = i === 0 || i === 4 || i === 6 ? 4.82 : 3.02 + (i % 3) * 0.34
     for (const yaw of [0, Math.PI]) c.ar.add(reel, 1.1 + i * 2.57, x, y, z, 1.72, 0.86, yaw)
   }
 }

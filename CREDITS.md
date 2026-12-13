@@ -8,7 +8,7 @@
 | --- | --- |
 | `assets/nova_creative` | 広告21点を選び、ストリームのオーディション告知にもレコード会社の絵柄を使用 |
 | `assets/nova_tatekan` | 10店舗の店名と口上をそれぞれ1枚ずつ収録 |
-| `assets/fonts` | Dela Gothic One と Yuji Syuku を看板、自販機、缶のラベル、暖簾、献立札、花やしきの門、電柱の番号札、ゲーム筐体や両替窓口の表示の描画に使用。フォントファイルは同梱していません |
+| `assets/fonts` | Dela Gothic One と Yuji Syuku を看板、自販機、缶のラベル、暖簾、献立札、花やしきの門、電柱の番号札、ゲーム筐体や両替窓口の表示の描画に使用。サイバーアイの視力表と店内表示にも Dela Gothic One を使用。フォントファイルは同梱していません |
 | `assets/meshy/drone`、`assets/meshy/skytree` | 機体と塔をGLBに変換。機体はローターを分離し、塔には夜間の発光を追加 |
 | `modeling/asakusa01` | 雷門、宝蔵門、五重塔と本堂の形状を遠景用にまとめ、六区の夜景に合わせて着色 |
 

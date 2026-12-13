@@ -3,7 +3,7 @@ import { useXRift } from '@xrift/world-components'
 import { useMemo, useRef } from 'react'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { Batch, Screens, type Reel } from './build'
+import { flightBoard, positionDrone } from './flight'
 import { Lightbox } from './Surfaces'
 
 // The two observation decks are at 47% and 78% of this model's height.
@@ -61,22 +61,6 @@ export function Skytree() {
   )
 }
 
-const campaign: Reel = ['adSushi', 'adGalapagos', 'adSprite']
-function flightBoard() {
-  const frame = new Batch(),
-    faces = new Screens()
-  for (const s of [-1, 1]) {
-    for (const end of [-1, 1]) frame.rod([s * 0.51, 0.28, end * 0.42], [s * 0.51, -0.25, 0], 0.011, '#a1bbbc')
-    frame.box(s * 0.628, -0.55, 0, 0.023, 0.65, 0.035, '#ff922e')
-    frame.box(s * 0.519, 0.276, 0.467, 0.087, 0.032, 0.043, s === 1 ? '#ff394e' : '#45feff')
-    frame.box(s * 0.519, 0.276, -0.467, 0.087, 0.032, 0.043, '#ffb354')
-    frame.box(0, -0.551 + s * 0.31, 0, 1.24, 0.027, 0.038, '#151928')
-  }
-  faces.add(campaign, 0, 0, -0.55, 0.005, 1.21, 0.605)
-  faces.add(campaign, 0, 0, -0.55, -0.005, 1.21, 0.605, Math.PI)
-  return { frame: frame.finish(), faces: faces.finish() }
-}
-
 export function AdDrone({ atlas, online }: { atlas: T.Texture; online: boolean }) {
   const { baseUrl } = useXRift()
   const { scene } = useLoader(GLTFLoader, baseUrl + 'drone.glb')
@@ -88,15 +72,7 @@ export function AdDrone({ atlas, online }: { atlas: T.Texture; online: boolean }
     const flight = gimbal.current
     if (!flight) return
     const t = clock.elapsedTime
-    // Smooth turnarounds before the arch. Both faces of the gondola face along the street.
-    const u = t * 0.29 - 0.6
-    const lift = Math.max(0, -Math.sin(u)) ** 2
-    flight.position.set(
-      1.35 * Math.cos(u),
-      4.95 + 0.16 * Math.cos(2 * u) + 0.055 * Math.sin(t * 1.87) + 0.75 * lift,
-      4 + 6.55 * Math.sin(u) + 1.84 * lift,
-    )
-    flight.rotation.set(0.024 * Math.sin(u - 0.4), -0.22 * Math.sin(u), 0.035 * Math.cos(u - 0.7))
+    const u = positionDrone(flight, t)
     craft.rotation.x = 0.095 * Math.cos(u)
     craft.rotation.z = 0.046 * Math.cos(u) + 0.012 * Math.sin(4 * t)
     for (const rotor of blades) {

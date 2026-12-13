@@ -2,9 +2,11 @@ export type Point = [number, number, number]
 export type Wall = [number, number, number, number, number, number]
 export const stationEntrance: Wall = [-4.27, 1.56, 3.6, 2.33, 3.12, 5.3]
 export const arrival: Point = [0, 0.01, 11.6]
+export const eyeShop = { bay: 5, opening: 1.04 }
+export const shopCenter = (bay: number) => 10 - 6 * bay
 export const machines = [
   [4.91, -12],
-  [-4.85, -18],
+  [-4.56, -17],
   [-9.14, 14.26],
 ] as const
 // Place the bags against the same end wall, clear of the promenade and ticket gates.
@@ -18,9 +20,8 @@ export const shelves = [
 export function isVirtualShop(side: number, bay: number) {
   return side === -1 && bay === 3
 }
-export function aboveAwning(side: number, bay: number) {
-  if (isVirtualShop(side, bay)) return true
-  return shelves.some(([s, i]) => s === side && i === bay)
+export function hasAwning(bay: number) {
+  return bay !== 1 && bay !== 2
 }
 export const poles = [
   [
@@ -45,13 +46,21 @@ export const kiosks = {
 } satisfies Record<string, Point>
 
 export const ghostSeats = [7.38, 9.24].flatMap((x) => [-1, 1].map((s) => ({ x, z: -2 + 1.773 * s, s })))
-// Full dimensions. Only the street, west passage, promenade and club have floors.
+// Full dimensions. Leave a walkable recess between the two optical counters.
+const eyeZ = shopCenter(eyeShop.bay)
+const westWall = (start: number, end: number): Wall => [-5.68, 4, (start + end) / 2, 0.5, 8, end - start]
 export const walls: Wall[] = [
   [0, -3, -7, 11.4, 6, 40],
   [0, -3, 14.76, 20, 6, 3.52],
   [0, -3, -27.5, 11.4, 6, 1],
   [9.1, -3, -2, 6.8, 6, 5.55],
   [-8.5, -3, -2, 5.65, 6, 5.55],
+  [5.68, 4, -16.23, 0.5, 8, 23.6],
+  westWall(-28.03, eyeZ - eyeShop.opening / 2),
+  westWall(eyeZ + eyeShop.opening / 2, -4.43),
+  [-6.55, -3, eyeZ, 1.8, 6, 1.6],
+  [-7.42, 4, eyeZ, 0.4, 8, 1.6],
+  [-6.34, 5.19, eyeZ, 1.84, 5.62, 1.6],
   [0, 4, 16.64, 20, 8, 0.29],
   [0, 4, -28, 12, 8, 0.36],
   [-11, 4, -2, 0.23, 8, 5.75],
@@ -77,7 +86,7 @@ export const walls: Wall[] = [
 for (const s of [-1, 1]) {
   walls.push(
     [s * 5.68, 4, 6.84, 0.5, 8, 12.76],
-    [s * 5.68, 4, -16.23, 0.5, 8, 23.6],
+    [-6.5, 4, eyeZ + s * (eyeShop.opening / 2 + 0.14), 1.6, 8, 0.28],
     [s * 7.67, 4, 13, 4.66, 8, 0.36],
     [s * 9.84, 4, 14.8, 0.36, 8, 4.4],
     [s * 3.78, 3, -4.98, 0.57, 6, 0.65],
