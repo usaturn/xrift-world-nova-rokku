@@ -9,6 +9,7 @@
       "**/.DS_Store",
       "**/Thumbs.db",
       "**/*.js.map",
+      "local/music/*.md",
       "**/.gitkeep",
       "**/index.html",
       "**/__federation_shared_@react-three/drei-*.js",

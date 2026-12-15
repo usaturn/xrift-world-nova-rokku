@@ -1,0 +1,205 @@
+/// <reference types="vite/client" />
+import { useEffect, useMemo, useReducer, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { Interactable, useUsers, useWorldAudio, useXRift } from '@xrift/world-components'
+import { CanvasTexture, SRGBColorSpace } from 'three'
+import { kiosks, type Point } from '../layout'
+import { tracks } from './tracks'
+import { createDeck } from './deck'
+import { direction, surface } from './art'
+import { drawMeter, drawPanel, height, meter, width, type Key } from './panel'
+
+function useMap(image: HTMLCanvasElement) {
+  const map = useMemo(() => {
+    const texture = new CanvasTexture(image)
+    texture.colorSpace = SRGBColorSpace
+    texture.anisotropy = 4
+    return texture
+  }, [image])
+  useEffect(() => () => map.dispose(), [map])
+  return map
+}
+
+function Sign({ turn, position }: { turn: boolean; position: Point }) {
+  const map = useMap(useMemo(() => direction(turn), [turn]))
+  const size = turn ? 3.45 : 2.05
+  return (
+    <group position={position} scale={size}>
+      <mesh position-z={-0.035}>
+        <boxGeometry args={[1.02, 0.333, 0.062]} />
+        <meshBasicMaterial color="#172635" />
+      </mesh>
+      <mesh>
+        <planeGeometry args={[1, 0.3125]} />
+        <meshBasicMaterial map={map} toneMapped={false} />
+      </mesh>
+    </group>
+  )
+}
+
+export function Directions() {
+  return (
+    <>
+      <Sign turn={false} position={[-1.93, 2.39, 4.6]} />
+      <Sign turn position={[0, 3.17, -4.6]} />
+    </>
+  )
+}
+
+type Face = { map: CanvasTexture; levels: CanvasTexture; keys: Key[]; press: (key: Key) => void }
+
+function Console({
+  id,
+  position,
+  yaw,
+  size,
+  face,
+}: {
+  id: string
+  position: Point
+  yaw: number
+  size: number
+  face: Face
+}) {
+  return (
+    <group position={position} rotation-y={yaw} scale={size / width}>
+      <mesh position-z={-54}>
+        <boxGeometry args={[width + 24, height + 24, 104]} />
+        <meshBasicMaterial color="#27384e" />
+      </mesh>
+      <mesh>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial map={face.map} toneMapped={false} fog={false} />
+      </mesh>
+      <mesh position={[0, height / 2 - meter.y - meter.h / 2, 2]}>
+        <planeGeometry args={[meter.w, meter.h]} />
+        <meshBasicMaterial map={face.levels} toneMapped={false} fog={false} />
+      </mesh>
+      {face.keys.map((key) => (
+        <Interactable
+          key={key.id}
+          id={'stream-' + id + '-' + key.id}
+          interactionText={key.label}
+          onInteract={() => face.press(key)}
+        >
+          <mesh position={[key.x + key.w / 2 - width / 2, height / 2 - key.y - key.h / 2, 4]}>
+            <planeGeometry args={[key.w, key.h]} />
+            <meshBasicMaterial colorWrite={false} depthWrite={false} />
+          </mesh>
+        </Interactable>
+      ))}
+    </group>
+  )
+}
+
+function connect(audio: HTMLAudioElement, world: ReturnType<typeof useWorldAudio>) {
+  const context = world.getContext()
+  const source = context.createMediaElementSource(audio)
+  const gain = context.createGain()
+  const analyser = context.createAnalyser()
+  analyser.fftSize = 256
+  source.connect(analyser).connect(gain).connect(world.getDestination())
+  const bins = new Uint8Array(analyser.frequencyBinCount)
+  return {
+    context,
+    analyser,
+    bins,
+    gain,
+    disconnect() {
+      source.disconnect()
+      analyser.disconnect()
+      gain.disconnect()
+    },
+  }
+}
+
+export function useStreamPlayer(enabled: boolean, unmute: () => void) {
+  const world = useWorldAudio()
+  const { baseUrl } = useXRift()
+  const { localUser } = useUsers()
+  // XRift's local preview provides a guest user only.
+  const allowed = import.meta.env.DEV || localUser?.isGuest === false
+  const [, refresh] = useReducer((i) => i + 1, 0)
+  const audio = useMemo(() => {
+    const media = document.createElement('audio')
+    media.crossOrigin = 'anonymous'
+    media.preload = 'none'
+    return media
+  }, [baseUrl])
+  const deck = useMemo(() => createDeck(tracks, baseUrl, audio, refresh), [baseUrl, audio])
+  const graph = useRef<ReturnType<typeof connect> | null>(null)
+  const { status, volume } = deck.state
+  const live = enabled && status === 'playing'
+  useEffect(() => {
+    audio.onended = deck.stop
+    audio.onerror = () => {
+      if (audio.error && deck.state.current !== null) deck.fail()
+    }
+    return () => {
+      audio.onended = null
+      audio.onerror = null
+      deck.release()
+      graph.current?.disconnect()
+      graph.current = null
+    }
+  }, [audio, deck])
+  useEffect(() => {
+    if (!allowed && deck.state.current !== null) deck.stop()
+    if (graph.current) graph.current.gain.gain.value = enabled ? volume / 10 : 0
+  }, [allowed, deck, volume, enabled])
+
+  const panel = useMemo(() => drawPanel(tracks, deck, enabled, allowed), [deck, deck.state, enabled, allowed])
+  const map = useMap(panel.canvas)
+  const strip = useMemo(() => surface(meter.w, meter.h), [])
+  const levels = useMap(strip.canvas)
+  const last = useRef(-1)
+  useEffect(() => {
+    drawMeter(strip, audio, new Uint8Array(0), false)
+    levels.needsUpdate = true
+  }, [strip, audio, levels, status])
+  useFrame(({ clock }) => {
+    const output = graph.current
+    if (!output || status !== 'playing' || clock.elapsedTime - last.current < 0.125) return
+    last.current = clock.elapsedTime
+    if (live) output.analyser.getByteFrequencyData(output.bins)
+    drawMeter(strip, audio, output.bins, live)
+    levels.needsUpdate = true
+  })
+  function press(key: Key) {
+    if (key.id === 'play' || key.id === 'next' || key.id === 'previous') {
+      if (!allowed) return
+      try {
+        const out = (graph.current ??= connect(audio, world))
+        if (out.context.state === 'suspended') void out.context.resume()
+        out.gain.gain.value = volume / 10
+        unmute()
+      } catch {
+        deck.fail()
+        return
+      }
+    }
+    key.press()
+  }
+  return { live, face: { map, levels, keys: panel.keys, press } }
+}
+
+export function Stream({ face }: { face: Face }) {
+  return (
+    <>
+      <Console
+        id="door"
+        position={[kiosks.band[0] - 0.29, 1.49, kiosks.band[2]]}
+        yaw={-Math.PI / 2}
+        size={2.16}
+        face={face}
+      />
+      <Console
+        id="stage"
+        position={[kiosks.mix[0] - 0.27, 1.91, kiosks.mix[2] + 0.28]}
+        yaw={-0.7}
+        size={2.42}
+        face={face}
+      />
+    </>
+  )
+}
