@@ -1,5 +1,6 @@
 import { columnFoot, powerPole } from './utilities'
 import { storefront } from './retail'
+import { boutique } from './boutique'
 import { cyberEye } from './optics'
 import { instrumentShop } from './guitars'
 import { eatery } from './eateries'
@@ -131,14 +132,7 @@ function facade(c: City, s: number, i: number) {
   if (i === 2) {
     if (s === -1) c.panel('temple', -5.55, 5.5, z, 4.91, 1.06, ang, teal)
   } else if (vacant) {
-    for (let k = 0; k < 24; k++) wall(5.94, 0.08 + k * 0.13, 0, 0.13, 0.114, 5.28, '#4b455b')
-    for (const k of [-1, 1]) c.detail.panel('shutter', -5.865, 1.56, z + k * 1.32, 2.64, 3.1, ang, '#acaec5', k < 0)
-    c.panel('rent', -5.84, 1.7, z, 2.05, 0.64, ang)
-    c.web.card(-5.74, 1.5, z, 5.25, 2.97, ang, undefined, '#1d0832')
-    // Only the hologram sits above the awning. The shutter and rental notice stay behind it.
-    c.ads.card(-4.43, 3.64, z, 4.785, 1.16, ang, 'shop')
-    c.aura.card(-4.39, 3.64, z, 7.2, 2.64, ang, undefined, '#ff1695')
-    c.aura.card(-5.18, 1.4, z, 6, 3.6, ang, undefined, '#ff1695')
+    boutique(c, z)
   } else {
     const shop = fronts[dir][i]
     if (shop === 'cafe' || shop === 'udo' || shop === 'soup' || shop === 'ramen') {

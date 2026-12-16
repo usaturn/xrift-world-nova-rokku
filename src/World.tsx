@@ -23,6 +23,8 @@ import { kiosks, arrival, machines, walls, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
+import { BoutiqueSurface } from './BoutiqueSurface'
+import { Outfits } from './Outfits'
 import { Instruments } from './Instruments'
 import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
@@ -102,38 +104,11 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
     </group>
   )
 }
-function Motion({ online }: { online: boolean }) {
-  const pendant = useRef<T.Group>(null)
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime
-    if (pendant.current) {
-      pendant.current.rotation.y = t
-      pendant.current.position.y = 1.35 + Math.sin(t * 1.8) * 0.105
-    }
-  })
-  return (
-    <>
-      {online && (
-        <group ref={pendant} position={[-4.89, 1.35, -8.16]}>
-          <mesh>
-            <octahedronGeometry args={[0.55]} />
-            <meshNormalMaterial flatShading />
-          </mesh>
-          {[0, 1, 2].map((i) => (
-            <mesh key={i} rotation={[i * 0.53, 0, i]}>
-              <torusGeometry args={[0.68, 0.014, 5, 40]} />
-              <meshBasicMaterial color={i === 0 ? '#fb2baf' : '#2bffff'} />
-            </mesh>
-          ))}
-        </group>
-      )}
-    </>
-  )
-}
 
 function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
-  const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, labels] = useLoader(T.TextureLoader, [
+  const outfits = useLoader(GLTFLoader, baseUrl + 'outfits.glb')
+  const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, boutique, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
     baseUrl + 'market.webp',
@@ -143,16 +118,16 @@ function Rokku({ position, scale }: Required<WorldProps>) {
     baseUrl + 'dining.webp',
     baseUrl + 'frontage.webp',
     baseUrl + 'optics.webp',
+    baseUrl + 'boutique.webp',
     ...(media.vending ? [] : [baseUrl + 'vending.webp']),
   ])
   asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
   asphalt.anisotropy = 4
-  for (const t of [atlas, poster, textures, plants, rain, dining, frontage, optics]) t.colorSpace = T.SRGBColorSpace
-  if (labels) {
-    labels.colorSpace = T.SRGBColorSpace
-    labels.anisotropy = 4
+  for (const texture of [atlas, poster, textures, plants, rain, dining, frontage, optics, boutique, labels]) {
+    if (!texture) continue
+    texture.colorSpace = T.SRGBColorSpace
+    if (texture !== poster && texture !== plants) texture.anisotropy = 4
   }
-  for (const t of [frontage, dining, atlas, rain, textures, optics]) t.anisotropy = 4
   const city = useMemo(district, [])
   useEffect(
     () => () => {
@@ -249,6 +224,23 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         <mesh geometry={city.light}>
           <Glow />
         </mesh>
+        {online ? (
+          <>
+            <mesh geometry={city.boutique}>
+              <BoutiqueSurface map={boutique} />
+            </mesh>
+            <Outfits scene={outfits.scene} atlas={boutique} />
+          </>
+        ) : (
+          <>
+            <mesh geometry={city.shutter}>
+              <meshBasicMaterial {...material} map={textures} />
+            </mesh>
+            <mesh geometry={city.lease}>
+              <Lightbox map={atlas} />
+            </mesh>
+          </>
+        )}
         {online && (
           <group>
             <mesh geometry={city.shield} visible={!playing}>
@@ -307,7 +299,6 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       {!playing && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
-      <Motion online={online} />
       <Suspense fallback={null}>
         <Sound enabled={sound} live={live || playing} chime={chime} online={online} />
       </Suspense>
