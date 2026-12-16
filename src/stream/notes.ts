@@ -1,4 +1,4 @@
-import { aqua, plate, rose, type Pen } from './art.ts'
+import type { Pen } from './art.ts'
 import type { Track } from './deck.ts'
 import type { LyricLayout } from './lyrics.ts'
 
@@ -25,7 +25,15 @@ function wrap(c: Pen, story: string, width: number) {
   return rows
 }
 
-export function drawStory(c: Pen, story: string, x: number, y: number, w: number, h: number, size: number) {
+// Keep the world visible through the HUD. Only the glyphs cast a shadow.
+export function hudText(c: Pen, text: string, x: number, y: number, width: number) {
+  c.shadowBlur = 6
+  c.strokeText(text, x, y, width)
+  c.shadowBlur = 0
+  c.fillText(text, x, y, width)
+}
+
+export function drawStory(c: Pen, story: string, x: number, y: number, w: number, h: number, size: number, hud = false) {
   c.save()
   c.textAlign = 'left'
   c.textBaseline = 'middle'
@@ -35,11 +43,15 @@ export function drawStory(c: Pen, story: string, x: number, y: number, w: number
   do {
     c.font = 'bold ' + size + 'px ' + serif
     lines = wrap(c, story, w)
-    leading = size * 1.4
+    leading = size * (hud ? 1.5 : 1.4)
     size--
   } while (lines.length * leading > h && size > 0)
   const top = y + (h - (lines.length - 1) * leading) / 2
-  lines.forEach((line, i) => c.fillText(line, x, top + i * leading, w))
+  lines.forEach((line, i) => {
+    const baseline = top + i * leading
+    if (hud) hudText(c, line, x, baseline, w)
+    else c.fillText(line, x, baseline, w)
+  })
   c.restore()
 }
 
@@ -50,14 +62,9 @@ export function drawNotes(c: Pen, track: Track, layout: LyricLayout, kind: 'intr
   c.translate(0, header)
   c.clearRect(0, 0, width, drum)
   const pad = size * 0.85
-  const shade = c.createLinearGradient(0, 0, width, drum)
-  shade.addColorStop(0, '#07172bea')
-  shade.addColorStop(1, '#190f2acd')
-  plate(c, 0, 0, width, drum, shade, size * 0.4)
+  c.lineWidth = Math.max(2, size * 0.16)
   if (kind === 'intro') {
-    plate(c, 0, pad, 3, drum - pad * 2, aqua)
-    plate(c, 0, pad, 3, size * 1.5, rose)
-    drawStory(c, track.story, pad, pad / 2, width - pad * 2, drum - pad, size)
+    drawStory(c, track.story, pad, pad / 2, width - pad * 2, drum - pad, size, true)
   } else if (track.credit) {
     const middle = width / 2
     const title = track.credit.year + '年'
@@ -68,14 +75,10 @@ export function drawNotes(c: Pen, track: Track, layout: LyricLayout, kind: 'intr
     gold.addColorStop(0, '#fffbe2')
     gold.addColorStop(1, '#ffb456')
     c.fillStyle = gold
-    c.fillText(title, middle, y, width - 2 * pad)
-    const gap = c.measureText(title).width / 2 + pad
-    for (const sign of [-1, 1]) {
-      plate(c, middle + sign * gap, y, sign * (middle - gap - pad), 1.5, sign < 0 ? aqua : rose)
-    }
+    hudText(c, title, middle, y, width - 2 * pad)
     c.font = 'bold ' + size + 'px ' + sans
     c.fillStyle = '#def9ff'
-    lines.forEach((line, i) => c.fillText(line, middle, y + size * (2.1 + i * 1.45), width - pad * 2))
+    lines.forEach((line, i) => hudText(c, line, middle, y + size * (2.1 + i * 1.45), width - pad * 2))
   }
   c.restore()
 }

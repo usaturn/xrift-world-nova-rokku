@@ -4,7 +4,7 @@ import { CanvasTexture, SRGBColorSpace, Vector2, type ShaderMaterial } from 'thr
 import { aqua, rose, surface, type Pen } from './art'
 import type { Track } from './deck'
 import { lyricPosition, lyricRows, songOverlay, visibleLines, type LyricLayout, type LyricPosition } from './lyrics'
-import { drawNotes, sans, serif } from './notes'
+import { drawNotes, hudText, sans, serif } from './notes'
 
 const rowHeight = 1.65
 
@@ -37,11 +37,8 @@ function lettering(
   c.globalAlpha = opacity
   c.translate(x, y)
   c.transform(1, 0, -0.19, 1, 0, 0)
-  c.shadowBlur = 6
-  c.strokeText(text, 0, 0, width)
-  c.shadowBlur = 0
   c.fillStyle = color
-  c.fillText(text, 0, 0, width)
+  hudText(c, text, 0, 0, width)
   c.restore()
 }
 

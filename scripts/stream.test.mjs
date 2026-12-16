@@ -444,6 +444,22 @@ test('short cues and seeks keep rotation bounded and settle exactly on each star
   assert.equal(pos(0), 0)
 })
 
+test('the HUD leaves the area above short notes and credits transparent', () => {
+  const layout = layoutLyrics(1280, 720)
+  const { width, height, header, drum } = layout
+  const c = createCanvas(width, height).getContext('2d')
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  const track = { story: 'Prelude', credit: { year: '21', source: 'Album' } }
+  for (const kind of ['intro', 'credits']) {
+    drawNotes(c, track, layout, kind)
+    const pixels = c.getImageData(0, header, width, drum).data
+    const alpha = pixels.filter((_, i) => i % 4 === 3)
+    assert.ok(alpha.some((a) => a > 0))
+    assert.ok(alpha.slice(0, width * Math.floor(drum / 4)).every((a) => a === 0))
+  }
+})
+
 test('every catalog entry has a credit and both overlays fit below the heading in a shallow viewport', () => {
   const layout = layoutLyrics(375, 450)
   const c = createCanvas(layout.width, layout.height).getContext('2d')
