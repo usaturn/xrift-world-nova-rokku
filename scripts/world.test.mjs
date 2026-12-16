@@ -5,7 +5,7 @@ import { loadImage } from '@napi-rs/canvas'
 import { arrival, kiosks, machines, poles, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
 
-test('walk from spawn to the lookouts, terminals, club, passage and optical workshop without falling', () => {
+test('walk from spawn to the lookouts, terminals, club, passage and shops without falling', () => {
   const floors = walls.filter((w) => w[1] < 0),
     obstacles = walls.filter((w) => w[1] >= 0 && w[1] - w[4] / 2 < 2)
   const radius = 0.4
@@ -41,6 +41,8 @@ test('walk from spawn to the lookouts, terminals, club, passage and optical work
   }
   // Walk through the doorway to within arm’s length of the calibration lens.
   assert.ok(reached.has([-6.6 * 5, -20 * 5].join(',')), 'blocked optical workshop')
+  assert.ok(reached.has([6.6 * 5, 10 * 5].join(',')), 'blocked guitar shop')
+  assert.ok(reached.has([4.8 * 5, 7.6 * 5].join(',')), 'blocked pavement beside the guitar display')
   for (const [x, z] of machines) {
     // Stand square to the cabinet at arm's length and approach either side of the display.
     for (const offset of [-0.55, 0, 0.55]) {
@@ -171,8 +173,8 @@ test('all district meshes have finite coordinates and valid surface indices', as
       for (const mesh of surroundings) mesh.material.dispose()
     })
     const { Vector3 } = await import('three')
+    const { rects, width, height } = JSON.parse(readFileSync('src/signs.json', 'utf8'))
     function signCorners(geometry, name) {
-      const { rects, width, height } = JSON.parse(readFileSync('src/signs.json', 'utf8'))
       const [left, top, w, h] = rects[name]
       const { position, uv } = geometry.attributes
       const corners = []
@@ -184,6 +186,52 @@ test('all district meshes have finite coordinates and valid surface indices', as
       assert.equal(corners.length, 4, name)
       return corners
     }
+    await t.test('the gate and subway signs read the same from both directions', async () => {
+      const { Mesh, MeshBasicMaterial, Raycaster } = await import('three')
+      const material = new MeshBasicMaterial()
+      const signs = new Mesh(batches.signs, material)
+      const objects = [signs, new Mesh(batches.solid, material)]
+      for (const [x, y, z] of [
+        [-3.47, 2.65, -5],
+        [3.47, 2.65, -5],
+        [-4.06, 2.28, 6.4],
+      ]) {
+        // Sample off centre, over the gate posts, to catch occluded or mirrored lettering.
+        const read = (side, offset) => {
+          const eye = new Vector3(x + side * offset, y, z + side * 1.5)
+          const hit = new Raycaster(eye, new Vector3(0, 0, -side), 0, 2).intersectObjects(objects)[0]
+          assert.ok(hit?.object === signs, 'blank sign from ' + eye.toArray())
+          return hit.uv
+        }
+        for (const offset of [-0.32, 0.32]) {
+          assert.ok(read(1, offset).distanceTo(read(-1, offset)) < 1e-6, 'mismatched faces at ' + [x, y, z])
+        }
+      }
+      material.dispose()
+    })
+    await t.test('each musician has a visible inlay on both pavements', async () => {
+      const { DoubleSide, Mesh, MeshBasicMaterial, Raycaster } = await import('three')
+      const mat = new MeshBasicMaterial({ side: DoubleSide })
+      const signs = new Mesh(batches.signs, mat)
+      const objects = [signs, ...[batches.solid, batches.screens, batches.dining].map((geo) => new Mesh(geo, mat))]
+      const { position, uv } = batches.signs.attributes
+      const down = new Vector3(0, -1, 0)
+      for (const [key, [x, y, w, h]] of Object.entries(rects)) {
+        if (!/^star\d+$/.test(key)) continue
+        const sides = new Set()
+        for (let i = 0; i < uv.count; i += 4) {
+          const u = uv.getX(i) * width - x
+          const v = (1 - uv.getY(i)) * height - y
+          if (u <= 0 || u >= w || v <= 0 || v >= h) continue
+          const eye = new Vector3().fromBufferAttribute(position, i)
+          eye.lerp(new Vector3().fromBufferAttribute(position, i + 2), 0.5).setY(1.6)
+          const hit = new Raycaster(eye, down).intersectObjects(objects)[0]
+          if (hit?.object === signs && hit.face.a === i) sides.add(Math.sign(eye.x))
+        }
+        assert.ok(sides.has(-1) && sides.has(1), 'missing or obscured ' + key)
+      }
+      mat.dispose()
+    })
     await t.test('wall fittings and floating ads leave the virtual clothing sign visible', async () => {
       const { Mesh, Raycaster } = await import('three')
       const sign = new Mesh(batches.ads)
@@ -275,7 +323,6 @@ test('all district meshes have finite coordinates and valid surface indices', as
         [-1, 10, 'cafe', 'latte'],
         [1, -26, 'udo', 'latte'],
         [-1, -14, 'ramen', 'noodles'],
-        [1, 10, 'soup', 'stew'],
         [-1, -26, 'soup', 'stew'],
         [1, 3.65, 'stall', 'cake'],
       ]) {
@@ -493,8 +540,8 @@ for (const name of ['signs', 'vending', 'dining', 'frontage', 'optics'])
     }
   })
 
-test('the landmark models are self contained', () => {
-  for (const asset of ['sensoji', 'skytree', 'drone']) {
+test('the landmark and instrument models are self contained', () => {
+  for (const asset of ['sensoji', 'skytree', 'drone', 'instruments']) {
     const file = readFileSync('dist/' + asset + '.glb')
     assert.equal(file.toString('ascii', 0, 4), 'glTF')
     assert.equal(file.readUInt32LE(8), file.length)

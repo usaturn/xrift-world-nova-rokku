@@ -19,6 +19,7 @@ import { kiosks, arrival, machines, walls, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
+import { Instruments } from './Instruments'
 import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
@@ -53,11 +54,13 @@ type PadProps = {
 }
 function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
   const [x, y, z] = kiosks[id]
+  const twoSided = id === 'ad' || id === 'audio' || id === 'adNorth'
   const geometry = useMemo(() => {
     const b = new Batch()
     b.card(0, 0, 0.076, 1.04, 0.52, 0, tile)
+    if (twoSided) b.card(0, 0, -0.18, 1.04, 0.52, Math.PI, tile)
     return b.finish()
-  }, [tile])
+  }, [tile, twoSided])
   const housing = useMemo(() => {
     const b = new Batch()
     if (id !== 'ad' && id !== 'cook' && id !== 'mix') {
@@ -69,14 +72,15 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
         b.box(j * 0.035, -y * 0.5, -0.021, 0.009, y * 0.54, 0.017, '#419eaa')
       }
     }
-    b.box(0, 0, -0.114, 0.884, 0.47, 0.12, '#263045')
+    if (twoSided) b.box(0, 0, -0.114, 1.12, 0.56, 0.12, '#263045')
+    else b.box(0, 0, -0.114, 0.884, 0.47, 0.12, '#263045')
     for (const s of [-1, 1]) {
       b.box(s * 0.566, 0, -0.007, 0.046, 0.575, 0.174, '#65717b')
       for (const j of [-1, 1]) b.rod([s * 0.565, j * 0.24, 0.083], [s * 0.565, j * 0.24, 0.091], 0.012, '#101627')
       b.box(s * 0.566, 0.04, 0.082, 0.02, 0.116, 0.009, s === 1 ? '#53edda' : '#ff8633')
     }
     return b.finish()
-  }, [id, y])
+  }, [id, y, twoSided])
   return (
     <group position={[x, y, z]} rotation-y={yaw}>
       <mesh geometry={housing}>
@@ -201,7 +205,8 @@ function Rokku() {
         <mesh geometry={city.solid} renderOrder={1}>
           <Surface textures={textures} />
         </mesh>
-        <FixtureSurfaces city={city} map={frontage} optics={optics} live={live} />
+        <FixtureSurfaces city={city} map={frontage} optics={optics} signs={atlas} live={live} />
+        <Instruments baseUrl={baseUrl} />
         <mesh geometry={city.dining}>
           <DiningSurface map={dining} />
         </mesh>

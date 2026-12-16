@@ -2,6 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import atlas from './signs.json'
 
 export type Tile = keyof typeof atlas.rects
+export const starTiles = (Object.keys(atlas.rects) as Tile[]).filter((key) => key.startsWith('star')).sort()
 export type Reel = readonly [Tile, Tile] | readonly [Tile, Tile, Tile]
 function corners(tile: Tile) {
   const [x, y, w, h] = atlas.rects[tile]
@@ -196,9 +197,10 @@ export class FixtureBatch extends Batch {
   }
 }
 
-export const fixtureKeys = ['retail', 'optics', 'utilities', 'auditorium', 'entrance'] as const
+export const fixtureKeys = ['retail', 'guitars', 'optics', 'utilities', 'auditorium', 'entrance'] as const
 export class City {
   retail = new FixtureBatch()
+  guitars = new FixtureBatch()
   optics = new FixtureBatch()
   utilities = new FixtureBatch()
   auditorium = new FixtureBatch()
@@ -238,6 +240,7 @@ export class City {
   finish() {
     return {
       retail: this.retail.finish(),
+      guitars: this.guitars.finish(),
       optics: this.optics.finish(),
       utilities: this.utilities.finish(),
       auditorium: this.auditorium.finish(),
