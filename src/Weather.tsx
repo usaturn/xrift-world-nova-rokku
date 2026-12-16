@@ -86,12 +86,14 @@ void main(){
 // state, the host scene and other visitors out of this offscreen scene.
 export function Pavement({
   source,
+  playing,
   online,
   rain,
   asphalt,
 }: {
   rain: T.Texture
   asphalt: T.Texture
+  playing: boolean
   source: RefObject<T.Group | null>
   online: boolean
 }) {
@@ -130,7 +132,7 @@ export function Pavement({
       mirror.clear()
       view.clear()
     }
-  }, [mirror, source, view, online])
+  }, [mirror, source, view, online, playing])
   useFrame(({ gl, camera, clock }) => {
     const { uniforms } = street
     uniforms.clock.value = clock.elapsedTime

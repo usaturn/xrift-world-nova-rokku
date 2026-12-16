@@ -1,0 +1,70 @@
+import { useState, type ComponentType } from 'react'
+import { useTeleport, type TeleportDestination } from '@xrift/world-components'
+import { shopCenter, type Point } from '../layout'
+import { Launcher } from './Launcher'
+import { deadSignalArt } from './poster'
+import { DeadSignal } from './DeadSignal'
+
+export const harpoZ = shopCenter(5)
+export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 270 }
+
+export type PlayProps = {
+  bank: number
+  sound: boolean
+  finish: (earned: number) => void
+}
+
+export type Game = {
+  title: string
+  subtitle: string
+  instructions: string
+  art: (c: CanvasRenderingContext2D) => void
+  start: TeleportDestination
+  Play: ComponentType<PlayProps>
+}
+
+const games: Game[] = [
+  {
+    title: 'DEAD SIGNAL',
+    art: deadSignalArt,
+    subtitle: '六区封鎖',
+    instructions: '中央を合わせて発射  /  1体 1カッパー  /  一撃で終了',
+    start: { position: [1, 0.01, harpoZ], yaw: 180 },
+    Play: DeadSignal,
+  },
+]
+
+// Game selection, wallet and placement belong to the arcade, outside individual runs.
+export function useHarpo(sound: boolean, position: Point, scale: number) {
+  const { teleport } = useTeleport()
+  const [bank, setBank] = useState(0)
+  const [selected, select] = useState(0)
+  const [playing, play] = useState(false)
+  const game = games[selected]
+  function move({ position: [x, y, z], yaw }: TeleportDestination) {
+    teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
+  }
+  function start() {
+    move(game.start)
+    play(true)
+  }
+  function finish(earned: number) {
+    setBank((value) => value + earned)
+    move(lobby)
+    play(false)
+  }
+  return {
+    playing,
+    arcade: playing ? (
+      <game.Play sound={sound} bank={bank} finish={finish} />
+    ) : (
+      <Launcher
+        game={game}
+        bank={bank}
+        start={start}
+        z={harpoZ}
+        next={games.length > 1 ? () => select((selected + 1) % games.length) : undefined}
+      />
+    ),
+  }
+}

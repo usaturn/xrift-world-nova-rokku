@@ -1,0 +1,164 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Ray, Vector3 } from 'three'
+import { coins } from '../src/harpo/wallet.ts'
+import { createNight, attackTime, gameOverTime, reloadTime } from '../src/harpo/night.ts'
+import { streets } from '../src/harpo/streets.ts'
+import { kiosks, walls } from '../src/layout.ts'
+
+const player = { x: 1, y: 0, z: -20 }
+const aim = (x, z, y = 1.5) => new Ray(new Vector3(x, y, z), new Vector3(0, 0, 1))
+function step(game, seconds, at = player) {
+  let returns = 0
+  for (let i = 0; i < Math.ceil(seconds * 60); i++) if (game.tick(at, 1 / 60)) returns++
+  return returns
+}
+
+function launch(bank = 0) {
+  let seed = 17
+  const game = createNight(
+    bank,
+    () => {},
+    () => (seed = (seed * 16807) % 2147483647) / 2147483647,
+  )
+  game.tick(player, 1 / 60)
+  return game
+}
+
+test('a crowd reaches an idle player and ends the run once, with a chance to dodge the attack', () => {
+  const game = launch()
+  const { state } = game
+  assert.ok(state.zombies.length >= 15)
+  for (const z of state.zombies) {
+    assert.equal(
+      walls.some(
+        ([x, y, center, w, h, d]) =>
+          y >= 0 && y - h / 2 < 1.8 && Math.abs(x - z.x) < w / 2 && Math.abs(center - z.z) < d / 2,
+      ),
+      false,
+    )
+  }
+  for (let i = 0; i < 1200 && !state.zombies.some((z) => z.attack); i++) game.tick(player, 1 / 60)
+  const attacker = state.zombies.find((z) => z.attack)
+  assert.ok(attacker)
+  step(game, attackTime, { ...player, z: -26 })
+  assert.equal(attacker.attack, 0)
+  assert.equal(state.over, 0)
+  for (let i = 0; i < 1200 && !state.over; i++) game.tick(player, 1 / 60)
+  assert.ok(state.over)
+  game.fire(aim(player.x, player.z))
+  assert.equal(state.flash, 0)
+  assert.equal(step(game, gameOverTime / 2), 0)
+  assert.equal(step(game, gameOverTime), 1)
+})
+
+test('one kill adds one copper, carrying into each denomination including across runs', () => {
+  for (const [bank, denomination] of [
+    [0, 'copper'],
+    [9, 'silver'],
+    [49, 'gold'],
+    [499, 'platinum'],
+  ]) {
+    const game = launch(bank)
+    const { state } = game
+    Object.assign(state.zombies[0], { x: player.x, z: player.z + 2 })
+    game.fire(aim(player.x, player.z))
+    step(game, 0.16)
+    game.fire(new Ray(new Vector3(player.x, 1.5, player.z), new Vector3(0, 1, 0)))
+    assert.equal(state.kills, 1)
+    assert.equal(state.bank, bank + 1)
+    const balance = coins(state.bank)
+    assert.equal(balance[denomination], 1)
+    assert.equal(
+      Object.values(balance).reduce((a, b) => a + b),
+      1,
+    )
+    assert.equal(launch(state.bank).state.kills, 0)
+  }
+})
+
+test('a street terminal blocks shots and a defeated zombie cannot earn credit twice', () => {
+  const game = launch()
+  const [x, , z] = kiosks.adNorth
+  const target = game.state.zombies[0]
+  game.state.zombies.length = 1
+  Object.assign(target, { x, z: z + 1 })
+  game.fire(aim(x, z - 1, 1))
+  assert.equal(target.health, 1)
+  step(game, 0.16)
+  game.fire(aim(x, z + 0.5, 1))
+  step(game, 0.16)
+  game.fire(aim(x, z + 0.5, 1))
+  assert.equal(game.state.kills, 1)
+})
+
+test('normal shots stop at the first enemy, a streak pierces the crowd and clearing it starts a harder wave', () => {
+  const game = launch()
+  const { state } = game
+  state.zombies.forEach((z, i) => Object.assign(z, { x: player.x, z: player.z + 2 + i * 0.45 }))
+  const ray = aim(player.x, player.z)
+  while (!state.boost && state.kills < 10) {
+    const before = state.kills
+    game.fire(ray)
+    assert.equal(state.kills, before + 1)
+    step(game, 0.16)
+  }
+  assert.ok(state.boost)
+  const initial = state.kills
+  game.fire(ray)
+  assert.ok(state.kills > initial + 1)
+  step(game, 0.5)
+  assert.ok(state.intermission)
+  const wave = state.wave
+  step(game, state.intermission + 0.1)
+  assert.ok(state.wave > wave)
+  assert.ok(state.zombies.some((z) => z.health > 1))
+})
+
+test('an empty magazine automatically reloads and rapid input cannot bypass the delay', () => {
+  const game = launch()
+  const miss = aim(player.x, player.z, 4)
+  const initial = game.state.ammo
+  for (let i = 0; i < initial; i++) {
+    game.fire(miss)
+    step(game, 0.16)
+  }
+  game.fire(miss)
+  assert.equal(game.state.ammo, 0)
+  step(game, reloadTime)
+  game.fire(miss)
+  game.fire(miss)
+  assert.equal(game.state.ammo, initial - 1)
+})
+
+test('the horde can follow through narrow shop entrances and around the station without crossing walls', () => {
+  const map = streets()
+  const from = { x: 9, z: 15 }
+  for (const to of [
+    { x: -6.6, z: -20 },
+    { x: 6.5, z: 10 },
+    { x: -9, z: -2 },
+  ]) {
+    map.follow(to)
+    for (let i = 0; i < 1500 && Math.hypot(to.x - from.x, to.z - from.z) > 0.8; i++) {
+      const waypoint = map.waypoint(from, to)
+      const dx = waypoint.x - from.x,
+        dz = waypoint.z - from.z
+      const scale = Math.max(1, Math.hypot(dx, dz) / 0.05)
+      const previous = { ...from }
+      map.move(from, dx / scale, dz / scale)
+      assert.ok(map.canReach(previous, from))
+    }
+    assert.ok(Math.hypot(to.x - from.x, to.z - from.z) <= 0.8)
+  }
+})
+
+test('crowd separation cannot pin two walkers between the vending machine and the pole', () => {
+  const game = launch()
+  const { zombies } = game.state
+  zombies.length = 2
+  Object.assign(zombies[0], { x: 3.8551, z: -13.028, speed: 1 })
+  Object.assign(zombies[1], { x: 4.1299, z: -12.359, speed: 1 })
+  step(game, 7, { x: 4, y: 0, z: -23 })
+  assert.ok(zombies.every((z) => z.z < -15))
+})

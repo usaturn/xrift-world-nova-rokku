@@ -1,3 +1,4 @@
+import { useHarpo, lobby } from './harpo/Harpo'
 import { AdDrone, Skytree } from './Sky'
 import { FerrisWheel } from './FerrisWheel'
 import { Sensoji } from './Sensoji'
@@ -127,7 +128,7 @@ function Motion({ online }: { online: boolean }) {
   )
 }
 
-function Rokku() {
+function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
   const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
@@ -169,6 +170,7 @@ function Rokku() {
     [order, setOrder] = useState(0)
   const [chime, setChime] = useState(0)
   const { live, face, hud } = useStreamPlayer(sound, () => setSound(true))
+  const { playing, arcade } = useHarpo(sound, position, scale)
   const beep = () => setChime((i) => i + 1)
   const ad = {
     map: atlas,
@@ -230,10 +232,10 @@ function Rokku() {
         </mesh>
         {online && (
           <group>
-            <mesh geometry={city.shield}>
+            <mesh geometry={city.shield} visible={!playing}>
               <Surface textures={rain} kind="canopy" />
             </mesh>
-            <mesh geometry={city.web}>
+            <mesh geometry={city.web} visible={!playing}>
               <Surface textures={rain} kind="ghost" />
             </mesh>
             <mesh geometry={city.ads}>
@@ -249,12 +251,12 @@ function Rokku() {
         )}
       </group>
       <Contact geometry={city.contact} />
-      {online && <Contact geometry={city.feet} />}
+      {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>
         <Vapour />
       </mesh>
-      {online && <Passersby rain={rain} />}
-      <Pavement rain={rain} asphalt={asphalt} source={source} online={online} />
+      {online && !playing && <Passersby rain={rain} />}
+      <Pavement rain={rain} asphalt={asphalt} source={source} online={online} playing={playing} />
       <Pad id="ad" {...ad} />
       <Pad id="adWest" yaw={side} {...ad} />
       <Pad id="adNorth" {...ad} />
@@ -281,7 +283,8 @@ function Rokku() {
       />
       <Directions />
       <Stream face={face} />
-      {hud}
+      {arcade}
+      {!playing && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Motion online={online} />
@@ -294,6 +297,7 @@ function Rokku() {
 
 function Entrance() {
   if (import.meta.env.DEV) {
+    if (new URLSearchParams(window.location.search).has('harpo')) return <SpawnPoint {...lobby} />
     const preview = new URLSearchParams(window.location.search).get('stream')
     if (preview === 'stage') return <SpawnPoint position={[9.02, 0.01, -1.46]} yaw={-40} />
     if (preview === '') return <SpawnPoint position={[3.13, 0.01, kiosks.band[2]]} yaw={-90} />
@@ -319,7 +323,7 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
           <Entrance />
         </group>
         <Suspense fallback={null}>
-          <Rokku />
+          <Rokku position={position} scale={scale} />
         </Suspense>
       </group>
     </>

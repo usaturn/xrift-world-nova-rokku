@@ -1,0 +1,273 @@
+import { Ray, Sphere, Vector3 } from 'three'
+import { rangeToWall, streets, type Ground } from './streets.ts'
+
+export const capacity = 36
+export const magazine = 12
+export const reloadTime = 1.15
+export const attackTime = 0.78
+export const gameOverTime = 2.4
+export const shotTime = 0.14
+const boostTime = 5
+export const dissolve = 0.38
+
+const types = {
+  walker: { speed: 1.02, size: 1, health: 1 },
+  runner: { speed: 2.13, size: 0.91, health: 1 },
+  brute: { speed: 0.83, size: 1.19, health: 3 },
+}
+export interface Zombie extends Ground {
+  id: number
+  kind: keyof typeof types
+  size: number
+  health: number
+  yaw: number
+  speed: number
+  stride: number
+  attack: number
+  hit: number
+  fall: number
+}
+type Player = Ground & { y: number }
+export type Cue = 'wave' | 'shot' | 'kill' | 'boost' | 'hurt' | 'ready' | 'danger' | 'over'
+export type Night = ReturnType<typeof createNight>['state']
+
+// All timers run on simulation time. Paused tabs cannot advance a whole attack in one frame.
+export function createNight(bank: number, cue: (event: Cue) => void, random = Math.random) {
+  const map = streets()
+  const state = {
+    zombies: [] as Zombie[],
+    wave: 0,
+    kills: 0,
+    bank,
+    reward: 0,
+    ammo: magazine,
+    reload: 0,
+    boost: 0,
+    chain: 0,
+    intermission: 0,
+    intro: 0,
+    over: 0,
+    flash: 0,
+    hit: 0,
+  }
+  let finished = false
+  let serial = 0
+  let reserve = 0
+  let spawnDelay = 0
+  let streakTime = 0
+  const { zombies } = state
+
+  function summon(player: Player) {
+    // The first group comes down the street in view. Later groups can flank the player.
+    const opening = state.wave === 1
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const point = map.spawn(random)
+      const dx = player.x - point.x,
+        dz = player.z - point.z
+      const distance = Math.hypot(dx, dz)
+      if (distance < 6 || distance > 24) continue
+      if (opening && (dz > -8 || Math.abs(dx) > -dz * 0.48)) continue
+      if (serial < 8 && attempt < 85 && (distance > 16 || !map.canReach(point, player))) continue
+      if (zombies.some((other) => Math.hypot(point.x - other.x, point.z - other.z) < 1.05)) continue
+      const roll = random()
+      const kind =
+        state.wave >= 2 && roll < 0.16 ? 'brute' : (!opening || distance > 17) && roll > 0.78 ? 'runner' : 'walker'
+      const { size, speed, health } = types[kind]
+      zombies.push({
+        ...point,
+        id: serial++,
+        kind,
+        size,
+        health,
+        yaw: Math.atan2(dx, dz),
+        speed: speed * (0.9 + random() * 0.24 + Math.min(0.85, (state.wave - 1) * 0.07)),
+        stride: random() * Math.PI * 2,
+        hit: 0,
+        attack: 0,
+        fall: 0,
+      })
+      reserve--
+      break
+    }
+  }
+
+  function startWave(player: Player) {
+    state.wave++
+    state.intro = 2
+    state.ammo = magazine
+    state.reload = 0
+    reserve = Math.min(64, 16 + state.wave * 4)
+    const initial = Math.min(capacity, reserve)
+    for (let i = 0; i < initial; i++) summon(player)
+    cue('wave')
+  }
+
+  function kill(z: Zombie) {
+    z.fall = dissolve
+    state.kills++
+    state.bank++
+    state.reward++
+    if (!state.boost) {
+      streakTime = 2.6
+      if (++state.chain === 5) {
+        state.chain = 0
+        state.boost = boostTime
+        state.ammo = magazine
+        cue('boost')
+        return
+      }
+    }
+    if (state.reward === 1) cue('kill')
+  }
+
+  function fire(ray: Ray) {
+    if (finished || !state.wave || state.over || state.reload || state.intermission || state.flash > 0) return
+    state.flash = shotTime
+    state.hit = 0
+    state.reward = 0
+    cue('shot')
+    if (!state.boost) state.ammo--
+    // Pick the closest visible target. Only the powered-up shot pierces the crowd.
+    const range = rangeToWall(ray)
+    const sphere = new Sphere(),
+      impact = new Vector3()
+    const hits: { z: Zombie; distance: number; head: boolean }[] = []
+    for (const z of zombies) {
+      if (z.fall) continue
+      for (const [y, radius] of [
+        [1.53, 0.28],
+        [1.03, 0.39],
+        [0.52, 0.32],
+        [0.21, 0.2],
+      ]) {
+        sphere.center.set(z.x, y * z.size, z.z)
+        sphere.radius = radius * z.size
+        if (!ray.intersectSphere(sphere, impact)) continue
+        const distance = ray.origin.distanceTo(impact)
+        if (distance < range) hits.push({ z, distance, head: y > 1.4 })
+        break
+      }
+    }
+    hits.sort((a, b) => a.distance - b.distance)
+    const piercing = state.boost > 0
+    for (const { z, head } of hits) {
+      state.hit = 0.23
+      z.attack = 0
+      z.hit = 0.2
+      z.health -= head || piercing ? 3 : 1
+      if (z.health <= 0) kill(z)
+      else cue('hurt')
+      if (!piercing) break
+    }
+    if (!state.ammo) state.reload = reloadTime
+  }
+
+  const reach = new Ray()
+  function chase(z: Zombie, player: Player, dt: number) {
+    const dx = player.x - z.x,
+      dz = player.z - z.z
+    const distance = Math.hypot(dx, dz)
+    if (distance <= 1.22 * z.size && player.y < 1.65) {
+      reach.origin.set(z.x, 1.28 * z.size, z.z)
+      reach.direction.set(dx, player.y + 1.1 - reach.origin.y, dz)
+      const length = reach.direction.length()
+      reach.direction.normalize()
+      if (rangeToWall(reach) >= length) {
+        z.yaw = Math.atan2(dx, dz)
+        if (!z.attack && !zombies.some((other) => other.attack)) cue('danger')
+        z.attack += dt
+        if (z.attack >= attackTime) {
+          state.over = gameOverTime
+          cue('over')
+        }
+        return
+      }
+    }
+    z.attack = 0
+    const to = map.waypoint(z, player)
+    let vx = to.x - z.x,
+      vz = to.z - z.z
+    const length = Math.hypot(vx, vz)
+    if (length < 0.001) return
+    z.yaw = Math.atan2(vx, vz)
+    const speed = Math.min(z.speed, length / dt)
+    vx *= speed / length
+    vz *= speed / length
+    const forwardX = vx,
+      forwardZ = vz
+    // Keep the silhouettes distinct as lanes merge at the intersections.
+    for (const other of zombies) {
+      if (other === z || other.fall) continue
+      const x = z.x - other.x,
+        gapZ = z.z - other.z
+      const d = Math.hypot(x, gapZ)
+      if (d < 0.76 && d > 0) {
+        const force = ((0.76 - d) * 4) / d
+        vx += x * force
+        vz += gapZ * force
+      }
+    }
+    // Let a queue squeeze through a narrow gap if separating would push it into a wall.
+    if (!map.move(z, vx * dt, vz * dt)) map.move(z, forwardX * dt, forwardZ * dt)
+    z.stride += speed * dt * 5
+  }
+
+  function advance(player: Player, dt: number) {
+    map.follow(player)
+    state.boost = Math.max(0, state.boost - dt)
+    streakTime -= dt
+    if (streakTime <= 0) state.chain = 0
+    if (state.intermission) {
+      state.intermission = Math.max(0, state.intermission - dt)
+      if (!state.intermission) startWave(player)
+      return
+    }
+    if (!state.wave) startWave(player)
+    state.flash = Math.max(0, state.flash - dt)
+    state.hit = Math.max(0, state.hit - dt)
+    state.intro = Math.max(0, state.intro - dt)
+    if (state.reload) {
+      state.reload = Math.max(0, state.reload - dt)
+      if (!state.reload) {
+        state.ammo = magazine
+        cue('ready')
+      }
+    }
+    spawnDelay -= dt
+    if (reserve && zombies.length < capacity && spawnDelay <= 0) {
+      summon(player)
+      spawnDelay = 0.44
+    }
+    for (let i = zombies.length - 1; i >= 0; i--) {
+      const z = zombies[i]
+      if (z.fall) {
+        z.fall -= dt
+        if (z.fall <= 0) zombies.splice(i, 1)
+      } else if (z.hit) z.hit = Math.max(0, z.hit - dt)
+      else if (state.intro < 1) chase(z, player, dt)
+      if (state.over) return
+    }
+    if (!zombies.length && !reserve) {
+      state.intermission = 3
+      state.reload = 0
+      state.ammo = magazine
+    }
+  }
+
+  function tick(player: Player, delta: number) {
+    if (finished) return false
+    if (state.over) {
+      state.over = Math.max(0, state.over - Math.min(delta, 0.25))
+      finished = state.over === 0
+      return finished
+    }
+    let remaining = Math.min(delta, 0.15)
+    while (remaining > 0 && !state.over) {
+      const dt = Math.min(remaining, 1 / 30)
+      advance(player, dt)
+      remaining -= dt
+    }
+    return false
+  }
+  return { state, tick, fire }
+}

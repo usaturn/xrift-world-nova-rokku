@@ -122,7 +122,7 @@ async function worldServer(local = {}) {
   })
 }
 
-test('rain and plant shaders keep moving between frames without a React re-render', async () => {
+test('rain, plant and arcade shaders update between frames without a React re-render', async () => {
   const { createElement: h, Fragment } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
   const three = await import('three')
@@ -131,6 +131,8 @@ test('rain and plant shaders keep moving between frames without a React re-rende
   const root = createRoot({})
   const texture = new three.Texture()
   try {
+    const { Pistol } = await vite.ssrLoadModule('/src/harpo/Pistol.tsx')
+    const state = { flash: 0, reload: 0, boost: 0 }
     const { Weather } = await vite.ssrLoadModule('/src/Weather.tsx')
     const { Surface } = await vite.ssrLoadModule('/src/Surfaces.tsx')
     // Mount real R3F materials and run useFrame, skipping only the GPU draw.
@@ -139,17 +141,26 @@ test('rain and plant shaders keep moving between frames without a React re-rende
       gl: { render() {}, setSize() {}, setPixelRatio() {} },
     })
     const store = root.render(
-      h(Fragment, null, h(Weather), h('mesh', { name: 'grove' }, h(Surface, { textures: texture, kind: 'leaves' }))),
+      h(
+        Fragment,
+        null,
+        h(Weather),
+        h('mesh', { name: 'grove' }, h(Surface, { textures: texture, kind: 'leaves' })),
+        h('group', { name: 'arcade' }, h(Pistol, { state })),
+      ),
     )
     const { scene, advance } = store.getState()
     const rain = scene.getObjectByProperty('isLineSegments', true).material
     const grove = scene.getObjectByName('grove').material
+    const pistol = scene.getObjectByName('arcade').children[0].material
     const sample = (seconds) => {
       advance(seconds)
-      return { rain: rain.uniforms.t.value, grove: grove.uniforms.gust.value }
+      return { rain: rain.uniforms.t.value, grove: grove.uniforms.gust.value, boost: pistol.uniforms.power.value }
     }
     const start = sample(0.2)
+    state.boost = 3
     const end = sample(1.6)
+    assert.ok(end.boost > start.boost, 'arcade boost did not light up')
     assert.ok(end.rain > start.rain, 'rain stopped')
     assert.ok(end.grove > start.grove, 'plant sway stopped')
   } finally {
@@ -470,7 +481,6 @@ test('all district meshes have finite coordinates and valid surface indices', as
       const eye = [1.24, 1.62, -25.88]
       check('entrance', 'hanayashiki', eye)
       check('entrance', 'ticket', eye, 2)
-      for (const key of ['road', 'beat', 'stars', 'pulse']) check('retail', key, [3.98, 1.6, -20])
       check('retail', 'rates', [3.99, 1.65, -15.5])
       check('retail', 'listen', [4.12, 1.43, -8])
       check('optics', 'samples', [-3.77, 1.58, -18.65])
@@ -504,13 +514,13 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       mat.dispose()
     })
-    await t.test('the controls leave the animated screens and turntables visible from the pavement', async () => {
+    await t.test('the controls leave the turntables visible from the pavement', async () => {
       const { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } = await import('three')
       const material = new MeshBasicMaterial({ side: DoubleSide })
       const retail = new Mesh(batches.retail, material)
       const objects = [retail, new Mesh(batches.screens, material), new Mesh(batches.solid, material)]
       const { finishId, position } = batches.retail.attributes
-      const displays = new Set([art.road, art.beat, art.stars, art.pulse, art.disc])
+      const displays = new Set([art.disc])
       const seen = new Set()
       for (let i = 0; i < finishId.count; i += 4) {
         const mode = finishId.getX(i)
