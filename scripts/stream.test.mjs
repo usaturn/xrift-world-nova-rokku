@@ -205,6 +205,22 @@ test('Markdown fallback preserves all lines and stays on the manually selected l
   )
   assert.equal(lyricPosition(lyrics, 120, 7).line, 7)
   assert.equal(lyricPosition(lyrics, 120, 7).active, -1)
+  const rows = lyricRows(lyrics, lyricPosition(lyrics, 120, 7))
+  assert.equal(rows[2].state, 'past')
+  assert.equal(rows[3].state, 'upcoming')
+})
+
+test('lyric colors follow cue boundaries even when the drum has not moved or the listener seeks', () => {
+  const lyrics = readLyrics('[00:01]first<00:02>\n[00:04]second', '')
+  const at = (time) => lyricRows(lyrics, lyricPosition(lyrics, time, 0)).filter(Boolean)
+
+  assert.equal(at(1)[0].state, 'active')
+  assert.equal(at(1)[1].state, 'upcoming')
+  assert.equal(at(2)[0].state, 'past')
+  assert.equal(at(3)[1].state, 'upcoming')
+  assert.equal(at(4)[1].state, 'active')
+  assert.ok(at(12).every((row) => row.state === 'past'))
+  assert.ok(at(0).every((row) => row.state === 'upcoming'))
 })
 
 test('turning the HUD off survives browsing, pausing and changing songs without touching playback', async () => {
@@ -338,7 +354,7 @@ test('playlist edits are personal, silent, reorderable, and control the next son
 test('the drum keeps the sung line in the middle without wrapping the song at either end', () => {
   const lyrics = readLyrics('', Array.from({ length: 40 }, (_, i) => 'メロディー'.repeat(i + 1)).join('\n'))
   for (let i = 0; i < lyrics.length; i++) {
-    const rows = lyricRows(lyrics, i)
+    const rows = lyricRows(lyrics, lyricPosition(lyrics, 0, i)).map((row) => row?.cue)
     assert.equal(rows.length, 7)
     assert.equal(rows[3], lyrics[i])
     assert.deepEqual(rows.filter(Boolean), lyrics.slice(Math.max(0, i - 3), i + 4))

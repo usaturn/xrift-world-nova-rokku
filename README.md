@@ -37,7 +37,7 @@ npm run dev
 2. 曲名を選ぶと、ジャケットと曲紹介が表示されます。「歌手紹介」と「曲紹介」は選曲したまま切り替えられます。「歌手一覧」でほかのアーティストを探せます。
 3. 「選択曲を再生」で試聴が始まります。曲を切り替えるには再生ボタンか下段の曲送りを使います。
 
-画面右下の透明な HUD には、再生中の歌手名と曲名が歌詞の上に固定されます。別の曲の紹介を読んでいる間も、見出しと歌詞は再生中の曲に合わせて表示されます。歌詞は斜体で、現在の行と前後3行ずつの最大7行が円筒状に回転します。歌い始めた行が中央でゴールドに光ります。スマートフォンを回転しても、同じ位置から読めます。端末の「歌詞 HUD」で見出しと歌詞をまとめて表示・非表示にできます。
+画面右下の透明な HUD には、再生中の歌手名と曲名が歌詞の上に固定されます。別の曲の紹介を読んでいる間も、見出しと歌詞は再生中の曲に合わせて表示されます。歌詞は斜体で、現在の行と前後3行ずつの最大7行が円筒状に回転します。歌い終わった行は薄いグレー、歌っている行はゴールド、これから歌う行は明るい水色で表示されます。スマートフォンを回転しても、同じ位置から読めます。端末の「歌詞 HUD」で見出しと歌詞をまとめて表示・非表示にできます。
 
 端末右上で再生モードを切り替えます。
 
@@ -62,7 +62,6 @@ npm run dev
 | ブルーベリー「空に捧ぐ - Live (Alt. Lyrics)」 | `sora-ni-sasagu-live.ogg` | `sora-ni-sasagu-live.lrc` |
 | ブルーベリー「空に捧ぐ (Alt. Lyrics)」 | `sora-ni-sasagu.ogg` | `sora-ni-sasagu.lrc` |
 | メロディ「Artificial Romance」 | `artificial-romance.ogg` | `artificial-romance.lrc` |
-| メロディ「CD・ラブ」 | `cd-love.ogg` | `cd-love.lrc` |
 | メロディ「Cross The Line」 | `cross-the-line.ogg` | `cross-the-line.lrc` |
 | メロディ「永遠の詩 - The Song Remains The Same -」 | `towa-no-uta.ogg` | `towa-no-uta.lrc` |
 | ジェニファー・ロックウェル「Blakk Blade」 | `blakk-blade.ogg` | `blakk-blade.lrc` |
@@ -71,6 +70,7 @@ npm run dev
 | アマデウス「Move On」 | `move-on.ogg` | `move-on.lrc` |
 | アマデウス「Wake Up The Dead」 | `wake-up-the-dead.ogg` | `wake-up-the-dead.lrc` |
 | アマデウス「Woman from Mars」 | `woman-from-mars.ogg` | `woman-from-mars.lrc` |
+| 結城あや「CD・ラブ」 | `cd-love.ogg` | `cd-love.lrc` |
 | 結城あや「Cucumber Pudding (Aya ver.)」 | `cucumber-pudding-aya.ogg` | `cucumber-pudding-aya.lrc` |
 
 - Ogg コンテナの Opus 音源は拡張子を `.ogg` にして配置できます。MP3 を使う場合は同じ名前で拡張子を `.mp3` にします。1曲につき音源は1形式だけ置いてください。
