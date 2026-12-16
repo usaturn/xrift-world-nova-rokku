@@ -1,43 +1,56 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { CanvasTexture, LinearFilter, SRGBColorSpace, Vector2, type ShaderMaterial } from 'three'
+import { CanvasTexture, SRGBColorSpace, Vector2, type ShaderMaterial } from 'three'
 import { aqua, ice, rose, surface, type Pen } from './art'
 import type { Track } from './deck'
-import { lyricFont, lyricPosition, type LyricLayout } from './lyrics'
+import { lyricPosition, lyricRows, visibleLines, type LyricLayout } from './lyrics'
 
-function paint(c: Pen, track: Track, layout: LyricLayout, page: number, active: number) {
-  const { width, height, header, size, step, gutter, textWidth, pages } = layout
-  c.clearRect(0, 0, width, height)
+// Paint a flat strip only when the words or highlight change. The vertex shader
+// bends and rotates it around a horizontal axis without uploading a texture per frame.
+const rowHeight = 1.65
+function paint(c: Pen, track: Track, layout: LyricLayout, center: number, active: number) {
+  const { width, size } = layout
+  const step = size * rowHeight
+  c.clearRect(0, 0, width, visibleLines * step)
   c.textBaseline = 'middle'
+  c.textAlign = 'center'
   c.lineJoin = 'round'
   c.strokeStyle = '#020710ef'
   c.shadowColor = '#000'
   c.shadowOffsetY = 1
-  function label(text: string, x: number, y: number, font: number, color: string, maxWidth: number) {
-    c.font = lyricFont(font)
+  const rows = lyricRows(track.lyrics, center)
+  rows.forEach((cue, i) => {
+    if (!cue) return
+    const on = cue === track.lyrics[active]
+    const y = step * (i + 0.5)
+    const font = on ? size * 1.12 : size
+    c.font = 'bold ' + font + 'px Arial, "Noto Sans JP", "Yu Gothic", "Hiragino Sans", sans-serif'
+    const maxWidth = width - 2 * size
     c.lineWidth = Math.max(3, font * 0.21)
     c.shadowBlur = 5
-    c.strokeText(text, x, y, maxWidth)
+    c.strokeText(cue.text, width / 2, y, maxWidth)
     c.shadowBlur = 0
-    c.fillStyle = color
-    c.fillText(text, x, y, maxWidth)
-  }
-  const tagSize = Math.max(11, Math.round(size * 0.76))
-  const count = String(page + 1).padStart(2, '0') + ' / ' + String(pages.length).padStart(2, '0')
-  label(track.title, gutter, header * 0.26, Math.min(header * 0.36, size * 1.35), aqua, width - gutter - 5)
-  label(track.artist, gutter, header * 0.66, Math.min(size, header * 0.3), rose, width - gutter - tagSize * 5)
-  c.textAlign = 'right'
-  label(count, width - 5, header * 0.66, tagSize, ice, tagSize * 4.6)
-  c.textAlign = 'left'
-  for (const block of pages[page]) {
-    const on = block.index === active
-    const center = block.y + step / 2
-    if (on) label('▶', block.x - gutter, center, gutter * 0.78, rose, gutter * 0.88)
-    block.rows.forEach((row, i) => label(row, block.x, center + i * step, size, on ? aqua : ice, textWidth))
-  }
+    c.fillStyle = on ? aqua : ice
+    c.fillText(cue.text, width / 2, y, maxWidth)
+    if (on) {
+      const offset = Math.min(c.measureText(cue.text).width, maxWidth) / 2 + size * 0.53
+      c.fillStyle = rose
+      c.lineWidth = 2
+      for (const sign of [-1, 1]) {
+        const x = width / 2 + sign * offset
+        c.beginPath()
+        c.moveTo(x - sign * size * 0.16, y)
+        c.lineTo(x + sign * size * 0.16, y - size * 0.22)
+        c.lineTo(x + sign * size * 0.16, y + size * 0.22)
+        c.closePath()
+        c.stroke()
+        c.fill()
+      }
+    }
+  })
 }
 
-// A viewport-aligned transparent quad within the world. It never receives interaction rays.
+// A viewport-aligned transparent surface within the world. No interaction rays.
 export function LyricHud({
   track,
   audio,
@@ -50,45 +63,44 @@ export function LyricHud({
   manualLine: number
 }) {
   const { width: w, height: h } = useThree((state) => state.size)
-  const { width, height, left, top } = layout
   const material = useRef<ShaderMaterial>(null)
   const hud = useMemo(() => {
-    // Bound texture memory on very high DPI displays.
-    const scale = Math.min(2, 2048 / width, 2048 / height)
-    const pen = surface(Math.ceil(width * scale), Math.ceil(height * scale))
-    pen.scale(scale, scale)
+    const { width, height, left, top, size } = layout
+    const pen = surface(width * 2, Math.ceil(size * rowHeight * visibleLines * 2))
+    pen.scale(2, 2)
     const map = new CanvasTexture(pen.canvas)
     map.colorSpace = SRGBColorSpace
-    map.generateMipmaps = false
-    map.minFilter = LinearFilter
-    const center = new Vector2((2 * left + width) / w - 1, 1 - (2 * top + height) / h)
+    map.anisotropy = 4
     return {
       pen,
       map,
-      page: -1,
+      center: -1,
       active: -1,
-      uniforms: { image: { value: map }, fade: { value: 0 }, center: { value: center } },
+      uniforms: {
+        image: { value: map },
+        offset: { value: 0 },
+        extent: { value: new Vector2(width / w, height / h) },
+        origin: { value: new Vector2((2 * left + width) / w - 1, 1 - (2 * top + height) / h) },
+      },
     }
   }, [layout, w, h])
   useEffect(() => () => hud.map.dispose(), [hud])
-  useFrame((_, delta) => {
+  useFrame(() => {
     if (!material.current) return
-    const fade = material.current.uniforms.fade
-    const { line, active } = lyricPosition(track.lyrics, Math.round(audio.currentTime * 1000) / 1000, manualLine)
-    const page = layout.pages.findIndex((blocks) => blocks[blocks.length - 1].index >= line)
-    if (hud.page !== page || hud.active !== active) {
-      if (hud.page !== page && hud.page >= 0) fade.value = 0.55
-      paint(hud.pen, track, layout, page, active)
+    const { line, active } = lyricPosition(track.lyrics, audio.currentTime, manualLine)
+    const center = Math.round(line)
+    if (hud.center !== center || hud.active !== active) {
+      paint(hud.pen, track, layout, center, active)
       hud.map.needsUpdate = true
-      hud.page = page
+      hud.center = center
       hud.active = active
     }
-    fade.value = Math.min(1, fade.value + delta * 5)
+    material.current.uniforms.offset.value = line - center
   })
   return (
     <group renderOrder={1000}>
       <mesh name="stream-lyrics" frustumCulled={false} raycast={() => {}} renderOrder={1000}>
-        <planeGeometry args={[(2 * width) / w, (2 * height) / h]} />
+        <planeGeometry args={[2, visibleLines, 1, visibleLines * 8]} />
         <shaderMaterial
           ref={material}
           uniforms={hud.uniforms}
@@ -96,15 +108,22 @@ export function LyricHud({
           depthTest={false}
           depthWrite={false}
           toneMapped={false}
-          vertexShader={`uniform vec2 center;
+          vertexShader={`uniform vec2 origin, extent;
+        uniform float offset;
         varying vec2 st;
+        varying float fade;
         void main(){
           st=uv;
-          gl_Position=vec4(position.xy+center,0.,1.);
+          float row=position.y+offset;
+          float angle=row*0.30;
+          float depth=1.-cos(angle);
+          vec2 drum=vec2(position.x/(1.+0.43*depth),sin(angle)*1.08);
+          fade=(1.-0.95*depth)*(1.-smoothstep(3.05,3.55,abs(row)));
+          gl_Position=vec4(origin+extent*drum,0.,1.);
         }`}
           fragmentShader={`uniform sampler2D image;
-        uniform float fade;
         varying vec2 st;
+        varying float fade;
         void main(){
           gl_FragColor=texture2D(image,st);
           gl_FragColor.a*=fade;

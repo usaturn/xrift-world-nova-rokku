@@ -122,7 +122,7 @@ export default defineConfig({
   define: {
     __STREAM_MUSIC__: JSON.stringify(
       Object.fromEntries(
-        catalog.flatMap(({ id }) => {
+        catalog.tracks.flatMap(({ id }) => {
           const prefix = 'local/music/' + id
           const audio = ['.ogg', '.mp3']
             .map((ext) => prefix + ext)

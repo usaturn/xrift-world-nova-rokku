@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCanvas } from '@napi-rs/canvas'
 import { createDeck } from '../src/stream/deck.ts'
-import { readLyrics, layoutLyrics, lyricPosition } from '../src/stream/lyrics.ts'
+import { readLyrics, layoutLyrics, lyricPosition, lyricRows } from '../src/stream/lyrics.ts'
 import { drawPanel, width, height } from '../src/stream/panel.ts'
 
 function setup() {
   const tracks = Array.from({ length: 16 }, (_, i) => ({
+    id: 'record-' + i,
     title: 'song ' + i,
     artist: 'artist',
     bio: '',
@@ -56,14 +57,19 @@ test('list navigation reaches every track including the last partial page withou
 
 test('a guest can browse but none of the displayed controls load an audio file', async () => {
   const { deck, tracks, requests } = setup()
+  deck.toggleTrack()
   const pen = createCanvas(width, height).getContext('2d')
   const { keys } = drawPanel(tracks, deck, true, false, pen)
-  for (const key of keys) await key.press()
-  assert.notEqual(deck.state.selected, 0)
+  const selections = new Set()
+  for (const key of keys) {
+    await key.press()
+    selections.add(deck.state.selected)
+  }
+  assert.ok(selections.size > 1)
   assert.deepEqual(requests, [])
 })
 
-test('browsing the last record leaves the first song, its lyric page and the network alone', async () => {
+test('browsing the last record leaves the first song, its lyric position and the network alone', async () => {
   const { tracks, requests, deck } = setup()
   deck.select(0)
   assert.deepEqual(requests, [])
@@ -137,45 +143,6 @@ test('Markdown fallback preserves all lines and stays on the manually selected l
   assert.equal(lyricPosition(lyrics, 120, 7).active, -1)
 })
 
-test('every cue fits once, in reading order, after a change of size or orientation', () => {
-  const pen = createCanvas(1, 1).getContext('2d')
-  const lyrics = readLyrics(
-    Array.from(
-      { length: 52 },
-      (_, i) => '[00:' + String(i).padStart(2, '0') + '.00]街の夜に流れるメロディー ' + i,
-    ).join('\n'),
-    '',
-  )
-  const counts = []
-  for (const [w, h] of [
-    [1920, 1080],
-    [1280, 720],
-    [390, 844],
-    [844, 390],
-    [320, 568],
-    [568, 320],
-  ]) {
-    const layout = layoutLyrics(lyrics, w, h, pen)
-    assert.ok(layout.left >= w / 2 && layout.left + layout.width <= w)
-    assert.ok(layout.top >= 0 && layout.top + layout.height <= h)
-    counts.push(layout.pages.length)
-    const blocks = layout.pages.flat()
-    assert.deepEqual(
-      blocks.map((b) => b.index),
-      lyrics.map((_, i) => i),
-    )
-    for (const b of blocks) {
-      assert.ok(b.y + b.rows.length * layout.step <= layout.height)
-      assert.ok(b.x >= 0 && b.x + layout.textWidth <= layout.width)
-      for (const row of b.rows) assert.ok(pen.measureText(row).width <= layout.textWidth)
-    }
-    const { line } = lyricPosition(lyrics, 32.25, 0)
-    assert.ok(layout.pages.some((page) => page.some((b) => b.index === line)))
-  }
-  assert.equal(counts[0], 1)
-  assert.ok(counts[2] > counts[0])
-})
-
 test('turning the HUD off survives browsing, pausing and changing songs without touching playback', async () => {
   const { deck, requests } = setup()
   await deck.play(0)
@@ -203,43 +170,161 @@ test('enhanced LRC strips word times and ends the highlight exactly at the trail
   const at = (t) => lyricPosition(song, t, 0)
   assert.equal(at(11.44).active, 0)
   assert.equal(at(11.45).active, -1)
-  assert.equal(at(11.45).line, 1)
+  assert.equal(at(11.45).line, 0)
+  assert.ok(at(11.6).line > 0 && at(11.6).line < 1)
+  assert.equal(at(14.5).line, 1)
   assert.equal(at(14.5).active, 1)
   assert.equal(at(17.8).active, -1)
 })
 
-test('a wrapped lyric prefers a phrase boundary and keeps both phrases on the same page', () => {
-  const pen = createCanvas(1, 1).getContext('2d')
-  const phrases = ['朝の街から', '明日へ向かう']
-  const lyrics = readLyrics('[00:01.00]' + phrases.join(' '), '')
-  const { pages } = layoutLyrics(lyrics, 360, 740, pen)
-  assert.deepEqual(pages[0][0].rows, phrases)
+test('automatic shuffle visits every song once per cycle, including the chosen first track', async () => {
+  const { deck, tracks } = setup()
+  await deck.play(4)
+  deck.select(7)
+  const played = [deck.state.current]
+  for (let i = 1; i < tracks.length * 2; i++) {
+    await deck.ended()
+    played.push(deck.state.current)
+  }
+  for (const round of [played.slice(0, tracks.length), played.slice(tracks.length)]) {
+    assert.equal(new Set(round).size, tracks.length)
+  }
+  assert.notEqual(played[tracks.length - 1], played[tracks.length])
+  await deck.skip(-1)
+  assert.equal(deck.state.current, played.at(-2))
+  await deck.skip(1)
+  assert.equal(deck.state.current, played.at(-1))
 })
 
-test('Japanese vowel marks stay with the preceding character on narrow screens', () => {
-  const pen = createCanvas(1, 1).getContext('2d')
-  const lyrics = readLyrics('[00:01.00]' + 'メロディー'.repeat(6), '')
-  for (const w of [320, 360, 390, 430]) {
-    const [block] = layoutLyrics(lyrics, w, 844, pen).pages[0]
-    assert.ok(!block.rows.some((row) => row.startsWith('ー')))
-    assert.equal(block.rows.join(''), lyrics[0].text)
+test('a lone installed recording also loops in default mode without refetching', async () => {
+  const { tracks, requests, audio } = setup()
+  const deck = createDeck(tracks.slice(0, 1), 'local/', audio, () => {})
+  await deck.play(0)
+  audio.currentTime = 98
+  await deck.ended()
+  assert.equal(audio.currentTime, 0)
+  assert.equal(requests.length, 1)
+  assert.equal(deck.state.status, 'playing')
+})
+
+test('editing a list during a track change keeps focus, even if the new track is outside it', async () => {
+  const { deck } = setup()
+  await deck.play(0)
+  deck.select(2)
+  deck.toggleTrack()
+  deck.browse(true)
+  await deck.ended()
+  assert.equal(deck.state.selected, 2)
+  assert.equal(deck.state.browsingList, true)
+  deck.setMode('playlist')
+  await deck.ended()
+  assert.equal(deck.state.current, 2)
+})
+
+test('single repeat rewinds without a reload and a late end cannot restart a stopped deck', async () => {
+  const { deck, requests, audio } = setup()
+  let starts = 0
+  audio.play = async () => {
+    starts++
+  }
+  await deck.play(6)
+  deck.setMode('one')
+  audio.currentTime = 123
+  deck.goToLyric(1)
+  await deck.ended()
+  assert.equal(audio.currentTime, 0)
+  assert.equal(deck.state.manualLine, 0)
+  assert.equal(deck.state.current, 6)
+  assert.equal(starts, 2)
+  assert.equal(requests.length, 1)
+  deck.stop()
+  await deck.ended()
+  assert.equal(starts, 2)
+})
+
+test('playlist edits are personal, silent, reorderable, and control the next song across wraparound', async () => {
+  const { deck, requests } = setup()
+  for (const i of [3, 10, 1]) {
+    deck.select(i)
+    deck.toggleTrack()
+  }
+  deck.move(-1)
+  assert.deepEqual(setup().deck.state.playlist, [])
+  assert.deepEqual(requests, [])
+  await deck.playList()
+  assert.equal(deck.state.current, 3)
+  await deck.ended()
+  assert.equal(deck.state.current, 1)
+  deck.select(10)
+  deck.toggleTrack()
+  assert.equal(deck.state.current, 1)
+  await deck.ended()
+  assert.equal(deck.state.current, 3)
+  await deck.skip(-1)
+  assert.equal(deck.state.current, 1)
+  deck.toggleTrack()
+  await deck.ended()
+  assert.equal(deck.state.current, 3)
+  deck.toggleTrack()
+  assert.deepEqual(deck.state.playlist, [])
+  await deck.ended()
+  assert.notEqual(deck.state.current, 3)
+})
+
+test('the drum keeps the sung line in the middle without wrapping the song at either end', () => {
+  const lyrics = readLyrics('', Array.from({ length: 40 }, (_, i) => 'メロディー'.repeat(i + 1)).join('\n'))
+  for (let i = 0; i < lyrics.length; i++) {
+    const rows = lyricRows(lyrics, i)
+    assert.equal(rows.length, 7)
+    assert.equal(rows[3], lyrics[i])
+    assert.deepEqual(rows.filter(Boolean), lyrics.slice(Math.max(0, i - 3), i + 4))
   }
 })
 
-test('phone lyrics leave the lower right touch targets clear in landscape', () => {
-  const pen = createCanvas(1, 1).getContext('2d')
-  const lyrics = readLyrics(
-    '',
-    Array.from({ length: 20 }, () => '夜空にまたたく街の灯りを探してここまで歩いてきた').join('\n'),
-  )
-  const w = 844,
-    h = 390
-  const layout = layoutLyrics(lyrics, w, h, pen)
-  for (const block of layout.pages.flat()) {
-    block.rows.forEach((row, i) => {
-      const right = layout.left + block.x + pen.measureText(row).width
-      const bottom = layout.top + block.y + (i + 1) * layout.step
-      assert.ok(right <= w - 80 || bottom <= h - 150)
-    })
+test('the drum clears the reticle and phone controls as the viewport changes', () => {
+  for (const [w, h] of [
+    [1920, 1080],
+    [1280, 720],
+    [390, 844],
+    [844, 390],
+    [320, 568],
+    [568, 320],
+  ]) {
+    const { left, top, width, height } = layoutLyrics(w, h)
+    assert.ok(left >= 0 && left + width <= w)
+    assert.ok(top >= 0 && top + height <= h)
+    assert.ok(left > w / 2 || top > h / 2)
+    if (h < 650 || w < h) assert.ok(left + width <= w - 80 || top + height <= h - 150)
+    if (w >= 1280) assert.ok(left > w * 0.6 && top > h * 0.55)
   }
+})
+
+test('short cues and seeks keep rotation bounded and settle exactly on each start', () => {
+  const lyrics = readLyrics('[00:01]first\n[00:01.15]next\n[00:02]end', '')
+  const pos = (t) => lyricPosition(lyrics, t, 0).line
+  assert.equal(pos(1), 0)
+  assert.ok(pos(1.1) > 0 && pos(1.1) < 1)
+  assert.equal(pos(1.15), 1)
+  assert.equal(pos(2), 2)
+  assert.equal(pos(0), 0)
+})
+
+test('console adds tracks, opens the playlist and reorders it before starting audio', async () => {
+  const { tracks, deck, requests } = setup()
+  const pen = createCanvas(width, height).getContext('2d')
+  function press(id) {
+    const key = drawPanel(tracks, deck, true, true, pen).keys.find((k) => k.id === id)
+    assert.ok(key, id)
+    return key.press()
+  }
+  press('toggle-track')
+  press('track-2')
+  press('toggle-track')
+  press('list')
+  press('up')
+  assert.deepEqual(requests, [])
+  await press('play-list')
+  assert.equal(deck.state.current, 2)
+  await deck.ended()
+  assert.equal(deck.state.current, 0)
 })

@@ -1,5 +1,4 @@
 import { aqua, brand, ice, ink, mist, plate, rose, sleeve, surface, text, type Pen } from './art.ts'
-import type { LyricLayout } from './lyrics.ts'
 import type { Deck, Track } from './deck.ts'
 
 export const width = 1440,
@@ -34,17 +33,11 @@ export function drawMeter(c: Pen, audio: HTMLAudioElement, bins: Uint8Array, pla
   }
 }
 
-export function drawPanel(
-  tracks: Track[],
-  deck: Deck,
-  enabled: boolean,
-  allowed: boolean,
-  c = surface(width, height),
-  layout?: LyricLayout,
-) {
+export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed: boolean, c = surface(width, height)) {
   const keys: Key[] = []
   const state = deck.state
   const { selected, current, view, status, volume, lyricsVisible, manualLine } = state
+  const { mode, playlist, browsingList } = state
   const active = current === null ? null : tracks[current]
   const playing = status === 'playing' || status === 'loading'
   const track = tracks[selected]
@@ -64,9 +57,7 @@ export function drawPanel(
   }
   brand(c, 76, 76)
   text(c, 'MUSIC  ARCHIVE', 533, 70, 34, aqua)
-  text(c, 'ASAKUSA   /   ROKKU', 535, 103, 20, mist)
-  for (let i = 0; i < 18; i++) plate(c, 870 + i * 7, 54, 3, 43, ink)
-  text(c, enabled ? '専用回線   •   PERSONAL' : '消音中   /   MUTE', 1035, 77, 30, enabled ? ice : rose, 330)
+  text(c, enabled ? 'ASAKUSA   /   ROKKU' : '消音中   /   MUTE', 535, 103, 20, enabled ? mist : rose)
   plate(c, 54, 139, 428, 6, rose)
   plate(c, 486, 139, 900, 6, aqua)
 
@@ -89,47 +80,106 @@ export function drawPanel(
     text(c, face, x + w / 2, y + h / 2, size, color ? ink : ice, w - 23, true)
   }
 
-  const listStart = Math.floor(selected / 3) * 3
-  const slice = tracks.slice(listStart, listStart + 3)
-  const rows = tracks.length > 3 ? 3 : slice.length
-  const rowHeight = Math.floor((tracks.length > 3 ? 372 : 470) / rows)
+  key(
+    'random',
+    '全曲ランダムループ',
+    842,
+    40,
+    197,
+    76,
+    () => deck.setMode('random'),
+    '全曲ランダム',
+    mode === 'random' ? aqua : '',
+    29,
+  )
+  key('one', '1曲ループ', 1050, 40, 146, 76, () => deck.setMode('one'), '1曲ループ', mode === 'one' ? aqua : '', 29)
+  if (playlist.length) {
+    key(
+      'loop-list',
+      'プレイリストループ',
+      1207,
+      40,
+      179,
+      76,
+      () => deck.setMode('playlist'),
+      'リストループ',
+      mode === 'playlist' ? aqua : '',
+      29,
+    )
+  } else text(c, 'リストループ', 1296, 78, 27, mist, 168, true)
+
+  const list = browsingList ? playlist : tracks.map((_, i) => i)
+  const position = list.indexOf(selected)
+  const listStart = Math.floor(position / 3) * 3
+  const slice = list.slice(listStart, listStart + 3)
+  const rowHeight = list.length > 3 ? 118 : Math.floor(440 / slice.length)
   plate(c, 54, 161, 476, 514, ink, 12)
-  text(c, '選曲    /    TRACKS', 75, 194, 29, mist)
-  text(c, number(selected + 1) + ' / ' + number(tracks.length), 386, 194, 28, aqua, 127)
-  slice.forEach((item, i) => {
-    const id = listStart + i,
-      picked = selected === id
-    const y = 226 + i * rowHeight
+  key(
+    'catalog',
+    '全曲を表示',
+    66,
+    171,
+    181,
+    62,
+    () => deck.browse(false),
+    '全曲  ' + number(tracks.length),
+    !browsingList ? aqua : '',
+    29,
+  )
+  if (playlist.length) {
+    key(
+      'list',
+      'プレイリストを表示',
+      258,
+      171,
+      260,
+      62,
+      () => deck.browse(true),
+      'マイリスト  ' + number(playlist.length),
+      browsingList ? aqua : '',
+      29,
+    )
+  } else text(c, 'マイリスト  00', 388, 202, 29, mist, 243, true)
+  slice.forEach((id, i) => {
+    const item = tracks[id]
+    const picked = selected === id
+    const y = 249 + i * rowHeight
     const h = Math.min(rowHeight - 12, 208)
     const size = Math.min(h - 24, 126)
     key('track-' + id, item.title + ' の紹介', 66, y, 452, h, () => deck.select(id), '', picked ? aqua : '')
-    sleeve(c, 80, y + (h - size) / 2, size, id)
+    sleeve(c, 80, y + (h - size) / 2, size, item.id)
+    const order = playlist.indexOf(id)
+    if (order >= 0) {
+      plate(c, 80, y + (h - size) / 2, 44, 32, ink, 3)
+      text(c, number(order + 1), 102, y + (h - size) / 2 + 16, 23, aqua, 38, true)
+    }
     const left = 96 + size
     text(c, item.title, left, y + h * 0.39, 35, picked ? ink : ice, 500 - left)
     text(c, item.artist, left, y + h * 0.66, 30, picked ? ink : mist, 460 - left)
     if (current === id) plate(c, 478, y + h * 0.66 - 9, 18, 18, rose, 9)
   })
-  if (tracks.length > 3) {
+  if (list.length > 3) {
     key(
       'prev-list',
       '前の曲一覧',
       66,
       605,
-      217,
+      137,
       58,
-      () => deck.select(listStart ? listStart - 3 : Math.floor((tracks.length - 1) / 3) * 3),
+      () => deck.select(list[listStart ? listStart - 3 : Math.floor((list.length - 1) / 3) * 3]),
       '◀  前へ',
       '',
       29,
     )
+    text(c, listStart / 3 + 1 + ' / ' + Math.ceil(list.length / 3), 292, 634, 28, mist, 130, true)
     key(
       'next-list',
       '次の曲一覧',
-      295,
+      381,
       605,
-      223,
+      137,
       58,
-      () => deck.select(listStart + 3 >= tracks.length ? 0 : listStart + 3),
+      () => deck.select(list[listStart + 3 >= list.length ? 0 : listStart + 3]),
       '次へ  ▶',
       '',
       29,
@@ -137,7 +187,7 @@ export function drawPanel(
   }
 
   const x = 552
-  const manual = active?.lyrics[0]?.time === null && lyricsVisible && layout && layout.pages.length > 1
+  const manual = active?.lyrics[0]?.time === null && lyricsVisible && active.lyrics.length > 1
   key('guide', '案内', x, 161, manual ? 130 : 204, 76, () => deck.show('guide'), '案内', view === 'guide' ? aqua : '')
   key(
     'about',
@@ -151,17 +201,15 @@ export function drawPanel(
     view === 'about' ? aqua : '',
   )
   if (manual) {
-    const pages = layout.pages
-    const i = pages.findIndex((page) => page.some((b) => b.index === manualLine))
-    key('prev-page', '歌詞を戻す', 901, 161, 88, 76, () => deck.goToLyric(pages[Math.max(0, i - 1)][0].index), '◀')
+    key('prev-line', '歌詞を戻す', 901, 161, 88, 76, () => deck.goToLyric(Math.max(0, manualLine - 1)), '◀')
     key(
-      'next-page',
+      'next-line',
       '歌詞を進める',
       1002,
       161,
       88,
       76,
-      () => deck.goToLyric(pages[Math.min(pages.length - 1, i + 1)][0].index),
+      () => deck.goToLyric(Math.min(active.lyrics.length - 1, manualLine + 1)),
       '▶',
     )
   }
@@ -181,29 +229,34 @@ export function drawPanel(
   } else {
     text(c, '歌詞なし', 1230, 199, 30, mist, 280, true)
   }
-  plate(c, x, 255, 834, 420, '#0b1727', 9)
+  plate(c, x, 255, 834, 330, '#0b1727', 9)
   const line = (s: string, y: number, size = 34, color = ice) => text(c, s, 577, y, size, color, 785)
   if (view === 'guide') {
-    line('六区の夜を、もう一度。', 319, 53)
-    line('STREAM  /  リスニングステーション', 379, 33, rose)
-    line('音楽の街、アサクサ六区を彩った', 458)
-    line('伝説の名曲を無料でご試聴いただけます。', 504)
-    line('左の曲名で紹介を開き、再生を押してください。', 585, 32, aqua)
-    line(
-      track.lyrics.length ? '歌詞は視界の右側に。HUDボタンで表示切替。' : '音楽はあなただけに。街を歩きながらでも。',
-      631,
-      32,
-      mist,
-    )
+    line('六区の夜を、もう一度。', 305, 48)
+    line('街を彩った伝説の名曲を、無料でご試聴ください。', 363, 32, rose)
+    line('左で選曲して再生。次の曲はランダムに流れます。', 428, 31)
+    line('好きな曲をマイリストに追加して、矢印で並べ替え。', 480, 31, aqua)
+    line('試聴もリストも自分専用。退場するとリストは消えます。', 536, 29, mist)
   } else {
-    line(track.artist, 300, 41, aqua)
+    line(track.artist, 284, 36, aqua)
     const paragraph = (value: string, top: number) => {
-      value.split('\n').forEach((s, i) => line(s, top + i * 39, 32))
+      value.split('\n').forEach((s, i) => line(s, top + i * 35, 30))
     }
-    paragraph(track.bio, 351)
-    line(track.title, 484, 40, rose)
-    paragraph(track.story, 535)
+    paragraph(track.bio, 326)
+    line(track.title, 448, 36, rose)
+    paragraph(track.story, 490)
   }
+  const index = playlist.indexOf(selected)
+  const toggle = index < 0 ? '＋ マイリストに追加' : '− マイリストから削除'
+  key('toggle-track', toggle, x, 600, 333, 75, deck.toggleTrack, toggle, '', 30)
+  if (index > 0) key('up', 'リストで上へ移動', 897, 600, 91, 75, () => deck.move(-1), '↑', '', 43)
+  else text(c, '↑', 942, 637, 43, mist, 70, true)
+  if (index >= 0 && index < playlist.length - 1)
+    key('down', 'リストで下へ移動', 1000, 600, 91, 75, () => deck.move(1), '↓', '', 43)
+  else text(c, '↓', 1045, 637, 43, mist, 70, true)
+  if (allowed && playlist.length)
+    key('play-list', 'リストの先頭からループ再生', 1103, 600, 283, 75, deck.playList, '▶ リスト再生', '', 32)
+  else text(c, '▶ リスト再生', 1244, 637, 32, mist, 260, true)
 
   plate(c, 54, 698, 1332, 162, ink, 12)
   const cue = { idle: '選択中', loading: '読込中', playing: '再生中', paused: '一時停止', error: '再生エラー' }[status]

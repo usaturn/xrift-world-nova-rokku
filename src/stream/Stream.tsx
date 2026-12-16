@@ -127,13 +127,15 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     media.crossOrigin = 'anonymous'
     media.preload = 'none'
     return media
-  }, [baseUrl])
+  }, [baseUrl, localUser?.id])
   const deck = useMemo(() => createDeck(tracks, baseUrl, audio, refresh), [baseUrl, audio])
   const graph = useRef<ReturnType<typeof connect> | null>(null)
   const { status, volume } = deck.state
   const live = enabled && status === 'playing'
   useEffect(() => {
-    audio.onended = deck.stop
+    audio.onended = () => {
+      if (audio.ended) void deck.ended()
+    }
     audio.onerror = () => {
       if (audio.error && deck.state.current !== null) deck.fail()
     }
@@ -156,14 +158,11 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
   const layout = useMemo(
     () =>
       track?.lyrics.length && lyricsVisible && size.width >= 200 && size.height >= 180
-        ? layoutLyrics(track.lyrics, size.width, size.height, surface(1, 1))
+        ? layoutLyrics(size.width, size.height)
         : undefined,
     [track, lyricsVisible, size.width, size.height],
   )
-  const panel = useMemo(
-    () => drawPanel(tracks, deck, enabled, allowed, undefined, layout),
-    [deck, deck.state, enabled, allowed, layout],
-  )
+  const panel = useMemo(() => drawPanel(tracks, deck, enabled, allowed), [deck, deck.state, enabled, allowed])
   const map = useMap(panel.canvas)
   const strip = useMemo(() => surface(meter.w, meter.h), [])
   const levels = useMap(strip.canvas)
@@ -181,7 +180,7 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     levels.needsUpdate = true
   })
   function press(key: Key) {
-    if (key.id === 'play' || key.id === 'next' || key.id === 'previous') {
+    if (key.id === 'play' || key.id === 'play-list' || key.id === 'next' || key.id === 'previous') {
       if (!allowed) return
       try {
         const out = (graph.current ??= connect(audio, world))

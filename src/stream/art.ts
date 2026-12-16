@@ -49,23 +49,33 @@ export function brand(c: Pen, x: number, y: number) {
   c.restore()
 }
 
-// Two screen-printed sleeve motifs, a skyline eclipsing a moon and an orbital record.
-export function sleeve(c: Pen, x: number, y: number, size: number, index: number) {
+// Keep sleeves recognizable when only a subset of the recordings is installed.
+const sleeveColors: Record<string, [string, string, string]> = {
+  'blakk-blade': ['#180e32', '#d41947', '#ffbd55'],
+  'cucumber-pudding': ['#00826b', '#c0f749', '#ffef9d'],
+  'cd-love': ['#8923a0', '#ff558d', '#ffc1df'],
+  'midnight-cruise': ['#151049', '#135ed4', '#9afcff'],
+  'cross-the-line': ['#290463', '#676aff', '#62ffcc'],
+  'sora-ni-sasagu-live': ['#82246d', '#f68440', '#ffefba'],
+}
+export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
   c.save()
   c.translate(x, y)
   c.scale(size / 160, size / 160)
-  const night = index % 2 === 0
+  const night = id === 'red-moon' || id === 'Street' || id === 'midnight-cruise'
+  const [start, end, accent] =
+    sleeveColors[id] ?? (night ? ['#3e123a', '#ff4262', '#ff9367'] : ['#032669', '#1bdfd0', aqua])
   const sky = c.createLinearGradient(0, 0, 120, 160)
-  sky.addColorStop(0, night ? '#3e123a' : '#032669')
-  sky.addColorStop(1, night ? '#ff4262' : '#1bdfd0')
+  sky.addColorStop(0, start)
+  sky.addColorStop(1, end)
   plate(c, 0, 0, 160, 160, sky)
   c.translate(80, 80)
-  c.fillStyle = night ? '#ff9367' : ink
+  c.fillStyle = night ? accent : ink
   c.beginPath()
   c.arc(0, -7, 59, 0, Math.PI * 2)
   c.fill()
   if (night) {
-    for (let i = 0; i < 10; i++) plate(c, -70, 3 + i * 6, 140, 2, '#be2358')
+    for (let i = 0; i < 10; i++) plate(c, -70, 3 + i * 6, 140, 2, end)
     for (let i = 0; i < 16; i++) {
       const top = Math.round(25 * Math.sin(i * 5) + 25)
       plate(c, i * 10 - 80, top, 11, 80 - top, ink)
@@ -73,9 +83,33 @@ export function sleeve(c: Pen, x: number, y: number, size: number, index: number
     }
     plate(c, -45, -26, 3, 64, ink)
     plate(c, -51, 0, 15, 9, ink)
+  } else if (id === 'blakk-blade' || id === 'cross-the-line') {
+    c.rotate(0.49)
+    for (let i = -1; i <= 1; i++) {
+      const offset = i * 26
+      c.fillStyle = i === 0 ? ice : accent
+      c.beginPath()
+      c.moveTo(offset + 4, -74)
+      c.lineTo(offset - 11, 11)
+      c.lineTo(offset + 6, -3)
+      c.lineTo(offset - 5, 75)
+      c.lineTo(offset + 17, -22)
+      c.lineTo(offset, -6)
+      c.closePath()
+      c.fill()
+    }
+  } else if (id === 'cd-love' || id === 'cucumber-pudding') {
+    c.strokeStyle = accent
+    c.lineWidth = 3
+    for (const r of [24, 35, 43, 51]) {
+      c.beginPath()
+      c.arc(0, -7, r, 0, Math.PI * 2)
+      c.stroke()
+    }
+    text(c, '♥', 0, -5, 32, end, 35, true)
   } else {
     c.rotate(-0.48)
-    c.strokeStyle = aqua
+    c.strokeStyle = accent
     c.lineWidth = 2
     for (let i = 0; i < 5; i++) {
       c.beginPath()
