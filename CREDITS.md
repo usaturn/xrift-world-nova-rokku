@@ -41,3 +41,16 @@
 人物は歩行クリップのみを残し、パーツの統合、配色、傘を支える腕の調整を行いました。小物とシダはテクスチャを縮小し、室外機とごみ袋は形状を簡略化しています。舗装は法線のXY、粗さ、地色の明暗をRGBAに格納しました。音声は継ぎ目を調整し、2種類の雨と遠くの都市音を混ぜています。
 
 ここに示すCC0の対象はリンク先の各素材です。原作の名称・設定の権利は各権利者に帰属します。
+
+## DEAD SIGNAL 六区封鎖
+
+ゲーム中のBGMはSunoで生成した「[幽街急行 – Midnight Runners](https://suno.com/song/57daa609-ae41-41a1-89b1-a8f7e42918b8)」です。64小節をループ用に切り出し、`public/harpo/midnight.mp3` に収録しました。店頭のイラストはOpenAIの画像生成で制作しました。
+
+効果音とロゴの質感には3D Valleyから以下のCC0素材を使っています。ファイルは `public/harpo/` にあります。
+
+- `shot.mp3`　"Large Laser Shot 1", Kenney, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=kn%3Asci-fi-sounds.laserLarge_000)
+- `ready.mp3`　"Plasma Reload", Kronbits, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=kb%3Akb-freesfx.Retro_Weapon_Reload_Plasma_06)
+- `kill.mp3`　"Retro Coin Sound 2" by rubberduck, rubberduck (OpenGameArt), CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=rd%3Ard-retro-synth.retro_coin_02)
+- `danger.mp3`　"Zombie Voice 1", artisticdude, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=ad%3Aad-artisticdude-rpg-sfx.zombie-1)
+- `hurt.mp3`　"Zombie Voice 6", artisticdude, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=ad%3Aad-artisticdude-rpg-sfx.zombie-14)
+- `metal.png`　"Worn Dark Metal" by mutantleg, OpenGameArt, CC0 1.0, via 3D Valley (https://3dvalley.com/textures?asset=oga%3Aretro-lowres-textures.tile504)

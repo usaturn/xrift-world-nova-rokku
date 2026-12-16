@@ -28,55 +28,6 @@ const fragment = `
  const vec3 cyan=vec3(.033,.85,1.);
  const vec3 gold=vec3(1.,.43,.061);
  const vec3 pink=vec3(1.,.018,.223);
- float box(vec2 q,vec2 r){
-   return 1.-smoothstep(.0,.012,max(abs(q.x)-r.x,abs(q.y)-r.y));
- }
- // Each attract screen has an independent, looping programme.
- vec3 arcade(vec2 uv,float id){
-   vec2 q=floor(uv*vec2(192.,144.))/vec2(192.,144.);
-   vec2 a=q-.5;
-   float clock=t+id*1.63;
-   vec3 c=vec3(.007,.004,.044);
-   float stars=step(.975,hash(floor(vec2(q.x,q.y+clock*.12)*41.)));
-   c+=stars*.45*step(.97,fract((q.y+clock*.12)*41.));
-   if(id<4.5){
-     float sun=1.-smoothstep(.177,.187,length((a-vec2(0.,.122))*vec2(1.33,1.)));
-     c+=mix(pink,gold,smoothstep(.47,.79,q.y))*sun*step(.26,fract(q.y*24.));
-     float h=.53-q.y;
-     if(h>0.){
-       float x=a.x-.29*sin(clock*.92)*(1.-h*1.75);
-       vec2 lanes=fract(vec2(x*2.,.26)/(h+.025)+vec2(.5,t*1.9));
-       float road=1.-smoothstep(.38,.418,abs(x)/h);
-       c=mix(vec3(.05,.002,.12)+cyan*.58*step(.929,max(lanes.x,lanes.y)),vec3(.04,.009,.06),road);
-       c+=pink*step(abs(abs(x)-h*.423),.012);
-       c+=gold*step(abs(x),.009)*step(.6,lanes.y)*road;
-     }
-     vec2 car=a-vec2(.062*sin(2.*clock),-.312);
-     c+=cyan*box(car,vec2(.087,.043))+pink*box(car-vec2(0.,.052),vec2(.052,.024));
-     c+=vec3(1.,.39,.14)*box(abs(car)-vec2(.056,.012),vec2(.023,.014));
-   }else if(id<5.5){
-     float lane=floor(q.x*6.);
-     vec3 accent=mix(cyan,pink,mod(lane,2.));
-     c+=accent*(.102*step(.95,fract(q.x*6.))+.15*step(abs(q.y-.142),.012));
-     vec2 key=vec2(fract(q.x*6.)-.5,fract(q.y*2.4+t*1.78+hash(vec2(lane,4.))*5.)-.5);
-     c+=accent*box(key,vec2(.358,.058));
-     c+=gold*step(q.y,.139)*box(vec2(key.x,0.),vec2(.394,1.))*step(.32,abs(key.y));
-   }else if(id<6.5){
-     vec2 orb=vec2(.235,.7)-q;
-     c+=mix(gold,pink,step(.5,fract(q.y*28.)))*step(length(orb*vec2(1.3,1.)),.17);
-     vec2 ship=a-vec2(.24*sin(t*1.58),-.28);
-     c+=cyan*box(ship,vec2(.018,.085))+cyan*box(ship+vec2(0.,.02),vec2(.078,.022));
-     c+=pink*box(vec2(ship.x,fract(q.y*3.-t*2.)-.5),vec2(.007,.056))*step(.23,q.y);
-     vec2 rock=fract(vec2(q.x*5.+.2*sin(clock),q.y*4.+clock*.63))-.5;
-     c+=gold*.68*step(.48,q.y)*box(rock,vec2(.127,.082));
-   }else{
-     vec2 r=a*vec2(1.35,1.);
-     float phase=atan(r.y,r.x)+clock;
-     c+=mix(cyan,pink,step(.0,sin(phase*4.)))*(.153+.84*step(.89,fract(length(r)*8.-clock*1.27+phase*.48)));
-     c+=gold*step(length(r),.052);
-   }
-   return c*(.83+.17*cos(q.y*423.))*(1.-smoothstep(.40,.53,max(abs(a.x),abs(a.y))));
- }
  // The recessed iris sits behind a convex cover. Shift its reflection
  // with the viewer and soften the radial detail at street distances.
  vec3 lens(vec2 q,vec3 view){
@@ -137,8 +88,7 @@ const fragment = `
      c=vec3(.008,.011,.018)+vec3(.04,.071,.1)*gloss*(1.1+.31*cos(180.*r));
      if(r<.327)c=base*(.65+.35*sin(a*3.))+vec3(.05,.02,.01);
      if(r<.061)c=vec3(.6,.67,.68);
-   }else if(mode<7.5)c=arcade(st,mode);
-   else if(mode<8.5){
+   }else if(mode<8.5){
      float b=floor(st.x*21.);
      float wave=.5+.28*cos(7.2*t+b*3.7)+.16*sin(12.56*t+2.*b);
      c=(.08+step(st.y,.1+wave*(.27+.73*live)))*mix(cyan,pink,smoothstep(.55,.8,st.y))*step(.13,fract(st.x*21.))*step(.18,fract(st.y*10.));

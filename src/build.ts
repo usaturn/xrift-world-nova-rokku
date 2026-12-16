@@ -2,7 +2,6 @@ import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import atlas from './signs.json'
 
 export type Tile = keyof typeof atlas.rects
-export const starTiles = (Object.keys(atlas.rects) as Tile[]).filter((key) => key.startsWith('star')).sort()
 export type Reel = readonly [Tile, Tile] | readonly [Tile, Tile, Tile]
 function corners(tile: Tile) {
   const [x, y, w, h] = atlas.rects[tile]

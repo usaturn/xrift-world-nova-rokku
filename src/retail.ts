@@ -1,5 +1,5 @@
 import { type City, side } from './build'
-import { Fixture, art, ink, coal, steel, brass, red, ivory, pink, aqua } from './fixtures'
+import { Fixture, art, ink, coal, steel, brass, red, ivory, pink } from './fixtures'
 
 const sleeves = ['dawn', 'koi', 'mind', 'bolt', 'skull', 'spiral', 'night', 'eclipse'] as const
 const wood = '#703c22'
@@ -107,70 +107,6 @@ function recordStore(f: Fixture) {
   }
 }
 
-const games = [
-  ['road', '#f53f77', '#531731'],
-  ['beat', '#50eaff', '#113e61'],
-  ['stars', '#faab30', '#432569'],
-  ['pulse', '#4affb6', '#12445b'],
-] as const
-function game(f: Fixture, index: number) {
-  const [key, hue, paint] = games[index]
-  f.box(0, 0.189, 0, 0.974, 0.27, 0.839, ink)
-  f.box(0, 0.643, -0.012, 0.909, 0.863, 0.771, paint)
-  f.box(0, 0.679, 0.392, 0.804, 0.634, 0.05, ink)
-  f.face('metal', 0, 0.646, 0.425, 0.755, 0.585, '#976f93')
-  f.face('mesh', 0, 0.517, 0.429, 0.614, 0.211, '#9e9cce')
-  for (const s of [-1, 1]) {
-    f.box(s * 0.143, 0.83, 0.448, 0.166, 0.146, 0.054, coal)
-    f.box(s * 0.143, 0.836, 0.479, 0.089, 0.068, 0.017, pink)
-    f.box(s * 0.143, 0.836, 0.494, 0.057, 0.013, 0.026, ink)
-    f.box(s * 0.466, 1.366, -0.206, 0.064, 1.726, 0.594, paint)
-    f.box(s * 0.463, 1.562, 0.104, 0.018, 1.206, 0.019, hue)
-    f.rod([s * 0.463, 1.101, 0.414], [s * 0.463, 1.981, 0.107], 0.019, hue)
-    f.rod([s * 0.463, 1.982, 0.106], [s * 0.463, 2.252, 0.266], 0.017, hue)
-  }
-  f.box(0, 1.676, -0.155, 0.903, 1.179, 0.523, ink)
-  f.box(0, 2.173, 0.047, 1, 0.249, 0.504, paint)
-  f.face(key, 0, 2.172, 0.304, 0.916, 0.192, '#ffffff', art.lit)
-  f.box(0, 2.022, 0.112, 0.941, 0.033, 0.393, hue)
-  f.lamp(0, 2.112, 0.322, 1.43, 0.59, hue)
-  const sloped = (w: number, h: number, depth: number, mode: number, shade: string) => {
-    const at = (x: number, y: number): [number, number, number] => [
-      (x * w) / 2,
-      1.602 + (y * h) / 2,
-      0.269 + depth - 0.137 * y,
-    ]
-    f.surface(null, at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), shade, mode)
-  }
-  sloped(0.876, 0.772, 0, art.paint, coal)
-  sloped(0.802, 0.694, 0.019, art.paint, ink)
-  sloped(0.741, 0.604, 0.046, art[key], hue)
-  f.box(0, 1.084, 0.356, 1, 0.12, 0.609, ink)
-  f.box(0, 1.07, 0.669, 0.976, 0.02, 0.017, hue)
-  f.top('metal', 0, 1.147, 0.487, 0.943, 0.331, '#bdadd3')
-  f.post(-0.238, 1.152, 0.521, 0.066, 0.018, ink)
-  f.post(-0.238, 1.168, 0.521, 0.014, 0.106, steel)
-  f.post(-0.238, 1.25, 0.521, 0.034, 0.036, hue, 10, 0.057)
-  f.post(-0.238, 1.286, 0.521, 0.057, 0.041, hue, 10, 0.027)
-  for (let j = 0; j < 6; j++) {
-    const x = 0.066 + (j % 3) * 0.121,
-      z = 0.469 + Math.floor(j / 3) * 0.113 - 0.021 * Math.sin(j % 3)
-    f.post(x, 1.147, z, 0.053, 0.017, ink)
-    f.post(x, 1.164, z, 0.044, 0.024, j < 3 ? ivory : hue, 10, 0.039)
-  }
-  f.shade(0, 0.075, 0.171, 1.206, 1.313)
-  f.lamp(0, 1.546, 0.517, 1.323, 1.334, hue)
-}
-function arcade(f: Fixture) {
-  f.box(0, 2.427, -0.38, 0.559, 0.282, 0.148, ink)
-  f.city.screens.add(['diver', 'adCalm', 'adShow'], 19.95, ...f.p(0, 2.427, -0.3), 0.514, 0.257, f.yaw)
-  for (let i = 0; i < 4; i++) {
-    const x = (i - 1.5) * 1.078
-    game(new Fixture(f.city, 'retail', f.p(x, 0, -0.686), f.yaw), i)
-  }
-  for (let i = -2; i <= 2; i++) f.box(i * 1.08, 0.072, -1.086, 0.026, 0.013, 2.003, i % 2 ? pink : aqua)
-}
-
 function cashCounter(f: Fixture, x: number) {
   f.box(x, 1.079, -0.368, 0.609, 0.155, 0.427, coal)
   f.top('metal', x, 1.158, -0.361, 0.598, 0.412)
@@ -229,6 +165,5 @@ export function storefront(c: City, z: number, type: Shop) {
   const f = new Fixture(c, 'retail', [5.5, 0, z], -side)
   interior(f, type, type === 'records' ? '#ff8927' : type === 'arcade' ? pink : '#ffc53b')
   if (type === 'records') recordStore(f)
-  if (type === 'arcade') arcade(f)
   if (type === 'change') exchange(f)
 }

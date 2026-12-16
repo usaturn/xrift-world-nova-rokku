@@ -1,3 +1,7 @@
+import { StarLights } from './StarLights'
+import { lightStars } from './stars'
+import { PauseKey } from './harpo/PauseKey'
+import { useHarpo, lobby } from './harpo/Harpo'
 import { AdDrone, Skytree } from './Sky'
 import { FerrisWheel } from './FerrisWheel'
 import { Sensoji } from './Sensoji'
@@ -8,7 +12,7 @@ import { Directions, Stream, useStreamPlayer } from './stream/Stream'
 import { media } from './assets'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-import { Interactable, SpawnPoint, useXRift } from '@xrift/world-components'
+import { Interactable, SpawnPoint, useUsers, useXRift } from '@xrift/world-components'
 import { RigidBody, CuboidCollider } from '@react-three/rapier'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react'
@@ -127,7 +131,7 @@ function Motion({ online }: { online: boolean }) {
   )
 }
 
-function Rokku() {
+function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
   const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
@@ -168,7 +172,24 @@ function Rokku() {
     [sound, setSound] = useState(true),
     [order, setOrder] = useState(0)
   const [chime, setChime] = useState(0)
-  const { live, face, hud } = useStreamPlayer(sound, () => setSound(true))
+  const { getLocalMovement } = useUsers()
+  const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
+  const feet = useMemo(() => new T.Vector3(), [])
+  const previous = useRef<T.Vector3 | undefined>(undefined)
+  const { playing, arcade } = useHarpo(sound, position, scale, lit)
+  useFrame(() => {
+    if (!source.current) return
+    const { x, y, z } = getLocalMovement().position
+    source.current.worldToLocal(feet.set(x, y, z))
+    const next = lightStars(lit, feet, previous.current)
+    if (next !== lit) {
+      setLit(next)
+      setChime((i) => i + 1)
+    }
+    if (!previous.current) previous.current = new T.Vector3()
+    previous.current.copy(feet)
+  })
+  const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
   const beep = () => setChime((i) => i + 1)
   const ad = {
     map: atlas,
@@ -230,10 +251,10 @@ function Rokku() {
         </mesh>
         {online && (
           <group>
-            <mesh geometry={city.shield}>
+            <mesh geometry={city.shield} visible={!playing}>
               <Surface textures={rain} kind="canopy" />
             </mesh>
-            <mesh geometry={city.web}>
+            <mesh geometry={city.web} visible={!playing}>
               <Surface textures={rain} kind="ghost" />
             </mesh>
             <mesh geometry={city.ads}>
@@ -248,13 +269,14 @@ function Rokku() {
           </group>
         )}
       </group>
+      <StarLights lit={lit} />
       <Contact geometry={city.contact} />
-      {online && <Contact geometry={city.feet} />}
+      {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>
         <Vapour />
       </mesh>
-      {online && <Passersby rain={rain} />}
-      <Pavement rain={rain} asphalt={asphalt} source={source} online={online} />
+      {online && !playing && <Passersby rain={rain} />}
+      <Pavement rain={rain} asphalt={asphalt} source={source} online={online} playing={playing} />
       <Pad id="ad" {...ad} />
       <Pad id="adWest" yaw={side} {...ad} />
       <Pad id="adNorth" {...ad} />
@@ -281,12 +303,13 @@ function Rokku() {
       />
       <Directions />
       <Stream face={face} />
-      {hud}
+      {arcade}
+      {!playing && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Motion online={online} />
       <Suspense fallback={null}>
-        <Sound enabled={sound} live={live} chime={chime} online={online} />
+        <Sound enabled={sound} live={live || playing} chime={chime} online={online} />
       </Suspense>
     </>
   )
@@ -294,6 +317,7 @@ function Rokku() {
 
 function Entrance() {
   if (import.meta.env.DEV) {
+    if (new URLSearchParams(window.location.search).has('harpo')) return <SpawnPoint {...lobby} />
     const preview = new URLSearchParams(window.location.search).get('stream')
     if (preview === 'stage') return <SpawnPoint position={[9.02, 0.01, -1.46]} yaw={-40} />
     if (preview === '') return <SpawnPoint position={[3.13, 0.01, kiosks.band[2]]} yaw={-90} />
@@ -318,9 +342,11 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
         <group visible={false}>
           <Entrance />
         </group>
-        <Suspense fallback={null}>
-          <Rokku />
-        </Suspense>
+        <PauseKey>
+          <Suspense fallback={null}>
+            <Rokku position={position} scale={scale} />
+          </Suspense>
+        </PauseKey>
       </group>
     </>
   )
