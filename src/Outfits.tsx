@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
-import { DoubleSide, type BufferGeometry, type Group, type Mesh, type MeshStandardMaterial, type Texture } from 'three'
+import type { BufferGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three'
 import { collections, nameplates } from './boutique'
 import { BoutiqueCycle } from './BoutiqueCycle'
 import { side } from './build'
@@ -31,12 +31,13 @@ const vertex = `
 const fragment = `
   uniform sampler2D fabric;
   uniform float time, bay;
+  uniform float opacity, sweep;
   uniform bool sunset;
   varying vec2 st;
   varying vec3 p, n, eye;
   void main() {
     vec3 view = normalize(eye - p);
-    vec3 surface = normalize(n) * (gl_FrontFacing ? 1. : -1.);
+    vec3 surface = normalize(n);
     vec3 light = normalize(vec3(-.45,.72,.85));
     vec3 c = texture2D(fabric, st).rgb;
     // The vermilion silk catches moving bands of sunset along the folds.
@@ -50,10 +51,11 @@ const fragment = `
     float rim = pow(1. - abs(clamp(dot(surface, view), -1., 1.)), 3.);
     c *= .68 + .73 * max(0.,dot(surface,light));
     c += vec3(1.,.9,.85)*shine*.095 + edge*rim*.19;
-    float scan = abs(p.y + 1.3 - 4.8 * fract(.156*time + .14*bay));
-    c += edge * (.24*exp(-scan*125.) + .04*exp(-scan*10.));
+    // One sweep crosses all three plinths together during the handover.
+    float scan = abs(p.y - mix(-1.14, 1.14, sweep));
+    c += (edge + .46) * (.82*exp(-scan*92.) + .15*exp(-scan*13.));
     float fog = 1. - exp(-.000112*dot(eye-p,eye-p));
-    gl_FragColor = vec4(mix(c, vec3(.033,.063,.094), fog), 1.);
+    gl_FragColor = vec4(mix(c, vec3(.033,.063,.094), fog), opacity);
     #include <colorspace_fragment>
   }`
 
@@ -80,6 +82,8 @@ function Collection({ scene, atlas, products }: Props & { products: Products }) 
             uniforms: {
               fabric: { value: node.material.map },
               time,
+              opacity: { value: 1 },
+              sweep: { value: 0 },
               bay: { value: bay },
               sunset: { value: key === 'yugiri' },
             },
@@ -91,11 +95,11 @@ function Collection({ scene, atlas, products }: Props & { products: Products }) 
   return (
     <>
       <mesh geometry={plates}>
-        <meshBasicMaterial map={atlas} toneMapped={false} />
+        <meshBasicMaterial map={atlas} toneMapped={false} transparent depthWrite={false} />
       </mesh>
       {models.map(({ key, x, geometry, parameters }) => (
         <mesh key={key} name={key} position={[x, 1.41, 0]} geometry={geometry}>
-          <shaderMaterial args={[parameters]} vertexShader={vertex} fragmentShader={fragment} side={DoubleSide} />
+          <shaderMaterial args={[parameters]} vertexShader={vertex} fragmentShader={fragment} transparent />
         </mesh>
       ))}
     </>

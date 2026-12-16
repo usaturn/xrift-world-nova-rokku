@@ -558,7 +558,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
       assert.deepEqual(seen, displays)
       material.dispose()
     })
-    await t.test('the boutique alternates visible trios with matching plates and reflections', async () => {
+    await t.test('the boutique crossfades trios and their reflections without overlapping the nameplates', async () => {
       const { createElement } = await import('react')
       const { createRoot, extend } = await import('@react-three/fiber')
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
@@ -606,19 +606,47 @@ test('all district meshes have finite coordinates and valid surface indices', as
       const { railX, bay, spacing } = clothingShop
       const eye = new Vector3(-2, 1.55, shopCenter(bay))
       const runs = []
+      const opacity = (m) => m.material.uniforms?.opacity?.value ?? m.material.opacity
+      const sample = (meshes) => meshes.map((m) => [m.name, opacity(m)])
+      let transition = []
       try {
         for (let frame = 0; frame < 600 && runs.length < 3; frame++) {
           advance(frame / 4)
           const shown = visible(display)
-          const names = shown.map((m) => m.name)
-          assert.deepEqual(visible(reflected).map((m) => m.name), names)
-          if (runs.at(-1)?.join() === names.join()) continue
-          runs.push(names)
+          assert.deepEqual(sample(visible(reflected)), sample(shown))
           const plates = shown.filter((m) => m.material.map === atlas)
+          const items = shown.filter((m) => m.material.map !== atlas).sort((a, b) => a.position.x - b.position.x)
+          if (items.length > 3) {
+            assert.equal(items.length, 6)
+            const from = items.filter((item) => runs.at(-1).includes(item.name))
+            const to = items.filter((item) => !from.includes(item))
+            const weight = opacity(to[0])
+            assert.ok(weight > (transition.at(-1) ?? 0) && weight < 1)
+            assert.ok(from.every((m) => Math.abs(opacity(m) + weight - 1) < 1e-6))
+            assert.ok(to.every((m) => opacity(m) === weight))
+            assert.ok(items.every((m) => m.material.transparent && !m.material.depthWrite))
+            const sweep = items[0].material.uniforms.sweep.value
+            assert.ok(sweep > 0 && sweep < 1 && items.every((m) => m.material.uniforms.sweep.value === sweep))
+            assert.equal(plates.length, weight === 0.5 ? 0 : 1)
+            if (plates.length) {
+              assert.ok(opacity(plates[0]) > 0 && opacity(plates[0]) < 1)
+              assert.equal(plates[0].parent, (weight < 0.5 ? from : to)[0].parent)
+            }
+            transition.push(weight)
+            continue
+          }
+          const names = shown.map((m) => m.name)
+          if (runs.at(-1)?.join() === names.join()) continue
+          if (runs.length) {
+            assert.ok(transition.some((w) => w < 0.5) && transition.some((w) => w > 0.5), 'abrupt change')
+            transition = []
+          }
+          runs.push(names)
           assert.equal(plates.length, 1)
+          assert.ok(shown.every((m) => opacity(m) === 1))
+          assert.ok(items.every((m) => m.material.depthWrite))
           const { uv, position } = plates[0].geometry.attributes
           const street = new Vector3(-1.4, 1.44, eye.z)
-          const items = shown.filter((m) => m !== plates[0]).sort((a, b) => a.position.x - b.position.x)
           assert.equal(items.length, 3)
           for (const [i, item] of items.entries()) {
             const target = new Vector3(railX, 1.45, eye.z - (i - 1) * spacing)
