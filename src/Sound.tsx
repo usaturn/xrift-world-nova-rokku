@@ -104,9 +104,9 @@ export function Sound({ enabled, live, chime, online }: Mix) {
     mix('rain', 0.052 - 0.04 * club)
     mix('river', near(0, 17, 8) * 0.24)
     mix('rail', near(-4, 4, 5) * (0.08 + 0.6 * Math.pow(0.5 + 0.5 * Math.cos(clock.elapsedTime * 0.48), 10)))
-    mix('street', club * (live ? 0.59 : 0.28) + (online ? 0.24 * near(-3, -9.67, 3) : 0))
-    mix('lead', live && hasLead ? club * 0.82 : 0)
-    mix('arcade', online ? near(5, -20, 4) * 0.4 : 0)
+    mix('street', live ? 0 : club * 0.28 + (online ? 0.24 * near(-3, -9.67, 3) : 0))
+    mix('lead', !live && hasLead ? club * 0.26 : 0)
+    mix('arcade', online && !live ? near(5, -20, 4) * 0.4 : 0)
   })
   return null
 }
