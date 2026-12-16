@@ -23,9 +23,11 @@ const CLOTH = 0,
   GORE = 7,
   PANTS = 8
 // Kind masks. 0 is drawn for every kind; otherwise only the listed kinds see the triangles.
+// The titan (kyoki) also sees the brute's triangles and wears its own armour over them.
 const WALKER = 1,
   RUNNER = 2,
-  BRUTE = 4
+  BRUTE = 4,
+  TITAN = 8
 
 // One ring of a lofted form: height, centre depth, half width, front depth, back depth.
 type Ring = [y: number, z: number, rx: number, front: number, back: number]
@@ -196,6 +198,24 @@ function head() {
   b.use(BONE, '#e0d4ae', BRUTE).cube(-0.036, 0.152, 0.012, 0.07, 0.02, 0.07, 0.3)
   b.use(DARK, '#1a0c10', BRUTE)
   for (let i = 0; i < 5; i++) b.cube(0.012 + i * 0.012, 0.158 - i * 0.004, 0.03 - i * 0.024, 0.004, 0.01, 0.022)
+  // Titan: great oni horns with glowing tips, a slit third eye on the headband and a wild mane.
+  for (const s of [-1, 1]) {
+    b.use(BONE, '#a8977a', TITAN).limb([s * 0.044, 0.11, 0.03], [s * 0.09, 0.19, 0.012], 0.034, 0.027, 6)
+    b.use(BONE, '#dccca2', TITAN).limb([s * 0.09, 0.19, 0.012], [s * 0.132, 0.262, -0.03], 0.027, 0.017, 6)
+    b.use(TRIM, '#ffffff', TITAN).limb([s * 0.132, 0.262, -0.03], [s * 0.122, 0.33, -0.075], 0.017, 0.003, 5, true)
+  }
+  b.use(EYE, '#ffffff', TITAN).cube(0, 0.097, 0.092, 0.016, 0.03, 0.01)
+  b.use(DARK, '#1c1127', TITAN)
+  for (let i = -3; i <= 3; i++) {
+    const a = i * 0.42
+    b.limb(
+      [Math.sin(a) * 0.06, 0.15, -0.04 - Math.cos(a) * 0.03],
+      [Math.sin(a) * 0.2, 0.06 - Math.abs(i) * 0.03, -0.17 - Math.cos(a) * 0.07],
+      0.036,
+      0.002,
+      4,
+    )
+  }
   // Jaw bends open with the strike and chatters while walking.
   b.joint = -0.03
   b.use(SKIN, '#d2d2d2', 0, 1).loft(
@@ -217,6 +237,9 @@ function head() {
       0.016 + (i & 1) * 0.006,
       0.009,
     )
+  // The titan's tusks curl up from the jaw past the lip.
+  b.use(BONE, '#efe2b8', TITAN, 1)
+  for (const s of [-1, 1]) b.limb([s * 0.04, -0.09, 0.066], [s * 0.058, -0.012, 0.122], 0.014, 0.003, 4, true)
   return b.finish()
 }
 
@@ -327,6 +350,33 @@ function torso() {
   b.use(GORE, '#912625', BRUTE).limb([-0.014, 0.194, 0.161], [0.028, 0.334, 0.16], 0.012, 0.004, 4)
   b.use(DARK, '#160a0e', BRUTE)
   for (let i = 0; i < 5; i++) b.cube(-0.01 + i * 0.008, 0.2 + i * 0.028, 0.164, 0.03, 0.004, 0.006, 0.4)
+
+  // Titan: violet curse cracks along the scar and lamellar tassets hung from the belt.
+  b.use(TRIM, '#ffffff', TITAN)
+  b.path(
+    [
+      [0.004, 0.19, 0.166],
+      [0.03, 0.26, 0.168],
+      [-0.01, 0.34, 0.168],
+      [0.018, 0.42, 0.166],
+      [0, 0.47, 0.162],
+    ],
+    0.007,
+  )
+  b.path(
+    [
+      [-0.01, 0.34, 0.168],
+      [-0.04, 0.38, 0.166],
+    ],
+    0.005,
+  )
+  for (let i = 0; i < 8; i++) {
+    const t = (i / 8) * Math.PI * 2
+    const x = Math.sin(t) * 0.2,
+      z = Math.cos(t) * 0.15
+    b.use(DARK, '#2a2234', TITAN).cube(x, -0.15, z, 0.12, 0.16, 0.02, t)
+    b.use(TRIM, '#ffffff', TITAN).cube(x * 1.04, -0.226, z * 1.06, 0.12, 0.012, 0.012, t)
+  }
   return b.finish()
 }
 
@@ -337,6 +387,12 @@ function arm(side: number) {
   b.use(CLOTH, '#ffffff', BRUTE).limb([0, 0.06, 0], [0, -0.2, 0.01], 0.084, 0.104, 6, true)
   b.use(SKIN, '#d8d8d8', BRUTE).limb([0, -0.12, 0], [0, -0.29, 0], 0.074, 0.06, 6)
   b.use(TRIM, '#ffffff', RUNNER).limb([side * 0.064, 0.02, 0], [side * 0.052, -0.29, 0], 0.007, 0.007, 3)
+  // Titan: layered lamellar shoulder guards laced with violet light.
+  for (let i = 0; i < 3; i++) {
+    const y = 0.07 - i * 0.075
+    b.use(DARK, '#2a2234', TITAN).cube(side * (0.112 + i * 0.01), y, 0, 0.024, 0.08, 0.21 + i * 0.02)
+    b.use(TRIM, '#ffffff', TITAN).cube(side * (0.12 + i * 0.01), y - 0.036, 0, 0.012, 0.01, 0.214 + i * 0.02)
+  }
   b.joint = -0.29
   b.use(CLOTH, '#ffffff', WALKER | RUNNER, 0.5).ball(0, -0.29, 0, 0.056)
   b.use(SKIN, '#d8d8d8', BRUTE, 0.5).ball(0, -0.29, 0, 0.062)
@@ -345,6 +401,8 @@ function arm(side: number) {
   b.use(TRIM, '#ffffff', RUNNER, 1).limb([side * 0.052, -0.29, 0], [side * 0.044, -0.47, 0.004], 0.007, 0.007, 3)
   b.use(SKIN, '#ffffff', BRUTE, 1).limb([0, -0.29, 0], [0, -0.5, 0.01], 0.064, 0.05, 6, true)
   b.use(SKIN, '#a4a4a4', BRUTE, 1).limb([side * 0.04, -0.32, 0.03], [side * 0.03, -0.46, 0.04], 0.008, 0.006, 3)
+  b.use(DARK, '#2a2234', TITAN, 1).limb([0, -0.33, 0.008], [0, -0.48, 0.01], 0.074, 0.062, 6)
+  b.use(TRIM, '#ffffff', TITAN, 1).limb([0, -0.33, 0.008], [0, -0.345, 0.008], 0.078, 0.078, 6)
   b.use(SKIN, '#e2e2e2', 0, 1).limb([0, -0.46, 0.004], [0, -0.555, 0.012], 0.034, 0.03, 5)
   if (side < 0) {
     // A torn sleeve on the left exposes the forearm bone.
@@ -368,6 +426,23 @@ function arm(side: number) {
     b.use(SKIN, '#c4c4c4', 0, 1)
   }
   b.limb([-side * 0.03, -0.57, 0.03], [-side * 0.03, -0.63, 0.07], 0.011, 0.008, 4)
+  if (side > 0) {
+    // The titan drags an iron kanabo through its right fist, studded and banded with violet light.
+    const along = (t: number): XYZ => [0, -0.46 - 0.68 * t, -0.04 + 0.28 * t]
+    const radius = (t: number) => 0.03 + 0.042 * t
+    b.use(DARK, '#3a3442', TITAN, 1).limb(along(0), along(1), radius(0), radius(1), 6, true)
+    b.use(BONE, '#8c8494', TITAN, 1)
+    for (const t of [0.52, 0.7, 0.88]) {
+      const [x, y, z] = along(t)
+      for (let k = 0; k < 4; k++) {
+        const q = (k * Math.PI) / 2,
+          r = radius(t)
+        b.cube(x + Math.sin(q) * r, y + Math.cos(q) * r * 0.381, z + Math.cos(q) * r * 0.925, 0.026, 0.026, 0.026)
+      }
+    }
+    b.use(TRIM, '#ffffff', TITAN, 1)
+    for (const t of [0.36, 0.95]) b.limb(along(t), along(t + 0.04), radius(t) + 0.005, radius(t + 0.04) + 0.005, 6)
+  }
   return b.finish()
 }
 
@@ -396,10 +471,13 @@ function leg(side: number) {
   b.use(DARK, '#1b1a25', BRUTE, 1).limb([0, -0.58, 0], [0, -0.72, 0], 0.064, 0.06, 6)
   b.cube(0, -0.75, 0.048, 0.11, 0.064, 0.244)
   b.use(SHIRT, '#9c8c6c', BRUTE, 1).cube(side * 0.012, -0.735, 0.17, 0.004, 0.04, 0.006)
+  // Titan: iron shin guards with a glowing rim.
+  b.use(DARK, '#2a2234', TITAN, 1).cube(0, -0.56, 0.058, 0.13, 0.22, 0.03)
+  b.use(TRIM, '#ffffff', TITAN, 1).cube(0, -0.452, 0.064, 0.134, 0.012, 0.03)
   return b.finish()
 }
 
-// Gait per kind: lean, stride, knee lift, arm reach, arm swing, elbow, splay.
+// Gait per kind: lean, stride, knee lift, arm reach, arm swing, elbow, splay, plus body width and hip sway.
 const gaits = {
   walker: {
     kind: 0,
@@ -411,8 +489,22 @@ const gaits = {
     elbow: -0.4,
     splay: 0.12,
     arm: 1,
+    wide: 1,
+    sway: 1,
   },
-  runner: { kind: 1, lean: 0.17, stride: 0.5, knee: 1.05, reach: -0.5, swing: 0.85, elbow: -1.2, splay: 0.16, arm: 1 },
+  runner: {
+    kind: 1,
+    lean: 0.17,
+    stride: 0.5,
+    knee: 1.05,
+    reach: -0.5,
+    swing: 0.85,
+    elbow: -1.2,
+    splay: 0.16,
+    arm: 1,
+    wide: 1,
+    sway: 0.6,
+  },
   brute: {
     kind: 2,
     lean: 0.12,
@@ -423,6 +515,22 @@ const gaits = {
     elbow: -0.28,
     splay: 0.26,
     arm: 1.12,
+    wide: 1.26,
+    sway: 1,
+  },
+  // The titan lumbers: a short heavy stride, a rolling sway and the kanabo dragged low.
+  titan: {
+    kind: 3,
+    lean: 0.16,
+    stride: 0.26,
+    knee: 0.36,
+    reach: -0.24,
+    swing: 0.22,
+    elbow: -0.36,
+    splay: 0.3,
+    arm: 1.16,
+    wide: 1.32,
+    sway: 1.7,
   },
 }
 const hash = (id: number) => {
@@ -445,8 +553,11 @@ function crowd() {
       void main(){
         status = instanceColor;
         float kind = floor(status.x + .01);
-        float bit = kind < .5 ? 1. : kind < 1.5 ? 2. : 4.;
-        if(part.y > .5 && mod(floor(part.y / bit), 2.) < .5){
+        float bit = kind < .5 ? 1. : kind < 1.5 ? 2. : kind < 2.5 ? 4. : 8.;
+        bool shown = mod(floor(part.y / bit), 2.) > .5;
+        // The titan wears the brute's body under its own armour.
+        if(kind > 2.5 && mod(floor(part.y / 4.), 2.) > .5) shown = true;
+        if(part.y > .5 && !shown){
           gl_Position = vec4(0., 0., 2., 1.);
           return;
         }
@@ -466,7 +577,9 @@ function crowd() {
       varying vec3 rgb, pos, status;
       varying float surface;
       // Office suit, track hoodie and festival happi: jacket, inner layer, trousers.
+      // The titan's happi is soaked near-black violet over a purple sash.
       vec3 dress(float m, float k){
+        if(k > 2.5) return m < .5 ? vec3(.07,.035,.11) : m < 1.5 ? vec3(.36,.1,.52) : vec3(.035,.025,.055);
         if(m < .5) return k < .5 ? vec3(.05,.06,.1) : k < 1.5 ? vec3(.36,.035,.07) : vec3(.03,.055,.2);
         if(m < 1.5) return k < .5 ? vec3(.6,.58,.5) : k < 1.5 ? vec3(.05,.05,.06) : vec3(.66,.6,.46);
         return k < .5 ? vec3(.045,.045,.06) : k < 1.5 ? vec3(.07,.07,.09) : vec3(.16,.13,.09);
@@ -475,12 +588,13 @@ function crowd() {
         float noise = fract(sin(dot(floor(pos * 24.), vec3(19.1, 77.9, 16.2))) * 3247.3);
         if(noise < status.z) discard;
         float kind = floor(status.x + .01), seed = fract(status.x) / .9;
-        vec3 tint = kind < .5 ? vec3(.05,1.,.78) : kind < 1.5 ? vec3(1.,.17,.43) : vec3(1.,.57,.04);
+        vec3 tint = kind < .5 ? vec3(.05,1.,.78) : kind < 1.5 ? vec3(1.,.17,.43) : kind < 2.5 ? vec3(1.,.57,.04) : vec3(.62,.16,1.);
+        float titan = step(2.5, kind);
         vec3 n = normalize(cross(dFdx(pos), dFdy(pos)));
         vec3 v = normalize(cameraPosition - pos);
         vec3 albedo = rgb;
         if(surface < 1.5 || surface > 7.5) albedo *= dress(surface, kind);
-        else if(surface < 2.5) albedo *= mix(vec3(.22,.64,.41), vec3(.42,.51,.49), seed);
+        else if(surface < 2.5) albedo *= titan > .5 ? mix(vec3(.2,.22,.5), vec3(.32,.17,.42), seed) : mix(vec3(.22,.64,.41), vec3(.42,.51,.49), seed);
         // Moonlit key from above, violet bounce from the street and sign light from behind.
         vec3 key = normalize(vec3(-.35, .82, .45));
         float diff = max(dot(n, key), 0.);
@@ -492,9 +606,10 @@ function crowd() {
         float wet = surface > 1.5 && surface < 2.5 ? .22 : surface > 6.5 && surface < 7.5 ? .7 : surface > 3.5 && surface < 4.5 ? .35 : 0.;
         c += vec3(.75,.85,1.) * wet * pow(max(dot(n, normalize(key + v)), 0.), 20.);
         float rim = pow(1. - abs(dot(n, v)), 3.);
-        c += (neon * .6 + tint * .35) * rim;
-        if(surface > 4.5 && surface < 5.5) c = vec3(2.2,.1,.06) * (.8 + .3 * sin(time * 6. + seed * 40.));
-        else if(surface > 5.5 && surface < 6.5) c = tint * (1.2 + .25 * sin(time * 3. + pos.y * 8.));
+        c += (neon * .6 + tint * (.35 + .5 * titan)) * rim;
+        // The titan's eyes burn violet and its trim pulses upward like rising miasma.
+        if(surface > 4.5 && surface < 5.5) c = mix(vec3(2.2,.1,.06), vec3(1.5,.45,2.8), titan) * (.8 + .3 * sin(time * 6. + seed * 40.));
+        else if(surface > 5.5 && surface < 6.5) c = tint * (1.2 + mix(.25 * sin(time * 3. + pos.y * 8.), .6 * sin(time * 4. - pos.y * 10.), titan));
         c += vec3(1.,.018,.025) * status.y;
         if(status.z > 0.) c = mix(c, tint * 2., smoothstep(0., .4, status.z));
         gl_FragColor = vec4(c, 1.);
@@ -542,8 +657,8 @@ function crowd() {
     // The stance leg stays planted, so the hips dip as the stride opens.
     const height = 0.78 * Math.cos(g.stride * step) - 0.006
     base.position.set(z.x, (height - fall * 0.65) * z.size, z.z)
-    base.rotation.set(-fall * 1.3 - z.hit, z.yaw, step * 0.05 * (z.kind === 'runner' ? 0.6 : 1), 'YXZ')
-    base.scale.set(z.size * (z.kind === 'brute' ? 1.26 : 1), z.size, z.size)
+    base.rotation.set(-fall * 1.3 - z.hit, z.yaw, step * 0.05 * g.sway, 'YXZ')
+    base.scale.set(z.size * g.wide, z.size, z.size)
     base.updateMatrix()
     const pitch = g.lean + 0.03 * Math.cos(z.stride * 2) + strike * 0.22 - fall * 0.2
     const c = Math.cos(pitch),
@@ -593,7 +708,8 @@ function crowd() {
 export function Horde({ state }: { state: Night }) {
   const models = useMemo(crowd, [])
   useEffect(() => () => models.dispose(), [models])
-  useFrame(({ clock }) => models.update(state, clock.elapsedTime))
+  // The simulation clock freezes the glow while paused.
+  useFrame(() => models.update(state, state.elapsed))
   return (
     <>
       {models.parts.map((part) => (

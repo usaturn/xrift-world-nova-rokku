@@ -1,5 +1,5 @@
 import { useWorldAudio, useXRift } from '@xrift/world-components'
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { AudioLoader } from 'three'
 import type { Cue } from './night'
 
@@ -65,13 +65,33 @@ const levels: Partial<Record<Cue, number>> = {
   danger: 0.52,
 }
 
-export function useCues(enabled: boolean) {
+export function useCues(enabled: boolean, paused = false) {
   const { getContext, getDestination } = useWorldAudio()
   const { baseUrl } = useXRift()
   const voices = useMemo(() => new Set<AudioScheduledSourceNode>(), [])
   const clips = useMemo(() => new Map<string, AudioBuffer>(), [])
+  // A looping source cannot pause, so resuming starts a new one at `offset`; `at` is when offset 0 played.
+  const bgm = useMemo(
+    () => ({ buffer: null as AudioBuffer | null, source: null as AudioBufferSourceNode | null, at: 0, offset: 0 }),
+    [],
+  )
   const music = useRef<GainNode | null>(null)
+  const halted = useRef(paused)
   const ended = useRef(false)
+
+  const playMusic = useCallback(() => {
+    const gain = music.current
+    if (!bgm.buffer || !gain || bgm.source || ended.current) return
+    const ctx = getContext()
+    const source = ctx.createBufferSource()
+    source.buffer = bgm.buffer
+    source.loop = true
+    source.connect(gain)
+    voices.add(source)
+    source.start(0, bgm.offset)
+    bgm.at = ctx.currentTime - bgm.offset
+    bgm.source = source
+  }, [getContext, bgm, voices])
 
   // Decode off the gameplay path. Until a sample is ready, its original synth cue still plays.
   useEffect(() => {
@@ -87,17 +107,12 @@ export function useCues(enabled: boolean) {
             clips.set(name, buffer)
             return
           }
-          if (ended.current) return
-          const ctx = getContext()
-          const track = ctx.createBufferSource()
-          track.buffer = buffer
-          track.loop = true
-          const gain = ctx.createGain()
+          const gain = getContext().createGain()
           gain.gain.value = 0.23
+          gain.connect(getDestination())
           music.current = gain
-          track.connect(gain).connect(getDestination())
-          voices.add(track)
-          track.start()
+          bgm.buffer = buffer
+          if (!halted.current) playMusic()
         },
         undefined,
         () => console.warn('ハーポ・ドライブの音声を読み込めませんでした', name),
@@ -113,12 +128,32 @@ export function useCues(enabled: boolean) {
       clips.clear()
       music.current?.disconnect()
       music.current = null
+      bgm.buffer = null
+      bgm.source = null
+      bgm.offset = 0
     }
-  }, [enabled, getContext, getDestination, baseUrl, voices, clips])
+  }, [enabled, getContext, getDestination, baseUrl, voices, clips, bgm, playMusic])
+
+  // Pause silences only the arcade voices; the shared AudioContext keeps running for the world.
+  useEffect(() => {
+    halted.current = paused
+    if (!enabled) return
+    if (!paused) {
+      playMusic()
+      return
+    }
+    if (bgm.source && bgm.buffer) bgm.offset = (getContext().currentTime - bgm.at) % bgm.buffer.duration
+    bgm.source = null
+    for (const voice of voices) {
+      voice.stop()
+      voice.disconnect()
+    }
+    voices.clear()
+  }, [enabled, paused, getContext, bgm, voices, playMusic])
 
   return (event: Cue) => {
     if (event === 'over') ended.current = true
-    if (!enabled) return
+    if (!enabled || paused) return
     const ctx = getContext()
     const t0 = ctx.currentTime
     const volume = music.current?.gain

@@ -583,7 +583,8 @@ export function Pistol({ state }: { state: Night }) {
   const parameters = useMemo(() => ({ uniforms: uniforms() }), [])
   const shown = useRef(0)
   const gun = useRef<Mesh>(null)
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
+    if (state.paused) return
     // The grenade orb takes the hand while it is selected.
     if (gun.current) gun.current.visible = state.weapon !== 'grenade'
     const u = parameters.uniforms
@@ -591,7 +592,7 @@ export function Pistol({ state }: { state: Night }) {
     u.power.value = state.boost > 0 ? 1 : 0
     u.level.value = state.reload ? magazine * (1 - state.reload / state.reloadTime) : state.ammo
     u.fill.value = u.level.value / magazine
-    u.time.value = clock.elapsedTime
+    u.time.value = state.elapsed
     // A grade up sends light down the gun while the new ornaments pop out; the first frame does not.
     const grade = state.grade
     if (grade !== shown.current) {

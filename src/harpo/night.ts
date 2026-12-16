@@ -14,21 +14,24 @@ export const grenadeGrade = 2
 export const grenadeCapacity = 3
 export const blastTime = 0.72
 export const blastRadius = 4.2
+export const titanGrade = 3
 export const switchLook = 0.5
 export const exitDelay = 0.7
-const exitLook = -0.84
+export const exitLook = -0.84
 export const dissolve = 0.38
 
 const types = {
   walker: { speed: 1.02, size: 1, health: 1 },
   runner: { speed: 2.13, size: 0.91, health: 1 },
   brute: { speed: 0.83, size: 1.19, health: 3 },
+  titan: { speed: 0.72, size: 1.7, health: 12 },
 }
 export interface Zombie extends Ground {
   id: number
   kind: keyof typeof types
   size: number
   health: number
+  maxHealth: number
   yaw: number
   speed: number
   stride: number
@@ -53,8 +56,11 @@ export function createNight(
   const state = {
     zombies: [] as Zombie[],
     wave: 0,
+    paused: false,
+    elapsed: 0,
     weapon: 'pistol' as 'pistol' | 'grenade',
     grenades: pistolGrade(bank) >= grenadeGrade ? (stock ?? grenadeCapacity) : 0,
+    grenadeChange: { spent: false, added: 0, time: 0 },
     blast: { center: new Vector3(), time: 0 },
     kills: 0,
     bank,
@@ -86,6 +92,7 @@ export function createNight(
   let leaving = false
   let serial = 0
   let reserve = 0
+  let titans = 0
   let spawnDelay = 0
   let streakTime = 0
   const { zombies } = state
@@ -104,14 +111,23 @@ export function createNight(
       if (zombies.some((other) => Math.hypot(point.x - other.x, point.z - other.z) < 1.05)) continue
       const roll = random()
       const kind =
-        state.wave >= 2 && roll < 0.16 ? 'brute' : (!opening || distance > 17) && roll > 0.78 ? 'runner' : 'walker'
-      const { size, speed, health } = types[kind]
+        titans > 0
+          ? 'titan'
+          : state.wave >= 2 && roll < 0.16
+            ? 'brute'
+            : (!opening || distance > 17) && roll > 0.78
+              ? 'runner'
+              : 'walker'
+      const { size, speed } = types[kind]
+      const health = types[kind].health + (kind === 'titan' ? Math.min(12, 2 * (state.grade - titanGrade)) : 0)
+      if (kind === 'titan') titans--
       zombies.push({
         ...point,
         id: serial++,
         kind,
         size,
         health,
+        maxHealth: health,
         yaw: Math.atan2(dx, dz),
         speed: speed * (0.9 + random() * 0.24 + Math.min(0.85, (state.wave - 1) * 0.07)),
         stride: random() * Math.PI * 2,
@@ -130,6 +146,8 @@ export function createNight(
     state.ammo = magazine
     state.reload = 0
     reserve = Math.min(64, 16 + state.wave * 4)
+    // Replace regular spawns at the start of a wave, without increasing the crowd limit.
+    titans = state.grade < titanGrade ? 0 : Math.min(3, 1 + Math.floor((state.grade - titanGrade) / 3))
     const initial = Math.min(capacity, reserve)
     for (let i = 0; i < initial; i++) summon(player)
     cue('wave')
@@ -143,7 +161,15 @@ export function createNight(
     state.bank++
     if (state.grade !== previous) {
       state.upgraded = 1.7
-      if (state.grade >= grenadeGrade) state.grenades = grenadeCapacity
+      // Several kills can cross multiple levels in one shot. Only count charges actually added.
+      if (state.grade >= grenadeGrade && state.grenades < grenadeCapacity) {
+        state.grenadeChange = {
+          spent: state.weapon === 'grenade',
+          added: grenadeCapacity - state.grenades,
+          time: state.upgraded,
+        }
+        state.grenades = grenadeCapacity
+      }
       cue('grade')
     }
     state.reward++
@@ -161,8 +187,22 @@ export function createNight(
     if (state.reward === 1) cue('kill')
   }
 
-  function fire(ray: Ray) {
+  function togglePause() {
     if (finished || leaving || state.over) return
+    state.paused = !state.paused
+    state.exitHold = 0
+  }
+
+  function damageZombie(z: Zombie, damage: number) {
+    z.attack = 0
+    z.hit = 0.2
+    z.health -= damage
+    if (z.health <= 0) kill(z)
+    else cue('hurt')
+  }
+
+  function fire(ray: Ray) {
+    if (finished || leaving || state.over || state.paused) return
     if (ray.direction.y < exitLook) {
       if (state.exitHold >= exitDelay) leaving = true
       return
@@ -191,10 +231,12 @@ export function createNight(
       cue('blast')
       // Spend first. A level earned by this same burst must still give a full refill.
       state.grenades--
+      state.grenadeChange = { spent: true, added: 0, time: 1.3 }
       for (const z of zombies) {
-        if (withinBlast(state.blast.center, blastRadius, z)) kill(z)
+        if (!withinBlast(state.blast.center, blastRadius, z)) continue
+        damageZombie(z, 6)
+        state.hit = 0.45
       }
-      if (state.reward) state.hit = 0.45
       if (!state.grenades) state.weapon = 'pistol'
       return
     }
@@ -206,11 +248,7 @@ export function createNight(
     let remaining = piercing ? Infinity : state.grade >= 4 ? 2 : 1
     for (const { z, head } of hits) {
       state.hit = 0.23
-      z.attack = 0
-      z.hit = 0.2
-      z.health -= head || piercing ? 3 : damage
-      if (z.health <= 0) kill(z)
-      else cue('hurt')
+      damageZombie(z, head || piercing ? 3 : damage)
       if (--remaining === 0) break
     }
     state.flash = state.shotTime
@@ -281,6 +319,7 @@ export function createNight(
 
   function advance(player: Player, dt: number) {
     map.follow(player)
+    state.grenadeChange.time = Math.max(0, state.grenadeChange.time - dt)
     state.blast.time = Math.max(0, state.blast.time - dt)
     state.upgraded = Math.max(0, state.upgraded - dt)
     state.shield = Math.max(0, state.shield - dt)
@@ -325,7 +364,7 @@ export function createNight(
   }
 
   function tick(player: Player, delta: number, lookY = 0) {
-    if (finished) return false
+    if (finished || state.paused) return false
     if (leaving) {
       finished = true
       return true
@@ -337,6 +376,7 @@ export function createNight(
       return finished
     }
     let remaining = Math.min(delta, 0.15)
+    state.elapsed += remaining
     while (remaining > 0 && !state.over) {
       const dt = Math.min(remaining, 1 / 30)
       advance(player, dt)
@@ -344,5 +384,5 @@ export function createNight(
     }
     return false
   }
-  return { state, tick, fire }
+  return { state, tick, fire, togglePause }
 }

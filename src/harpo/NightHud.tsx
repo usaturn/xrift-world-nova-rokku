@@ -13,6 +13,7 @@ const mint = '#6bffdf',
   white = '#fffbeb',
   red = '#ff3558',
   dark = '#040d21de',
+  violet = '#e39cff',
   gold = '#ffcb5f'
 const metal = ['#fc9c61', '#c4d4eb', gold, '#80ffff']
 const names = ['カッパー', 'シルバー', 'ゴールド', 'プラチナム']
@@ -56,9 +57,17 @@ function radar(c: Pen, state: Night, player: Ground, look: Vector3, x: number, y
       dz = z.z - player.z
     const angle = yaw - Math.atan2(dx, dz)
     const r = Math.min(60, 4 * Math.hypot(dx, dz))
-    c.fillStyle = z.attack ? white : z.kind === 'runner' ? '#ff86de' : z.kind === 'brute' ? gold : red
+    c.fillStyle = z.attack
+      ? white
+      : z.kind === 'titan'
+        ? violet
+        : z.kind === 'runner'
+          ? '#ff86de'
+          : z.kind === 'brute'
+            ? gold
+            : red
     c.beginPath()
-    c.arc(Math.sin(angle) * r, -Math.cos(angle) * r, z.attack ? 7 : 3.7, 0, 2 * Math.PI)
+    c.arc(Math.sin(angle) * r, -Math.cos(angle) * r, z.kind === 'titan' ? 8 : z.attack ? 7 : 3.7, 0, 2 * Math.PI)
     c.fill()
   }
   c.restore()
@@ -66,46 +75,81 @@ function radar(c: Pen, state: Night, player: Ground, look: Vector3, x: number, y
 
 function loadout(c: Pen, state: Night, mid: number, y: number) {
   const grenade = state.weapon === 'grenade'
-  const accent = grenade || state.upgraded ? gold : mint
+  const unlocked = state.grade >= grenadeGrade
   const progress = state.bank % pointsPerGrade
   const bonus = Math.round(100 * (hitScale(state.grade) - 1))
-  plate(c, mid - 147, y - 59, 294, 127, dark, 9)
-  text(c, 'Lv.' + state.grade, mid - 101, y - 40, 22, accent, 69, true)
-  plate(c, mid - 61, y - 44, 90, 7, '#364459')
-  plate(c, mid - 61, y - 44, (90 * progress) / pointsPerGrade, 7, accent)
-  text(c, bonus ? '判定 +' + bonus + '%' : '判定 標準', mid + 84, y - 40, 19, accent, 96, true)
-  const label = grenade
-    ? 'グレネード    ' + state.grenades + ' / ' + grenadeCapacity
-    : state.reload
-      ? 'RELOAD'
-      : state.boost
-        ? '貫通   ×   ' + state.boost.toFixed(1)
-        : 'PISTOL     ' + state.ammo + ' / ' + magazine
-  const color = grenade || state.boost ? gold : mint
-  text(c, label, mid, y - 8, 25, grenade || state.boost ? gold : white, 247, true)
-  const count = grenade ? grenadeCapacity : magazine
-  const remaining = grenade
-    ? state.grenades
-    : state.reload
-      ? magazine * (1 - state.reload / state.reloadTime)
-      : state.ammo
-  const step = 264 / count
-  for (let i = 0; i < count; i++) {
-    const x = mid - 130 + step * i
-    plate(c, x, y + 12, step - 4, 10, i < remaining ? color : '#364459', 2)
-    if (grenade && state.blast.time && i < remaining) {
-      plate(c, x, y + 12, ((step - 4) * state.blast.time) / blastTime, 10, '#773d25', 2)
+  const accent = grenade || state.upgraded ? gold : mint
+  const ink = '#071322'
+  const width = 354
+  const left = mid - width / 2
+  plate(c, left, y - 83, width, 151, '#030d1bf2', 10)
+  text(c, 'Lv.' + state.grade, left + 12, y - 65, 22, accent, 68)
+  plate(c, left + 84, y - 68, 146, 7, '#364459')
+  plate(c, left + 84, y - 68, (146 * progress) / pointsPerGrade, 7, accent)
+  text(c, bonus ? '判定 +' + bonus + '%' : '判定 標準', mid + 116, y - 65, 19, accent, 98, true)
+
+  // Both weapons keep their own row. The highlighted one is always the active one.
+  function row(at: number, active: boolean, name: string, count: string, color: string) {
+    const fg = active ? ink : color
+    plate(c, left + 6, at - 18, width - 12, 36, active ? color : '#15233b', 5)
+    text(c, active ? '使用中' : '待機', left + 44, at, 17, fg, 55, true)
+    text(c, name, left + 81, at, 21, fg, 103)
+    text(c, count, mid + 89, at, 22, fg, 146, true)
+  }
+  const bullets = state.reload
+    ? '装填中'
+    : state.boost
+      ? '∞ 貫通 ' + state.boost.toFixed(1) + '秒'
+      : '残り ' + state.ammo + ' / ' + magazine + ' 発'
+  row(y - 29, !grenade, 'ピストル', bullets, mint)
+  if (unlocked) {
+    row(
+      y + 11,
+      grenade,
+      'グレネード',
+      '残り ' + state.grenades + ' / ' + grenadeCapacity + ' 発',
+      state.grenades ? gold : '#ff9a9a',
+    )
+    if (grenade && state.blast.time)
+      plate(c, left + 7, y + 26, (width - 14) * (1 - state.blast.time / blastTime), 3, '#ff6417')
+  } else {
+    text(c, 'Lv.' + grenadeGrade + ' でグレネード解禁', mid, y + 11, 21, gold, 319, true)
+  }
+  const next = 'あと' + (pointsPerGrade - progress) + '体で' + (unlocked ? '補充' : '解禁')
+  const hint = state.grenades ? '上を向き発射で切替' : '足元を向き発射で停止'
+  text(c, hint, mid - 74, y + 48, 17, white, 178, true)
+  text(c, next, mid + 100, y + 48, 18, gold, 139, true)
+
+  const change = state.grenadeChange
+  if (change.time > 0) {
+    const spent = change.spent ? '1発消費' : ''
+    const supply = change.added ? change.added + '発補充' : !state.grenades ? 'ピストルに切替' : ''
+    const detail = spent && supply ? spent + ' → ' + supply : spent || supply
+    plate(c, left, y - 126, width, 38, '#35152bf5', 6)
+    text(c, 'グレネード  ' + detail, mid, y - 107, 21, gold, width - 17, true)
+  } else if (state.chain) text(c, 'CHAIN   ' + state.chain + ' / 5', mid, y - 104, 22, gold, 214, true)
+}
+
+function titanHealth(c: Pen, state: Night, player: Ground, mid: number, y: number) {
+  let nearest
+  let best = Infinity
+  let count = 0
+  for (const z of state.zombies) {
+    if (z.kind !== 'titan' || z.fall) continue
+    count++
+    const d = Math.hypot(z.x - player.x, z.z - player.z)
+    if (d < best) {
+      nearest = z
+      best = d
     }
   }
-  const hint =
-    state.grade < grenadeGrade
-      ? 'Lv.' + grenadeGrade + ' でグレネード解禁'
-      : !state.grenades
-        ? 'グレネード 0   /   次のLvで補充'
-        : (grenade ? 'PISTOL' : 'グレネード ' + state.grenades) + '   /   上を向き発射で切替'
-  plate(c, mid - 143, y + 30, 286, 34, grenade ? '#193b43' : '#482a24', 6)
-  text(c, hint, mid, y + 47, 18, grenade ? mint : gold, 271, true)
-  if (state.chain) text(c, 'CHAIN   ' + state.chain + ' / 5', mid, y - 79, 22, gold, 214, true)
+  if (!nearest) return false
+  plate(c, mid - 150, y - 17, 300, 46, '#1f0c33ec', 6)
+  text(c, count > 1 ? '巨鬼  × ' + count : '巨鬼', mid - 134, y, 21, violet, 115)
+  text(c, 'HP  ' + nearest.health + ' / ' + nearest.maxHealth, mid + 74, y, 19, white, 122, true)
+  plate(c, mid - 134, y + 14, 268, 7, '#562261')
+  plate(c, mid - 134, y + 14, (268 * nearest.health) / nearest.maxHealth, 7, violet)
+  return true
 }
 
 function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
@@ -136,16 +180,29 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   text(c, 'WAVE  ' + state.wave.toString().padStart(2, '0'), 30, header + 19, 21, mint)
   text(c, state.kills + ' 体撃破', 30, header + 45, 23, white)
   radar(c, state, player, look, 84, header + 144)
+  plate(c, 16, header + 218, 156, 32, dark, 5)
+  text(c, 'Ⅱ  SPACE  /  足元', 94, header + 234, 17, white, 139, true)
   if (state.invincible) {
     plate(c, mid - 171, walletY + 65, 342, 33, '#3d103bef', 5)
     text(c, '∞ 無敵モード  /  下を向き発射で終了', mid, walletY + 82, 20, '#ffabd9', 321, true)
   }
   loadout(c, state, mid, h - (compact ? 155 : 91))
+  if (state.paused) {
+    plate(c, 0, 0, w, h, '#020812b0')
+    plate(c, mid - 228, h / 2 - 109, 456, 218, '#040d20f5', 12)
+    plate(c, mid - 228, h / 2 - 109, 456, 5, mint)
+    text(c, 'Ⅱ   一時停止', mid, h / 2 - 53, 47, mint, 374, true)
+    text(c, 'WAVE  ' + state.wave + '    /    ' + state.kills + ' 体撃破', mid, h / 2 + 6, 25, white, 357, true)
+    text(c, 'スペースキー または 発射操作で再開', mid, h / 2 + 63, 22, gold, 410, true)
+    return
+  }
+  const top = walletY + (state.invincible ? 122 : 85)
+  const hasTitan = titanHealth(c, state, player, Math.max(330, mid), top)
   const grade = 'Lv.' + state.grade
   const message = danger
     ? '危険 ！'
     : state.upgraded
-      ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  グレネード補充')
+      ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
       : state.intermission
         ? 'WAVE CLEAR'
         : state.intro
@@ -155,7 +212,7 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     plate(c, mid - 196, h / 2 - 42, 392, 84, dark, 10)
     text(
       c,
-      state.exitHold >= exitDelay ? '発射操作で店頭に戻る' : '下を向いたまま待つ',
+      state.exitHold >= exitDelay ? '発射操作で店頭に戻る' : '今すぐ発射で一時停止',
       mid,
       h / 2 - 6,
       30,
@@ -178,7 +235,7 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     return
   }
   if (message) {
-    const messageY = Math.max(walletY + (state.invincible ? 130 : 95), h * 0.32)
+    const messageY = Math.max(top + (hasTitan ? 58 : 0), h * 0.32)
     plate(c, mid - 136, messageY - 25, 272, 50, danger ? red : dark, 6)
     text(c, message, mid, messageY, 30, state.upgraded && !danger ? gold : white, 250, true)
   }
@@ -214,12 +271,13 @@ export function NightHud({ state, player }: { state: Night; player: Ground }) {
     map.colorSpace = SRGBColorSpace
     map.generateMipmaps = false
     map.minFilter = LinearFilter
-    return { pen, map, look: new Vector3(), uniforms: { panel: { value: map } }, last: -1, over: false }
+    return { pen, map, look: new Vector3(), uniforms: { panel: { value: map } }, last: -1, over: false, paused: false }
   }, [width, height])
   useEffect(() => () => hud.map.dispose(), [hud])
   useFrame(({ camera, clock }) => {
     const t = clock.elapsedTime
-    if (hud.over || (!state.over && t - hud.last < 1 / 15)) return
+    if (hud.over || (hud.paused === state.paused && (state.paused || (!state.over && t - hud.last < 1 / 15)))) return
+    hud.paused = state.paused
     hud.last = t
     hud.over = !!state.over
     paint(hud.pen, state, player, camera.getWorldDirection(hud.look))

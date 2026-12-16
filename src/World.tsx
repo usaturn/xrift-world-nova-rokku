@@ -1,5 +1,6 @@
 import { StarLights } from './StarLights'
 import { ayaCount, lightStars } from './stars'
+import { PauseKey } from './harpo/PauseKey'
 import { useHarpo, lobby } from './harpo/Harpo'
 import { AdDrone, Skytree } from './Sky'
 import { FerrisWheel } from './FerrisWheel'
@@ -341,9 +342,11 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
         <group visible={false}>
           <Entrance />
         </group>
-        <Suspense fallback={null}>
-          <Rokku position={position} scale={scale} />
-        </Suspense>
+        <PauseKey>
+          <Suspense fallback={null}>
+            <Rokku position={position} scale={scale} />
+          </Suspense>
+        </PauseKey>
       </group>
     </>
   )

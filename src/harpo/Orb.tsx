@@ -120,7 +120,8 @@ export function Orb({ state }: { state: Night }) {
   // Both materials read the same uniforms.
   const parameters = useMemo(() => ({ uniforms: u }), [u])
   const orb = useRef<Group>(null)
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
+    if (state.paused) return
     const active = state.weapon === 'grenade'
     if (orb.current) orb.current.visible = active
     const intensity = 0.5 + (0.5 * state.grenades) / grenadeCapacity
@@ -131,7 +132,7 @@ export function Orb({ state }: { state: Night }) {
       return
     }
     const step = Math.min(delta, 0.1)
-    u.time.value = clock.elapsedTime
+    u.time.value = state.elapsed
     u.shown.value = Math.min(1, u.shown.value + step / 0.24)
     u.burst.value = Math.min(1, Math.max(0, state.blast.time / blastTime))
     u.spin.value += step * (1.6 + 6 * u.burst.value)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Ray, Vector3 } from 'three'
 import { saveScore, readScores, recentScores, historySize } from '../src/harpo/scores.ts'
 import { coins } from '../src/harpo/wallet.ts'
-import { createNight, attackTime, gameOverTime, reloadTime, exitDelay } from '../src/harpo/night.ts'
+import { createNight, attackTime, gameOverTime, reloadTime, exitDelay, blastTime } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
 import { stars, ayaCount, ayaTotal, lightStars, starSize } from '../src/stars.ts'
 import { streets } from '../src/harpo/streets.ts'
@@ -66,9 +66,8 @@ test('one kill adds one copper, carrying into each denomination including across
   ]) {
     const game = launch(bank)
     const { state } = game
-    // Keep one target in the lane even when this wallet already grants penetration.
-    state.zombies.length = 1
-    Object.assign(state.zombies[0], { x: player.x, z: player.z + 2 })
+    // Use a single ordinary target even when the wallet unlocks both titans and penetration.
+    crowd(game, [player.x, player.z + 2])
     game.fire(aim(player.x, player.z))
     step(game, 0.16)
     game.fire(new Ray(new Vector3(player.x, 1.5, player.z), new Vector3(0, 1, 0)))
@@ -413,4 +412,88 @@ test('a blast interrupts attackers and a new streak bonus makes a reloading pist
   game.fire(sky)
   game.fire(aim(player.x, player.z))
   assert.equal(state.kills, before + 1)
+})
+
+test('grenades fire more than ten times in a row, refill only on a level-up even during boost, then fall back to the pistol', () => {
+  const game = launch(2 * pointsPerGrade - 1)
+  const { state } = game
+  const { zombies } = state
+  const template = { ...zombies[0] }
+  const full = state.grenades
+  const pistol = state.weapon
+  const floor = new Ray(sky.origin.clone(), new Vector3(0, -0.5, 1).normalize())
+  // A tight pack in the lane, plus one far walker that keeps the wave from ending.
+  const pack = (n) => {
+    zombies.length = 0
+    for (let i = 0; i <= n; i++) {
+      const [x, z] =
+        i < n ? [player.x + ((i % 5) - 2) * 0.4, player.z + 3 + Math.floor(i / 5) * 0.4] : [player.x, player.z + 11]
+      zombies.push({ ...template, id: -1 - i, x, z, size: 1, speed: 0, health: 1, attack: 0, hit: 0, fall: 0 })
+    }
+  }
+  let refillInBoost = false
+  game.fire(sky)
+  // Wave 1 alone cannot supply three level-ups, so each volley places its own pack.
+  for (const n of [0, 0, 1, 0, 0, 10, 0, 0, 10, 0, 0, 0]) {
+    const { grade, grenades, kills, boost } = state
+    pack(n)
+    game.fire(n ? aim(player.x, player.z) : floor)
+    assert.equal(state.kills - kills, n)
+    assert.equal(state.grenades, state.grade > grade ? full : grenades - 1)
+    assert.ok(state.grenadeChange.spent)
+    assert.equal(grenades - 1 + state.grenadeChange.added, state.grenades)
+    refillInBoost ||= boost > 0 && state.grade > grade
+    step(game, blastTime)
+  }
+  assert.ok(refillInBoost)
+  assert.equal(state.grenades, 0)
+  assert.equal(state.weapon, pistol)
+})
+
+test('pause freezes movement, pending attacks, stock, blast, bonus and timers without catching up on resume', () => {
+  const game = launch(pointsPerGrade)
+  const { state } = game
+  const [, enemy] = crowd(game, [1, -17], [1, -9])
+  game.fire(sky)
+  game.fire(aim(player.x, player.z))
+  enemy.attack = attackTime / 2
+  state.boost = 2
+  game.togglePause()
+  assert.ok(state.paused)
+  const frozen = JSON.stringify(state)
+  game.fire(sky)
+  game.fire(aim(player.x, player.z))
+  assert.equal(game.tick(player, 80, -1), false)
+  assert.equal(JSON.stringify(state), frozen)
+  const left = state.blast.time
+  game.togglePause()
+  game.tick(player, 1 / 60)
+  assert.ok(!state.paused && state.blast.time > 0 && state.blast.time < left)
+  assert.equal(state.over, 0)
+})
+
+test('on the next wave titans tower over brutes, survive a blast and only award a point on defeat', () => {
+  const game = launch(pointsPerGrade * 2 - 1)
+  const { state } = game
+  assert.ok(!state.zombies.some((z) => z.kind === 'titan'))
+  crowd(game, [player.x, player.z + 3])
+  game.fire(aim(player.x, player.z))
+  step(game, 4)
+  const titan = state.zombies.find((z) => z.kind === 'titan')
+  const brute = state.zombies.find((z) => z.kind === 'brute')
+  assert.ok(titan && brute && titan.size > brute.size && titan.health > brute.health)
+  state.zombies.splice(0, state.zombies.length, titan)
+  Object.assign(titan, { x: player.x, z: player.z + 4, speed: 0 })
+  const before = state.bank
+  game.fire(sky)
+  const shot = aim(player.x, player.z)
+  game.fire(shot)
+  assert.ok(titan.health > 0 && titan.health < titan.maxHealth && !titan.fall)
+  assert.equal(state.bank, before)
+  for (let i = 0; i < 2 && !titan.fall; i++) {
+    step(game, blastTime)
+    game.fire(shot)
+  }
+  assert.ok(titan.fall)
+  assert.equal(state.bank, before + 1)
 })
