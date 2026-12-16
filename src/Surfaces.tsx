@@ -1,6 +1,6 @@
 import * as T from 'three'
 import atlas from './signs.json'
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 
 // Shade in local metres so the mirrored copy sees the same light sources.
@@ -130,15 +130,15 @@ const finish = `
  }`
 const defines = { metal: {}, leaves: { PLANT: 1 }, ghost: { VIRTUAL: 1 }, canopy: { VIRTUAL: 1, CANOPY: 1 } }
 export function Surface({ textures, kind = 'metal' }: { textures: T.Texture; kind?: keyof typeof defines }) {
-  const uniforms = useMemo(() => ({ textures: { value: textures }, gust: { value: 0 } }), [textures])
+  const parameters = useMemo(() => ({ uniforms: { textures: { value: textures }, gust: { value: 0 } } }), [textures])
   useFrame(({ clock }) => {
-    uniforms.gust.value = clock.elapsedTime
+    parameters.uniforms.gust.value = clock.elapsedTime
   })
   return (
     <shaderMaterial
       transparent={kind === 'canopy'}
       depthWrite={kind !== 'canopy'}
-      uniforms={uniforms}
+      args={[parameters]}
       defines={defines[kind]}
       vertexColors
       side={T.DoubleSide}
@@ -150,9 +150,9 @@ export function Surface({ textures, kind = 'metal' }: { textures: T.Texture; kin
 
 // Soft plumes over hot plates, ducts and under the stage lights.
 export function Vapour() {
-  const time = useRef({ value: 0 })
+  const parameters = useMemo(() => ({ uniforms: { time: { value: 0 } } }), [])
   useFrame(({ clock }) => {
-    time.current.value = clock.elapsedTime
+    parameters.uniforms.time.value = clock.elapsedTime
   })
   return (
     <shaderMaterial
@@ -161,7 +161,7 @@ export function Vapour() {
       blending={T.AdditiveBlending}
       side={T.DoubleSide}
       vertexColors
-      uniforms={{ time: time.current }}
+      args={[parameters]}
       vertexShader={vertex}
       fragmentShader={`
     uniform float time;

@@ -154,16 +154,16 @@ export function vending(c: City, x: number, z: number, index: number) {
 }
 
 export function VendingGlass() {
-  const uniforms = useMemo(() => ({ clock: { value: 0 } }), [])
+  const parameters = useMemo(() => ({ uniforms: { clock: { value: 0 } } }), [])
   useFrame(({ clock }) => {
-    uniforms.clock.value = clock.elapsedTime
+    parameters.uniforms.clock.value = clock.elapsedTime
   })
   return (
     <shaderMaterial
       transparent
       depthWrite={false}
       vertexColors
-      uniforms={uniforms}
+      args={[parameters]}
       vertexShader={`
  varying vec2 st;
  varying vec3 eye,tint;

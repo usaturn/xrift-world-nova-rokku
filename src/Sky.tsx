@@ -12,21 +12,23 @@ export function Skytree() {
   const { baseUrl } = useXRift()
   const { scene } = useLoader(GLTFLoader, baseUrl + 'skytree.glb')
   const tower = scene.getObjectByName('skytree') as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>
-  const uniforms = useMemo(
+  const parameters = useMemo(
     () => ({
-      paint: { value: tower.material.map },
-      windows: { value: tower.material.emissiveMap },
-      beacon: { value: 0 },
+      uniforms: {
+        paint: { value: tower.material.map },
+        windows: { value: tower.material.emissiveMap },
+        beacon: { value: 0 },
+      },
     }),
     [tower],
   )
   useFrame(({ clock }) => {
-    uniforms.beacon.value = Math.pow(Math.max(0, Math.cos(3.1 * clock.elapsedTime)), 6)
+    parameters.uniforms.beacon.value = Math.pow(Math.max(0, Math.cos(3.1 * clock.elapsedTime)), 6)
   })
   return (
     <mesh geometry={tower.geometry} position={[4, 0, -104]} scale={68 / 1268.46}>
       <shaderMaterial
-        uniforms={uniforms}
+        args={[parameters]}
         vertexShader={`
       varying vec2 st;
       varying float h;

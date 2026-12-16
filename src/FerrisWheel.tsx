@@ -113,17 +113,20 @@ export function FerrisWheel() {
     },
     [geometry],
   )
-  const clock = useMemo(() => ({ seconds: { value: 0 }, rotation: { value: 0 } }), [])
-  useFrame(({ clock: timer }) => {
-    clock.seconds.value = timer.elapsedTime
-    clock.rotation.value = (-(timer.elapsedTime % wheel.period) * 2 * Math.PI) / wheel.period
+  // R3F copies the uniforms prop. Constructor parameters keep one clock shared
+  // by the body and halo materials.
+  const parameters = useMemo(() => ({ uniforms: { seconds: { value: 0 }, rotation: { value: 0 } } }), [])
+  useFrame(({ clock }) => {
+    const { uniforms } = parameters
+    uniforms.seconds.value = clock.elapsedTime
+    uniforms.rotation.value = (-(clock.elapsedTime % wheel.period) * 2 * Math.PI) / wheel.period
   })
   return (
     <group name="Hanayashiki" position={wheel.center} rotation-y={wheel.yaw}>
       <mesh geometry={geometry.body}>
         <shaderMaterial
           vertexColors
-          uniforms={clock}
+          args={[parameters]}
           side={DoubleSide}
           vertexShader={vertex}
           fragmentShader={surface}
@@ -132,7 +135,7 @@ export function FerrisWheel() {
       <mesh geometry={geometry.lights}>
         <shaderMaterial
           vertexColors
-          uniforms={clock}
+          args={[parameters]}
           vertexShader={vertex}
           fragmentShader={glow}
           transparent
