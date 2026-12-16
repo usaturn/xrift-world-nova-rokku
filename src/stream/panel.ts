@@ -6,6 +6,16 @@ export const width = 1440,
   height = 1024
 export const meter = { x: 54, y: 792, w: 1332, h: 64 }
 
+// Only the song card and the now-playing text fade. Controls and the
+// loading indicator always show the latest state and stay clickable.
+export const songInfo = { x: 280, y: 255, w: 1106, h: 530 }
+export function copySongInfo(c: Pen, panel: HTMLCanvasElement, includeStory: boolean) {
+  const { x, y, w, h } = songInfo
+  c.clearRect(0, 0, w, h)
+  if (includeStory) c.drawImage(panel, 552, y, 834, 330, 552 - x, 0, 834, 330)
+  c.drawImage(panel, x, 705, w, 80, 0, 705 - y, w, 80)
+}
+
 export type Key = {
   id: string
   label: string

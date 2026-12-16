@@ -5,6 +5,7 @@ import { createDeck } from '../src/stream/deck.ts'
 import { readLyrics, layoutLyrics, lyricPosition, lyricRows, songOverlay } from '../src/stream/lyrics.ts'
 import { drawPanel, width, height } from '../src/stream/panel.ts'
 import { drawNotes } from '../src/stream/notes.ts'
+import { createSongFade } from '../src/stream/fade.ts'
 import catalog from '../src/stream/catalog.json' with { type: 'json' }
 
 function setup(artistCount = 1) {
@@ -236,6 +237,79 @@ test('immediate vocals skip the intro and untagged credits follow the end of the
     const done = lyricPosition(song, t, 0).finished === song.length
     assert.equal(songOverlay(song, t)?.kind === 'credits', done)
   }
+})
+
+test('the credits stay on screen through loading and blend into the new song on the display clock', async () => {
+  const { audio, deck } = setup()
+  const fade = createSongFade()
+  const song = readLyrics('[00:10]line<00:12>', '')
+  const panel = createCanvas(1, 1)
+  const frame = (now) => fade.update(deck.state, audio.currentTime, panel, now)
+  const visible = () => fade.layers.filter((layer) => layer.opacity > 0)
+  await deck.play(0)
+  audio.currentTime = 18
+  frame(1)
+  const [old] = visible()
+  assert.equal(old.state.current, 0)
+  assert.equal(old.opacity, 1)
+
+  let ready
+  audio.play = () => new Promise((resolve) => (ready = resolve))
+  const starting = deck.ended()
+  audio.currentTime = 0
+  assert.equal(frame(4), old)
+  assert.equal(old.opacity, 1)
+  ready()
+  await starting
+  frame(6)
+  frame(6.2)
+  assert.equal(visible().length, 2)
+  const incoming = visible().find((layer) => layer !== old)
+  assert.equal(incoming.state.current, deck.state.current)
+  assert.equal(songOverlay(song, old.seconds).kind, 'credits')
+  assert.equal(songOverlay(song, incoming.seconds).kind, 'intro')
+  assert.equal(old.opacity + incoming.opacity, 1)
+  const partial = incoming.opacity
+  deck.pause()
+  frame(6.4)
+  assert.ok(incoming.opacity > partial && incoming.opacity < 1)
+  assert.equal(frame(8), null)
+  assert.deepEqual(visible(), [incoming])
+  assert.equal(incoming.opacity, 1)
+})
+
+test('repeat fades the last frame into the same song, but pause, resume and browsing keep one layer', async () => {
+  const { deck, audio } = setup()
+  const fade = createSongFade()
+  const panel = createCanvas(1, 1)
+  const frame = (now) => fade.update(deck.state, audio.currentTime, panel, now)
+  deck.setMode('one')
+  await deck.play(0)
+  audio.currentTime = 42
+  frame(1)
+  deck.pause()
+  frame(2)
+  deck.select(1)
+  await deck.play(0)
+  assert.equal(frame(3), null)
+  await deck.ended()
+  frame(4)
+  assert.equal(frame(4.3).seconds, 42)
+  assert.equal(audio.currentTime, 0)
+  let ready
+  audio.play = () => new Promise((resolve) => (ready = resolve))
+  const skipping = deck.skip(1)
+  const held = frame(4.4)
+  assert.equal(held.seconds, 42)
+  assert.equal(held.opacity, 1)
+  ready()
+  await skipping
+  frame(4.5)
+  frame(6)
+  assert.deepEqual(fade.layers.filter((l) => l.opacity > 0).map((l) => l.state.current), [1])
+  deck.stop()
+  frame(7)
+  assert.ok(fade.layers.every((l) => l.opacity === 0))
 })
 
 test('lyric colors follow cue boundaries even when the drum has not moved or the listener seeks', () => {

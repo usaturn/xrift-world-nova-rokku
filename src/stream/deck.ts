@@ -14,6 +14,7 @@ export type Track = {
 export type DeckState = {
   selected: number
   current: number | null
+  playback: number
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'error'
   view: 'guide' | 'profile' | 'about'
   mode: 'random' | 'one' | 'playlist'
@@ -28,6 +29,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
   let state: DeckState = {
     selected: 0,
     current: null,
+    playback: 0,
     status: 'idle',
     view: 'guide',
     mode: 'random',
@@ -117,6 +119,8 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     } else if (restart) audio.currentTime = 0
     update({
       current: index,
+      // Repeating the same track starts a new display. Resuming keeps it.
+      playback: change || restart ? request : state.playback,
       selected: follow ? index : state.selected,
       mode: startLoop ? 'playlist' : state.mode,
       screen: follow ? nextScreen : screen,

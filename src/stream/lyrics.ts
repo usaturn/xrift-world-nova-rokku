@@ -41,7 +41,7 @@ function cueEnd(cue: Lyric) {
 }
 
 const previewSeconds = 3
-const fadeSeconds = 0.8
+export const fadeSeconds = 0.8
 
 // Reconstruct both fades from the media clock, including after a seek or repeat.
 export function songOverlay(lyrics: Lyric[], seconds: number) {
