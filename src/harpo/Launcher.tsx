@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useLoader, useThree } from '@react-three/fiber'
 import { Interactable, useXRift } from '@xrift/world-components'
 import { CanvasTexture, SRGBColorSpace, TextureLoader } from 'three'
+import type { StarMode } from '../stars'
 import { Batch, side } from '../build'
 import { paintPoster } from './poster'
 import type { Score } from './scores'
@@ -22,19 +23,30 @@ function frame() {
   return b.finish()
 }
 
-type Props = { game: Game; aya: number; scores: Score[]; bank: number; start: () => void; next?: () => void; z: number }
+type Props = {
+  game: Game
+  aya: number
+  mode: StarMode
+  scores: Score[]
+  bank: number
+  start: () => void
+  next?: () => void
+  z: number
+}
 
-export function Launcher({ game, aya, scores, bank, start, next, z }: Props) {
+export function Launcher({ game, aya, mode, scores, bank, start, next, z }: Props) {
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)
   const hasNext = !!next
   const { baseUrl } = useXRift()
   const [art, metal] = useLoader(TextureLoader, [baseUrl + game.art, baseUrl + 'harpo/metal.png'])
   const map = useMemo(() => {
-    const texture = new CanvasTexture(paintPoster(game, art.image, metal.image, scores, bank, hasNext, portrait, aya))
+    const texture = new CanvasTexture(
+      paintPoster(game, art.image, metal.image, scores, bank, hasNext, portrait, aya, mode),
+    )
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, metal, scores, bank, hasNext, portrait, aya])
+  }, [game, art, metal, scores, bank, hasNext, portrait, aya, mode])
   const housing = useMemo(frame, [])
   useEffect(() => () => map.dispose(), [map])
   useEffect(() => () => housing.dispose(), [housing])

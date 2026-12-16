@@ -5,12 +5,13 @@ import { BackSide, Ray, Vector3, type Group, type Mesh } from 'three'
 import { createNight, exitLook, exitDelay } from './night'
 import { usePauseKey } from './PauseKey'
 import { useCues } from './sounds'
+import { SpecialWave } from './SpecialWave'
 import { Blast } from './Blast'
 import { Horde } from './Horde'
 import { NightHud } from './NightHud'
 import type { PlayProps } from './Harpo'
 
-export function DeadSignal({ bank, sound, invincible, stock, finish }: PlayProps) {
+export function DeadSignal({ bank, sound, mode, stock, finish }: PlayProps) {
   const { getLocalMovement } = useUsers()
   const camera = useThree((root) => root.camera)
   const { teleport } = useTeleport()
@@ -20,7 +21,7 @@ export function DeadSignal({ bank, sound, invincible, stock, finish }: PlayProps
   useEffect(() => {
     playCue.current = cue
   }, [cue])
-  const [game] = useState(() => createNight(bank, (event) => playCue.current(event), Math.random, invincible, stock))
+  const [game] = useState(() => createNight(bank, (event) => playCue.current(event), Math.random, mode, stock))
   const root = useRef<Group>(null)
   const trigger = useRef<Mesh>(null)
   const player = useMemo(() => new Vector3(), [])
@@ -75,6 +76,7 @@ export function DeadSignal({ bank, sound, invincible, stock, finish }: PlayProps
       </Interactable>
       <Horde state={game.state} />
       <Blast state={game.state} />
+      <SpecialWave state={game.state} />
       <NightHud state={game.state} player={player} />
     </group>
   )

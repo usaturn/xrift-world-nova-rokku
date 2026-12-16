@@ -2,14 +2,15 @@ import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, LinearFilter, SRGBColorSpace, Vector3 } from 'three'
 import { plate, surface, text, type Pen } from '../stream/art'
+import { drawSpecial } from './specialArt'
 import { coins } from './wallet'
 import {
-  bladePoints,
+  specialTitles,
+  specialTime,
   slashTime,
   nextWeapon,
   blastTime,
   exitDelay,
-  grenadeCapacity,
   grenadeGrade,
   magazine,
   switchLook,
@@ -28,7 +29,7 @@ const mint = '#6bffdf',
   violet = '#e39cff',
   cyan = '#70e4ff',
   gold = '#ffcb5f'
-const weaponNames = { pistol: 'ピストル', grenade: 'グレネード', blade: '光剣' }
+const weaponNames = { pistol: 'ピストル', grenade: 'グレネード', blade: '紫電' }
 const metal = ['#fc9c61', '#c4d4eb', gold, '#80ffff']
 const names = ['カッパー', 'シルバー', 'ゴールド', 'プラチナム']
 
@@ -120,10 +121,10 @@ function loadout(c: Pen, state: Night, mid: number, y: number) {
       : '判定 標準'
   text(c, area, mid + 116, y - 65, 19, accent, 98, true)
 
-  function row(at: number, active: boolean, name: string, count: string, color: string) {
+  function row(at: number, active: boolean, name: string, count: string, color: string, idle = '待機') {
     const fg = active ? ink : color
     plate(c, left + 6, at - 18, width - 12, 36, active ? color : '#15233b', 5)
-    text(c, active ? '使用中' : '待機', left + 44, at, 17, fg, 55, true)
+    text(c, active ? '使用中' : idle, left + 44, at, 17, fg, 55, true)
     text(c, name, left + 81, at, 21, fg, 103)
     text(c, count, mid + 89, at, 22, fg, 146, true)
   }
@@ -133,26 +134,17 @@ function loadout(c: Pen, state: Night, mid: number, y: number) {
       ? '∞ 貫通 ' + state.boost.toFixed(1) + '秒'
       : '残り ' + state.ammo + ' / ' + magazine + ' 発'
   row(y - 29, state.weapon === 'pistol', weaponNames.pistol, bullets, mint)
-  if (unlocked) {
-    row(
-      y + 11,
-      grenade,
-      weaponNames.grenade,
-      '残り ' + state.grenades + ' / ' + grenadeCapacity + ' 発',
-      state.grenades ? gold : '#ff9a9a',
-    )
-    if (grenade && state.blast.time)
-      plate(c, left + 7, y + 26, (width - 14) * (1 - state.blast.time / blastTime), 3, '#ff6417')
-  } else {
-    text(c, 'Lv.' + grenadeGrade + ' でグレネード解禁', mid, y + 11, 21, gold, 319, true)
-  }
   row(
-    y + 51,
-    blade,
-    weaponNames.blade + '  ' + bladePoints + '点/体',
-    '威力 ' + power + '   ' + reach.toFixed(1) + 'm',
-    cyan,
+    y + 11,
+    grenade,
+    weaponNames.grenade,
+    'あと ' + state.grenades + ' 回',
+    !unlocked ? '#a5b6ce' : state.grenades ? gold : '#ff9a9a',
+    !unlocked ? '未解禁' : state.grenades ? '待機' : '補充待ち',
   )
+  if (grenade && state.blast.time)
+    plate(c, left + 7, y + 26, (width - 14) * (1 - state.blast.time / blastTime), 3, '#ff6417')
+  row(y + 51, blade, weaponNames.blade, '威力 ' + power + '   ' + reach.toFixed(1) + 'm', cyan)
   if (blade && state.slash) plate(c, left + 7, y + 66, (width - 14) * (1 - state.slash / slashTime), 3, '#1970c4')
   const next = 'あと' + (pointsPerGrade - progress) + '点で' + (unlocked ? '補充' : '解禁')
   text(c, '上を向いて攻撃で切替', mid - 74, y + 88, 17, white, 178, true)
@@ -160,8 +152,8 @@ function loadout(c: Pen, state: Night, mid: number, y: number) {
 
   const change = state.grenadeChange
   if (change.time > 0) {
-    const spent = change.spent ? '1発消費' : ''
-    const supply = change.added ? change.added + '発補充' : !state.grenades ? 'ピストルに切替' : ''
+    const spent = change.spent ? '1回使用' : ''
+    const supply = change.added ? change.added + '回分補充' : !state.grenades ? 'ピストルに切替' : ''
     const detail = spent && supply ? spent + ' → ' + supply : spent || supply
     plate(c, left, y - 126, width, 38, '#35152bf5', 6)
     text(c, 'グレネード  ' + detail, mid, y - 107, 21, gold, width - 17, true)
@@ -225,6 +217,18 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   if (state.invincible) {
     plate(c, mid - 171, walletY + 65, 342, 33, '#3d103bef', 5)
     text(c, '∞ 無敵モード  /  下を向き攻撃で終了', mid, walletY + 82, 20, '#ffabd9', 321, true)
+  } else if (state.pistolSpecial) {
+    plate(c, mid - 171, walletY + 65, 342, 33, dark, 5)
+    text(
+      c,
+      'ピストルで毎回 ' + specialTitles[state.pistolSpecial],
+      mid,
+      walletY + 82,
+      20,
+      state.pistolSpecial === 'dance' ? violet : gold,
+      321,
+      true,
+    )
   }
   loadout(c, state, mid, h - (compact ? 195 : 131))
   if (state.paused) {
@@ -236,7 +240,7 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     text(c, 'スペースキー または 攻撃操作で再開', mid, h / 2 + 63, 22, gold, 410, true)
     return
   }
-  const top = walletY + (state.invincible ? 122 : 85)
+  const top = walletY + (state.invincible || state.pistolSpecial ? 122 : 85)
   const hasTitan = titanHealth(c, state, player, Math.max(330, mid), top)
   const grade = 'Lv.' + state.grade
   const message = danger
@@ -248,6 +252,12 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
         : state.intro
           ? 'WAVE  ' + state.wave
           : ''
+  if (state.special) {
+    const { kind, time } = state.special
+    const y = Math.min(h / 2 - 79, Math.max(top + (hasTitan ? 75 : 46), h * 0.325))
+    const width = compact ? Math.min(460, w - 210) : 510
+    drawSpecial(c, specialTitles[kind], kind === 'dance', 1 - time / specialTime, compact ? mid + 70 : mid, y, width)
+  }
   if (state.exitHold > 0) {
     plate(c, mid - 196, h / 2 - 42, 392, 84, dark, 10)
     text(
@@ -269,8 +279,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     text(c, prompt, mid, h / 2, 27, gold, 360, true)
     return
   }
-  if (message) {
-    const messageY = Math.max(top + (hasTitan ? 58 : 0), h * 0.32)
+  if (message && (!state.special || danger)) {
+    const messageY = state.special ? h / 2 + 60 : Math.max(top + (hasTitan ? 58 : 0), h * 0.32)
     plate(c, mid - 136, messageY - 25, 272, 50, danger ? red : dark, 6)
     text(c, message, mid, messageY, 30, state.upgraded && !danger ? gold : white, 250, true)
   }

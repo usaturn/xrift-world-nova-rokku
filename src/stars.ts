@@ -20,30 +20,58 @@ export const stars = Array.from({ length: 12 }, (_, row) =>
     // The two pavements begin half a series apart.
     const offset = side < 0 ? 0 : Math.floor(artists.length / 2)
     const { tile, name, points, inner, radius } = artists[(row + offset) % artists.length]
-    return { tile, points, inner, radius, aya: name === '結城あや', x: side * 2.27, z: 5 - row * 2.62 }
+    return { tile, name, points, inner, radius, aya: name === '結城あや', x: side * 2.27, z: 5 - row * 2.62 }
   }),
 ).flat()
 
-const ayaStars = stars.flatMap((star, index) => (star.aya ? [index] : []))
+type Artist = (typeof artists)[number]['name']
+const starsOf = (name: Artist) => stars.flatMap((star, index) => (star.name === name ? [index] : []))
+const litIn = (lit: ReadonlySet<number>, indices: readonly number[]) => indices.filter((index) => lit.has(index)).length
+
+const ayaStars = starsOf('結城あや')
 export const ayaTotal = ayaStars.length
-export const ayaCount = (lit: ReadonlySet<number>) => ayaStars.filter((index) => lit.has(index)).length
+export const ayaCount = (lit: ReadonlySet<number>) => litIn(lit, ayaStars)
+
+const blueberryStars = starsOf('ブルーベリー')
+const amadeusStars = starsOf('アマデウス')
+const quincyStars = starsOf('クインシー・ジョーンズ')
+
+export type StarMode = 'invincible' | 'dance' | 'finisher' | undefined
+
+// Every 結城あや star wins over the rest. The other modes need exactly their own stars lit.
+export function starMode(lit: ReadonlySet<number>): StarMode {
+  if (ayaTotal > 0 && ayaCount(lit) === ayaTotal) return 'invincible'
+  const blueberry = litIn(lit, blueberryStars)
+  if (blueberry > 0 && blueberry === blueberryStars.length && lit.size === blueberry) return 'finisher'
+  if (litIn(lit, amadeusStars) === 1 && litIn(lit, quincyStars) === 1 && lit.size === 2) return 'dance'
+  return undefined
+}
 
 type Feet = { x: number; y: number; z: number }
 
-// Include the short path between frames when walking. A teleport must not collect a whole street.
-export function lightStars(lit: ReadonlySet<number>, feet: Feet, previous?: Feet) {
-  if (Math.abs(feet.y) > 0.35 || lit.size === stars.length) return lit
+// Feet further than this above or below the pavement are off the stars.
+const reach = 0.35
+const radius2 = (starSize / 2) ** 2
+const onStar = (index: number, { x, y, z }: Feet) =>
+  Math.abs(y) <= reach && (stars[index].x - x) ** 2 + (stars[index].z - z) ** 2 <= radius2
+
+// Each step onto a star turns it on or off. Standing, moving on it or stepping off changes nothing.
+// Include the short path between frames when walking. A teleport must not toggle a whole street.
+export function lightStars(lit: ReadonlySet<number>, feet: Feet, previous?: Feet): ReadonlySet<number> {
+  if (Math.abs(feet.y) > reach) return lit
   const dx = (previous?.x ?? feet.x) - feet.x
   const dz = (previous?.z ?? feet.z) - feet.z
   const length2 = dx * dx + dz * dz
-  const walk = length2 > 0 && length2 < 4 && Math.abs(previous?.y ?? 0) <= 0.35
-  const radius = starSize / 2
+  const walk = length2 > 0 && length2 < 4 && Math.abs(previous?.y ?? 0) <= reach
+  let next: Set<number> | undefined
   for (let i = 0; i < stars.length; i++) {
-    if (lit.has(i)) continue
+    if (previous && onStar(i, previous)) continue
     const x = stars[i].x - feet.x,
       z = stars[i].z - feet.z
     const t = walk ? Math.min(1, Math.max(0, (dx * x + dz * z) / length2)) : 0
-    if ((x - dx * t) ** 2 + (z - dz * t) ** 2 <= radius * radius) return new Set(lit).add(i)
+    if ((x - dx * t) ** 2 + (z - dz * t) ** 2 > radius2) continue
+    next ??= new Set(lit)
+    if (!next.delete(i)) next.add(i)
   }
-  return lit
+  return next ?? lit
 }

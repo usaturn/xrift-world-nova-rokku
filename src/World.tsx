@@ -1,5 +1,5 @@
 import { StarLights } from './StarLights'
-import { ayaCount, lightStars } from './stars'
+import { lightStars } from './stars'
 import { PauseKey } from './harpo/PauseKey'
 import { useHarpo, lobby } from './harpo/Harpo'
 import { AdDrone, Skytree } from './Sky'
@@ -176,7 +176,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, arcade } = useHarpo(sound, position, scale, ayaCount(lit))
+  const { playing, arcade } = useHarpo(sound, position, scale, lit)
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position

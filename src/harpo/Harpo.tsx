@@ -1,7 +1,7 @@
 import { useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
-import { ayaTotal } from '../stars'
+import { ayaCount, starMode, type StarMode } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
@@ -12,7 +12,7 @@ export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 
 export type PlayProps = {
   bank: number
   sound: boolean
-  invincible: boolean
+  mode: StarMode
   stock?: number
   finish: (earned: number, stock?: number) => void
 }
@@ -33,21 +33,22 @@ const games: Game[] = [
     id: 'dead-signal',
     art: 'harpo/night.webp',
     subtitle: '六区封鎖',
-    instructions: '上を向いて攻撃で武器切替  /  光剣で倒すと得点3倍  /  一撃で終了',
+    instructions: '上を向いて攻撃で武器切替  /  紫電で倒すと得点3倍  /  一撃で終了',
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
   },
 ]
 
 // Game selection, wallet and placement belong to the arcade, outside individual runs.
-export function useHarpo(sound: boolean, position: Point, scale: number, aya: number) {
+export function useHarpo(sound: boolean, position: Point, scale: number, lit: ReadonlySet<number>) {
   const { teleport } = useTeleport()
   const [bank, setBank] = useState(0)
   // A new run restores the last remaining special charges for the selected game.
   const [stock, setStock] = useState<Record<string, number>>({})
   const [selected, select] = useState(0)
-  // Capture the unlock at the start. Finishing the collection mid-run affects the next game.
-  const [run, play] = useState<{ invincible: boolean } | null>(null)
+  // Only the stars at the start count. A change during play applies to the next run.
+  const mode = starMode(lit)
+  const [run, play] = useState<{ mode: StarMode } | null>(null)
   const game = games[selected]
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
@@ -55,24 +56,25 @@ export function useHarpo(sound: boolean, position: Point, scale: number, aya: nu
   }
   function start() {
     move(game.start)
-    play({ invincible: ayaTotal > 0 && aya === ayaTotal })
+    play({ mode })
   }
   function finish(earned: number, remaining?: number) {
     if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
     setBank((value) => value + earned)
     move(lobby)
     play(null)
-    record(earned, !!run?.invincible)
+    record(earned, run?.mode === 'invincible')
   }
   return {
     playing: !!run,
     arcade: run ? (
-      <game.Play invincible={run.invincible} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
+      <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
     ) : (
       <Launcher
         game={game}
         scores={scores}
-        aya={aya}
+        aya={ayaCount(lit)}
+        mode={mode}
         bank={bank}
         start={start}
         z={harpoZ}

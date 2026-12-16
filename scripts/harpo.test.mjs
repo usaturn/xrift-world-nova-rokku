@@ -13,7 +13,7 @@ import {
   slashTime,
 } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
-import { stars, ayaCount, ayaTotal, lightStars, starSize } from '../src/stars.ts'
+import { stars, ayaCount, ayaTotal, lightStars, starMode, starSize } from '../src/stars.ts'
 import { streets } from '../src/harpo/streets.ts'
 import { kiosks, walls } from '../src/layout.ts'
 
@@ -25,16 +25,18 @@ function step(game, seconds, at = player) {
   return returns
 }
 
-function launch(bank = 0, invincible = false, stock) {
+function launch(bank = 0, mode, stock, roll) {
   let seed = 17
+  let random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const game = createNight(
     bank,
     () => {},
-    () => (seed = (seed * 16807) % 2147483647) / 2147483647,
-    invincible,
+    () => random(),
+    mode,
     stock,
   )
   game.tick(player, 1 / 60)
+  if (roll) random = roll
   return game
 }
 
@@ -240,17 +242,27 @@ test('pavement inlays respond to crossing, ignore overflight and teleports, and 
   assert.equal(lightStars(lit, side(4), side(-4)), lit)
   lit = lightStars(lit, side(0.65), side(-0.65))
   assert.equal(ayaCount(lit), 1)
-  assert.equal(lightStars(lit, target), lit)
+  lit = lightStars(lit, target, side(0.65))
+  assert.equal(ayaCount(lit), 0)
+  assert.equal(lightStars(lit, target, target), lit)
+  assert.equal(lightStars(lit, side(0.65), target), lit)
+  lit = lightStars(lit, target, side(0.65))
   for (const star of aya.slice(1)) {
     assert.ok(ayaCount(lit) < ayaTotal)
     lit = lightStars(lit, place(star))
   }
   assert.equal(ayaCount(lit), ayaTotal)
+  const active = launch(0, starMode(lit))
+  assert.ok(active.state.invincible)
+  const off = lightStars(lit, target, side(-0.65))
+  assert.equal(ayaCount(off), ayaTotal - 1)
+  assert.ok(!launch(0, starMode(off)).state.invincible)
+  assert.ok(active.state.invincible)
   assert.equal(ayaCount(start), 0)
 })
 
 test('invincible play blocks repeated strikes, and a deliberate look down and interact ends the run just once', () => {
-  const game = launch(0, true)
+  const game = launch(0, 'invincible')
   const { state } = game
   for (let i = 0; i < 1500 && !state.shield; i++) game.tick(player, 1 / 60)
   assert.ok(state.shield)
@@ -309,6 +321,103 @@ const crowd = (game, ...places) => {
   places.forEach(([x, z], i) => Object.assign(zombies[i], { x, z, size: 1, speed: 0, health: 1 }))
   return zombies
 }
+
+const artist = (name) => stars.flatMap((star, i) => (star.name === name ? [i] : []))
+const berries = artist('ブルーベリー')
+const amadeus = artist('アマデウス')
+const quincy = artist('クインシー・ジョーンズ')
+
+test('only the exact pavement combinations grant a guaranteed pistol effect', () => {
+  const mode = (...indices) => starMode(new Set(indices))
+  assert.equal(mode(...berries), 'finisher')
+  assert.equal(mode(...berries.slice(1)), undefined)
+  assert.equal(mode(...berries, amadeus[0]), undefined)
+  for (const a of amadeus) for (const q of quincy) assert.equal(mode(a, q), 'dance')
+  assert.equal(mode(amadeus[0], amadeus[1]), undefined)
+  assert.equal(mode(amadeus[0], quincy[0], berries[0]), undefined)
+  assert.equal(mode(amadeus[0], quincy[0], quincy[1]), undefined)
+})
+
+test('a valid attack rolls once, with the lower one percent triggering the weapon special', () => {
+  for (const blade of [false, true]) {
+    const rolls = [0.01, 0.009999]
+    const game = launch(0, undefined, undefined, () => rolls.shift())
+    const { state } = game
+    const [near, rear, distant] = crowd(game, [1, -18], [1, -23], [1, -6])
+    near.health = 80
+    if (blade) game.fire(sky)
+    game.togglePause()
+    const ray = aim(player.x, player.z)
+    game.fire(ray)
+    game.togglePause()
+    game.fire(ray)
+    game.fire(ray)
+    assert.ok(near.health < 80 && !near.fall && !rear.fall && !distant.fall)
+    assert.equal(rolls.length, 1)
+    step(game, slashTime)
+    game.fire(ray)
+    assert.equal(rolls.length, 0)
+    assert.ok(near.fall)
+    assert.equal(!!rear.fall, blade)
+    assert.equal(!!distant.fall, !blade)
+    assert.equal(state.kills, 2)
+    assert.equal(state.score, blade ? 6 : 2)
+    const remaining = state.special.time
+    game.togglePause()
+    step(game, 2)
+    assert.equal(state.special.time, remaining)
+    game.togglePause()
+    step(game, 2)
+    assert.ok(!state.special)
+  }
+})
+
+test('the guaranteed finisher clears the visible 120 degree fan on each shot, including heavy targets', () => {
+  const game = launch(0, starMode(new Set(berries)), undefined, () => 0.8)
+  const { state } = game
+  const side = (degrees) => [
+    player.x + 1.7 * Math.sin((degrees * Math.PI) / 180),
+    player.z + 1.7 * Math.cos((degrees * Math.PI) / 180),
+  ]
+  const [left, right, outside, behind] = crowd(game, side(-60), side(60), side(60.1), side(180))
+  left.health = 24
+  const ammo = state.ammo
+  game.fire(aim(player.x, player.z))
+  assert.ok(left.fall && right.fall && !outside.fall && !behind.fall)
+  step(game, state.shotTime)
+  game.fire(new Ray(sky.origin.clone(), new Vector3(1, 0, 0)))
+  assert.ok(outside.fall && !behind.fall)
+  assert.equal(state.score, 3)
+  assert.equal(state.ammo, ammo - 2)
+  const [x, , z] = kiosks.adNorth
+  Object.assign(behind, { x, z: z + 1 })
+  step(game, state.shotTime)
+  game.fire(aim(x, z - 1))
+  assert.ok(!behind.fall)
+})
+
+test('the pair of stars gives the pistol a radial attack, without granting it to other weapons', () => {
+  const game = launch(pointsPerGrade, starMode(new Set([amadeus[1], quincy[2]])), undefined, () => 0.8)
+  const { state } = game
+  const [rear, side, far] = crowd(game, [1, -25], [-2, -20], [1, -5])
+  const shot = aim(player.x, player.z)
+  const stock = state.grenades
+  game.fire(sky)
+  game.fire(new Ray(sky.origin.clone(), new Vector3(0, -0.5, 1).normalize()))
+  assert.equal(state.grenades, stock - 1)
+  assert.ok(!state.special)
+  game.fire(sky)
+  game.fire(shot)
+  assert.ok(!state.special && !rear.fall)
+  game.fire(sky)
+  game.fire(shot)
+  assert.ok(rear.fall && side.fall && !far.fall)
+  assert.equal(state.score, 2)
+  step(game, state.shotTime)
+  far.z = -10
+  game.fire(shot)
+  assert.equal(state.score, 3)
+})
 
 test('leveling widens a near miss without reaching a zombie behind a sign', () => {
   const shot = aim(player.x, player.z, 1.03)
@@ -375,7 +484,7 @@ test('a blade upgrade applies to the next sweep, including reach, width and powe
   assert.ok(far.fall && wide.fall)
   assert.ok(hp - tough.health > damage * 2)
   assert.equal(state.score, 3 * state.kills)
-  const replay = launch(bank + state.score, false, state.grenades)
+  const replay = launch(bank + state.score, undefined, state.grenades)
   assert.equal(replay.state.grade, state.grade)
   assert.equal(replay.state.score, 0)
   crowd(replay, [1, -17.2])
@@ -440,7 +549,7 @@ test('cycling weapons skips locked grenades, consumes no rounds and keeps the pi
 })
 
 test('a grenade bursts on the first contact, scores the group once and refills on an upgrade', () => {
-  const game = launch(2 * pointsPerGrade - 2, false, 1)
+  const game = launch(2 * pointsPerGrade - 2, undefined, 1)
   const { state } = game
   const [target, near, far] = crowd(game, [1, -17], [-1, -17], [1, -10])
   near.health = 3
@@ -473,11 +582,11 @@ test('a wall impact only reaches enemies on the near side, even during boost', (
   game.fire(aim(x, z - 3, 1))
   assert.ok(near.fall && !behind.fall)
   assert.equal(state.grenades, before - 1)
-  assert.equal(launch(state.bank, false, state.grenades).state.grenades, before - 1)
+  assert.equal(launch(state.bank, undefined, state.grenades).state.grenades, before - 1)
 })
 
 test('floor impacts use the last charge and leave a usable pistol across retries', () => {
-  const game = launch(pointsPerGrade, false, 1)
+  const game = launch(pointsPerGrade, undefined, 1)
   const { state } = game
   const initial = state.weapon
   const [near, far] = crowd(game, [-1, -17], [1, -9])
@@ -486,7 +595,7 @@ test('floor impacts use the last charge and leave a usable pistol across retries
   assert.ok(near.fall && !far.fall)
   assert.equal(state.grenades, 0)
   assert.equal(state.weapon, initial)
-  const replay = launch(state.bank, false, state.grenades)
+  const replay = launch(state.bank, undefined, state.grenades)
   replay.fire(sky)
   assert.notEqual(replay.state.weapon, initial)
   replay.fire(sky)

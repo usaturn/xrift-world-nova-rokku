@@ -1,3 +1,4 @@
+import type { StarMode } from '../stars.ts'
 import { bladeStats, interval, weaponGrade } from './grades.ts'
 import { Ray, Vector3 } from 'three'
 import { inSweep, trace, withinBlast } from './hits.ts'
@@ -10,7 +11,13 @@ export const attackTime = 0.78
 export const gameOverTime = 2.4
 export const shotTime = 0.14
 export const slashTime = 0.46
-export const bladePoints = 3
+const bladePoints = 3
+export const specialTitles = { dance: '《死の舞踏》', finisher: '《とどめの一撃》' }
+type Special = keyof typeof specialTitles
+const specialChance = 0.01
+export const specialTime = 1.3
+export const danceRadius = 12
+const finisherFan = { reach: Infinity, halfAngle: Math.PI / 3 }
 const boostTime = 5
 export const grenadeGrade = 2
 export const grenadeCapacity = 3
@@ -40,6 +47,7 @@ export interface Zombie extends Ground {
   attack: number
   hit: number
   fall: number
+  vanish?: Special
 }
 type Weapon = 'pistol' | 'grenade' | 'blade'
 
@@ -64,6 +72,7 @@ export type Cue =
   | 'blast'
   | 'slash'
   | 'slice'
+  | Special
 export type Night = ReturnType<typeof createNight>['state']
 
 // All timers run on simulation time. Paused tabs cannot advance a whole attack in one frame.
@@ -71,9 +80,10 @@ export function createNight(
   bank: number,
   cue: (event: Cue) => void,
   random = Math.random,
-  invincible = false,
+  mode?: StarMode,
   stock?: number,
 ) {
+  const invincible = mode === 'invincible'
   const map = streets()
   const state = {
     zombies: [] as Zombie[],
@@ -89,6 +99,8 @@ export function createNight(
     kills: 0,
     bank,
     invincible,
+    pistolSpecial: mode === 'invincible' ? undefined : mode,
+    special: null as { kind: Special; time: number; x: number; z: number; yaw: number } | null,
     shield: 0,
     exitHold: 0,
     upgraded: 0,
@@ -180,7 +192,9 @@ export function createNight(
     cue('wave')
   }
 
-  function kill(z: Zombie) {
+  function kill(z: Zombie, vanish?: Special) {
+    z.health = 0
+    z.vanish = vanish
     z.attack = 0
     z.fall = dissolve
     state.kills++
@@ -198,7 +212,7 @@ export function createNight(
         }
         state.grenades = grenadeCapacity
       }
-      cue('grade')
+      if (!vanish) cue('grade')
     }
     state.reward += points
     if (!state.boost) {
@@ -212,7 +226,7 @@ export function createNight(
         return
       }
     }
-    if (state.reward === points) cue('kill')
+    if (!vanish && state.reward === points) cue('kill')
   }
 
   function togglePause() {
@@ -227,6 +241,20 @@ export function createNight(
     z.health -= damage
     if (z.health <= 0) kill(z)
     else if (state.weapon !== 'blade') cue('hurt')
+  }
+
+  function unleash(kind: Special, ray: Ray) {
+    const { x, z } = ray.origin
+    const yaw = Math.atan2(ray.direction.x, ray.direction.z)
+    state.special = { kind, time: specialTime, x, z, yaw }
+    cue(kind)
+    for (const target of zombies) {
+      if (target.fall) continue
+      const inside =
+        kind === 'dance' ? Math.hypot(target.x - x, target.z - z) <= danceRadius : inSweep(ray, target, finisherFan)
+      if (inside) kill(target, kind)
+    }
+    if (state.reward) state.hit = 0.55
   }
 
   function fire(ray: Ray) {
@@ -250,9 +278,10 @@ export function createNight(
     state.hit = 0
     state.reward = 0
     if (state.weapon === 'blade') {
-      const stats = bladeStats(state.grade)
       state.slash = slashTime
       state.swings++
+      if (random() < specialChance) return unleash('dance', ray)
+      const stats = bladeStats(state.grade)
       cue('slash')
       for (const z of zombies) {
         if (!inSweep(ray, z, stats)) continue
@@ -262,8 +291,8 @@ export function createNight(
       if (state.hit) cue('slice')
       return
     }
-    const { hits, surface } = trace(ray, zombies, state.grade)
     if (grenade) {
+      const { hits, surface } = trace(ray, zombies, state.grade)
       const distance = hits[0]?.distance ?? surface
       if (!Number.isFinite(distance)) return
       // Keep the centre just outside the wall, so only the exposed side is affected.
@@ -282,15 +311,21 @@ export function createNight(
       return
     }
 
-    cue('shot')
+    // Each accepted shot rolls once, including misses. A guaranteed mode replaces that roll.
+    const special = state.pistolSpecial ?? (random() < specialChance ? 'finisher' : undefined)
     if (!state.boost) state.ammo--
-    const piercing = state.boost > 0
-    const damage = state.grade >= 3 ? 2 : 1
-    let remaining = piercing ? Infinity : state.grade >= 4 ? 2 : 1
-    for (const { z, head } of hits) {
-      state.hit = 0.23
-      damageZombie(z, head || piercing ? 3 : damage)
-      if (--remaining === 0) break
+    if (special) unleash(special, ray)
+    else {
+      cue('shot')
+      const { hits } = trace(ray, zombies, state.grade)
+      const piercing = state.boost > 0
+      const damage = state.grade >= 3 ? 2 : 1
+      let remaining = piercing ? Infinity : state.grade >= 4 ? 2 : 1
+      for (const { z, head } of hits) {
+        state.hit = 0.23
+        damageZombie(z, head || piercing ? 3 : damage)
+        if (--remaining === 0) break
+      }
     }
     state.flash = state.shotTime
     if (!state.ammo) state.reload = state.reloadTime
@@ -360,6 +395,10 @@ export function createNight(
 
   function advance(player: Player, dt: number) {
     map.follow(player)
+    if (state.special) {
+      state.special.time -= dt
+      if (state.special.time <= 0) state.special = null
+    }
     state.grenadeChange.time = Math.max(0, state.grenadeChange.time - dt)
     state.slash = Math.max(0, state.slash - dt)
     state.blast.time = Math.max(0, state.blast.time - dt)

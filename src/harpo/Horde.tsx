@@ -610,8 +610,16 @@ function crowd() {
         // The titan's eyes burn violet and its trim pulses upward like rising miasma.
         if(surface > 4.5 && surface < 5.5) c = mix(vec3(2.2,.1,.06), vec3(1.5,.45,2.8), titan) * (.8 + .3 * sin(time * 6. + seed * 40.));
         else if(surface > 5.5 && surface < 6.5) c = tint * (1.2 + mix(.25 * sin(time * 3. + pos.y * 8.), .6 * sin(time * 4. - pos.y * 10.), titan));
-        c += vec3(1.,.018,.025) * status.y;
-        if(status.z > 0.) c = mix(c, tint * 2., smoothstep(0., .4, status.z));
+        if(status.y < 0.) {
+          // Special kills scatter upwards in alternating bands of light.
+          float stripe = .5 + .5 * sin(pos.y * 24. + status.z * 18. + seed * 12.);
+          vec3 glow = status.y < -1.5 ? mix(vec3(1.,.12,.01),vec3(1.,.9,.18),stripe)
+                                        : mix(vec3(.56,.04,1.),vec3(.08,1.,.85),stripe);
+          c = glow * (.8 + rim * 2.) + vec3(smoothstep(.84,1.,noise));
+        } else {
+          c += vec3(1.,.018,.025) * status.y;
+          if(status.z > 0.) c = mix(c, tint * 2., smoothstep(0., .4, status.z));
+        }
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
       }`,
@@ -653,11 +661,13 @@ function crowd() {
     const step = Math.sin(z.stride),
       phase = Math.cos(z.stride)
     const seed = hash(z.id)
-    status.setRGB(g.kind + seed * 0.9, z.hit ? 1 : strike, fall)
+    // Negative values distinguish special effects from the usual hit flash (0..1).
+    const flash = z.vanish === 'dance' ? -1 : z.vanish === 'finisher' ? -2 : z.hit ? 1 : strike
+    status.setRGB(g.kind + seed * 0.9, flash, fall)
     // The stance leg stays planted, so the hips dip as the stride opens.
     const height = 0.78 * Math.cos(g.stride * step) - 0.006
-    base.position.set(z.x, (height - fall * 0.65) * z.size, z.z)
-    base.rotation.set(-fall * 1.3 - z.hit, z.yaw, step * 0.05 * g.sway, 'YXZ')
+    base.position.set(z.x, (height + (z.vanish ? fall * fall : -fall * 0.65)) * z.size, z.z)
+    base.rotation.set(z.vanish ? 0 : -fall * 1.3 - z.hit, z.yaw, step * 0.05 * g.sway, 'YXZ')
     base.scale.set(z.size * g.wide, z.size, z.size)
     base.updateMatrix()
     const pitch = g.lean + 0.03 * Math.cos(z.stride * 2) + strike * 0.22 - fall * 0.2

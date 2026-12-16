@@ -65,6 +65,22 @@ const tones: Record<Cue, Note[]> = {
     [1760, 2637, 0.07, 0.045],
     [2637, 2637, 0.22, 0.04, 0.05],
   ],
+  // Dance of death: a soft swell under a minor arpeggio that sways down and up as it climbs.
+  dance: [
+    [220, 330, 0.5, 0.035],
+    [659, 784, 0.16, 0.035, 0.04],
+    [988, 880, 0.16, 0.03, 0.13],
+    [1319, 1175, 0.18, 0.03, 0.22],
+    [1760, 1976, 0.32, 0.025, 0.31],
+  ],
+  // Finishing blow: a quick rising cut that opens into a ringing golden major chord.
+  finisher: [
+    [392, 784, 0.08, 0.05],
+    [131, 98, 0.24, 0.05, 0.06],
+    [1047, 1047, 0.34, 0.035, 0.06],
+    [1319, 1319, 0.38, 0.03, 0.08],
+    [1568, 1568, 0.42, 0.025, 0.1],
+  ],
 }
 
 const levels: Partial<Record<Cue, number>> = {
