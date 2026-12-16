@@ -4,9 +4,10 @@ import catalog from './catalog.json'
 declare const __STREAM_MUSIC__: Record<string, Pick<Track, 'path' | 'lyrics'>>
 
 const artists: Record<string, string> = catalog.artists
-const local = catalog.tracks.flatMap(({ id, ...track }) => {
+const credits: Record<string, Track['credit']> = catalog.credits
+const local = catalog.tracks.flatMap(({ id, credit, ...track }) => {
   const file = __STREAM_MUSIC__[id]
-  return file ? [{ id, ...track, bio: artists[track.artist], ...file }] : []
+  return file ? [{ id, ...track, credit: credits[credit], bio: artists[track.artist], ...file }] : []
 })
 
 // A checkout without the licensed recordings can still audition the house band.

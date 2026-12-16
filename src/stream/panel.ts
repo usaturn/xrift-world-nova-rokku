@@ -1,5 +1,6 @@
 import { aqua, brand, ice, ink, mist, plate, rose, sleeve, surface, text, type Pen } from './art.ts'
 import type { Deck, Track } from './deck.ts'
+import { drawStory } from './notes.ts'
 
 export const width = 1440,
   height = 1024
@@ -260,16 +261,20 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     line('アーティストを選び、曲名を押してから再生します。', 428, 31)
     line('好きな曲をマイリストに追加して、矢印で並べ替え。', 480, 31, aqua)
     line('試聴もリストも自分専用。退場するとリストは消えます。', 536, 29, mist)
+  } else if (view === 'about') {
+    sleeve(c, 577, 270, 90, track.id)
+    text(c, track.artist, 691, 288, 28, rose, 472)
+    if (track.credit) text(c, track.credit.year + '年', 1185, 288, 27, '#ffdb92', 180)
+    text(c, track.title, 689, 337, 43, aqua, 670)
+    plate(c, 577, 373, 782, 2, '#36506a')
+    drawStory(c, track.story, 577, 383, 785, 195, 32)
   } else {
-    const about = view === 'about'
-    const art = about ? track : tracks[songs[0]]
     const count = number(songs.length) + (songs.length === 1 ? ' TRACK' : ' TRACKS')
-    sleeve(c, 579, 274, 130, art.id)
-    text(c, about ? track.artist : 'ARTIST   /   ' + count, 735, 309, 30, rose, 620)
-    text(c, about ? track.title : track.artist, 733, 368, 49, aqua, 621)
+    sleeve(c, 579, 274, 130, tracks[songs[0]].id)
+    text(c, 'ARTIST   /   ' + count, 735, 309, 30, rose, 620)
+    text(c, track.artist, 733, 368, 49, aqua, 621)
     plate(c, 577, 422, 776, 2, '#25354d')
-    const body = about ? track.story : track.bio
-    body.split('\n').forEach((s, i) => line(s, 457 + i * 45, 34))
+    track.bio.split('\n').forEach((s, i) => line(s, 457 + i * 45, 34))
   }
   if (chosen) {
     const index = playlist.indexOf(selected)

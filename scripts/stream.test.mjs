@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCanvas } from '@napi-rs/canvas'
 import { createDeck } from '../src/stream/deck.ts'
-import { readLyrics, layoutLyrics, lyricPosition, lyricRows } from '../src/stream/lyrics.ts'
+import { readLyrics, layoutLyrics, lyricPosition, lyricRows, songOverlay } from '../src/stream/lyrics.ts'
 import { drawPanel, width, height } from '../src/stream/panel.ts'
+import { drawNotes } from '../src/stream/notes.ts'
+import catalog from '../src/stream/catalog.json' with { type: 'json' }
 
 function setup(artistCount = 1) {
   const tracks = Array.from({ length: 16 }, (_, i) => ({
@@ -208,6 +210,32 @@ test('Markdown fallback preserves all lines and stays on the manually selected l
   const rows = lyricRows(lyrics, lyricPosition(lyrics, 120, 7))
   assert.equal(rows[2].state, 'past')
   assert.equal(rows[3].state, 'upcoming')
+  assert.equal(songOverlay(lyrics, 120), null)
+})
+
+test('the intro and credits crossfade around the vocals, not during breaks or a long final note', () => {
+  const song = readLyrics('[00:15]first<00:16>\n[00:30]last<00:43>', '')
+  const at = (time) => songOverlay(song, time)
+  assert.equal(at(0).kind, 'intro')
+  assert.equal(at(10).opacity, 1)
+  assert.ok(at(12.2).opacity > at(12.6).opacity && at(12.6).opacity > 0)
+  assert.equal(at(14), null)
+  assert.equal(at(24), null)
+  assert.equal(at(42.99), null)
+  assert.equal(at(43.2).kind, 'credits')
+  assert.ok(at(43.2).opacity > 0 && at(43.2).opacity < at(43.6).opacity)
+  assert.equal(at(45).opacity, 1)
+  assert.equal(at(30), null)
+  assert.equal(at(0).kind, 'intro')
+})
+
+test('immediate vocals skip the intro and untagged credits follow the end of the highlight', () => {
+  const song = readLyrics('[00:00]last', '')
+  assert.equal(songOverlay(song, 0), null)
+  for (const t of [1, 7, 9]) {
+    const done = lyricPosition(song, t, 0).finished === song.length
+    assert.equal(songOverlay(song, t)?.kind === 'credits', done)
+  }
 })
 
 test('lyric colors follow cue boundaries even when the drum has not moved or the listener seeks', () => {
@@ -322,6 +350,32 @@ test('single repeat rewinds without a reload and a late end cannot restart a sto
   assert.equal(starts, 2)
 })
 
+test('playing a listed song from either browser starts the loop at that song and respects later mode changes', async () => {
+  const { deck } = setup()
+  for (const i of [2, 7, 3]) {
+    deck.select(i)
+    deck.toggleTrack()
+  }
+  await deck.play(4)
+  assert.equal(deck.state.mode, 'random')
+  deck.select(7)
+  assert.equal(deck.state.mode, 'random')
+  await deck.play(deck.state.selected)
+  assert.equal(deck.state.mode, 'playlist')
+  await deck.ended()
+  assert.equal(deck.state.current, 3)
+  deck.setMode('one')
+  deck.pause()
+  await deck.play(deck.state.current)
+  await deck.ended()
+  assert.equal(deck.state.current, 3)
+  deck.browse(true)
+  deck.select(2)
+  await deck.play(deck.state.selected)
+  await deck.ended()
+  assert.equal(deck.state.current, 7)
+})
+
 test('playlist edits are personal, silent, reorderable, and control the next song across wraparound', async () => {
   const { deck, requests } = setup()
   for (const i of [3, 10, 1]) {
@@ -388,6 +442,23 @@ test('short cues and seeks keep rotation bounded and settle exactly on each star
   assert.equal(pos(1.15), 1)
   assert.equal(pos(2), 2)
   assert.equal(pos(0), 0)
+})
+
+test('every catalog entry has a credit and both overlays fit below the heading in a shallow viewport', () => {
+  const layout = layoutLyrics(375, 450)
+  const c = createCanvas(layout.width, layout.height).getContext('2d')
+  const draw = c.fillText.bind(c)
+  c.fillText = (text, x, y, width) => {
+    const bounds = c.measureText(text)
+    assert.ok(y >= bounds.actualBoundingBoxAscent)
+    assert.ok(y + bounds.actualBoundingBoxDescent <= layout.drum)
+    draw(text, x, y, width)
+  }
+  for (const track of catalog.tracks) {
+    const credit = catalog.credits[track.credit]
+    assert.ok(credit?.source && credit.year, track.id)
+    for (const kind of ['intro', 'credits']) drawNotes(c, { ...track, credit }, layout, kind)
+  }
 })
 
 test('console adds tracks, opens the playlist and reorders it before starting audio', async () => {

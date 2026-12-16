@@ -3,11 +3,9 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, SRGBColorSpace, Vector2, type ShaderMaterial } from 'three'
 import { aqua, rose, surface, type Pen } from './art'
 import type { Track } from './deck'
-import { lyricPosition, lyricRows, visibleLines, type LyricLayout, type LyricPosition } from './lyrics'
+import { lyricPosition, lyricRows, songOverlay, visibleLines, type LyricLayout, type LyricPosition } from './lyrics'
+import { drawNotes, sans, serif } from './notes'
 
-const serif =
-  'Georgia, "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif'
-const sans = '"Avenir Next", "Trebuchet MS", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif'
 const rowHeight = 1.65
 
 function layer(width: number, height: number) {
@@ -129,19 +127,23 @@ export function LyricHud({
 }) {
   const { width: w, height: h } = useThree((state) => state.size)
   const material = useRef<ShaderMaterial>(null)
+  const notes = useRef<ShaderMaterial>(null)
   const hud = useMemo(() => {
-    const { width, drum, header, left, top, size } = layout
+    const { width, height, drum, header, left, top, size } = layout
     const { pen, map } = layer(width, size * rowHeight * visibleLines)
-    const label = layer(width, header)
+    const label = layer(width, height)
     heading(label.pen, track, layout)
     const x = (2 * left + width) / w - 1
     return {
       pen,
       map,
-      label: label.map,
+      label,
+      overlay: null as 'intro' | 'credits' | null,
       titleUniforms: {
         image: { value: label.map },
-        origin: { value: new Vector2(x, 1 - (2 * top + header) / h) },
+        origin: { value: new Vector2(x, 1 - (2 * top + height) / h) },
+        boundary: { value: drum / height },
+        opacity: { value: 0 },
       },
       center: -1,
       active: -1,
@@ -149,6 +151,7 @@ export function LyricHud({
       uniforms: {
         image: { value: map },
         offset: { value: 0 },
+        opacity: { value: 1 },
         extent: { value: new Vector2(width / w, drum / h) },
         origin: { value: new Vector2(x, 1 - (2 * (top + header) + drum) / h) },
       },
@@ -157,13 +160,24 @@ export function LyricHud({
   useEffect(
     () => () => {
       hud.map.dispose()
-      hud.label.dispose()
+      hud.label.map.dispose()
     },
     [hud],
   )
   useFrame(() => {
-    if (!material.current) return
-    const position = lyricPosition(track.lyrics, audio.currentTime, manualLine)
+    if (!material.current || !notes.current) return
+    const time = audio.currentTime
+    const overlay = songOverlay(track.lyrics, time)
+    if (overlay && overlay.kind !== hud.overlay) {
+      drawNotes(hud.label.pen, track, layout, overlay.kind)
+      hud.label.map.needsUpdate = true
+      hud.overlay = overlay.kind
+    }
+    const opacity = overlay?.opacity ?? 0
+    notes.current.uniforms.opacity.value = opacity
+    material.current.uniforms.opacity.value = 1 - opacity
+    if (opacity === 1) return
+    const position = lyricPosition(track.lyrics, time, manualLine)
     const { line, active, finished } = position
     const center = Math.round(line)
     if (hud.center !== center || hud.active !== active || hud.finished !== finished) {
@@ -178,8 +192,9 @@ export function LyricHud({
   return (
     <group renderOrder={1000}>
       <mesh name="stream-song" frustumCulled={false} raycast={() => {}} renderOrder={1001}>
-        <planeGeometry args={[(2 * layout.width) / w, (2 * layout.header) / h]} />
+        <planeGeometry args={[(2 * layout.width) / w, (2 * layout.height) / h]} />
         <shaderMaterial
+          ref={notes}
           uniforms={hud.titleUniforms}
           transparent
           depthTest={false}
@@ -192,9 +207,11 @@ export function LyricHud({
             gl_Position=vec4(origin+position.xy,0.,1.);
           }`}
           fragmentShader={`uniform sampler2D image;
+          uniform float boundary, opacity;
           varying vec2 st;
           void main(){
             gl_FragColor=texture2D(image,st);
+            if(st.y < boundary) gl_FragColor.a*=opacity;
             #include <colorspace_fragment>
           }`}
         />
@@ -222,11 +239,12 @@ export function LyricHud({
           gl_Position=vec4(origin+extent*drum,0.,1.);
         }`}
           fragmentShader={`uniform sampler2D image;
+        uniform float opacity;
         varying vec2 st;
         varying float fade;
         void main(){
           gl_FragColor=texture2D(image,st);
-          gl_FragColor.a*=fade;
+          gl_FragColor.a*=fade*opacity;
           #include <colorspace_fragment>
         }`}
         />
