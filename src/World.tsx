@@ -29,6 +29,7 @@ import { Instruments } from './Instruments'
 import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
+import { WalkCursor } from './WalkCursor'
 
 export interface WorldProps {
   position?: Point
@@ -296,6 +297,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <Directions />
       <Stream face={face} />
       {arcade}
+      {!playing && <WalkCursor />}
       {!playing && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />

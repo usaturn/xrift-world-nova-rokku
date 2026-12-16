@@ -124,6 +124,39 @@ async function worldServer(local = {}) {
   })
 }
 
+test('the walk cursor lets the center ray through and hides only while in VR', async () => {
+  const { createElement: h } = await import('react')
+  const { createRoot, extend } = await import('@react-three/fiber')
+  const three = await import('three')
+  extend(three)
+  const vite = await worldServer()
+  const root = createRoot({})
+  const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
+  try {
+    const { WalkCursor } = await vite.ssrLoadModule('/src/WalkCursor.tsx')
+    await root.configure({
+      size: { width: 800, height: 600, top: 0, left: 0 },
+      frameloop: 'never',
+      gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
+    })
+    const { scene, advance } = root.render(h(WalkCursor)).getState()
+    const cursor = scene.getObjectByProperty('isMesh', true)
+    advance(0)
+    assert.ok(cursor.visible)
+    const ray = new three.Raycaster(new three.Vector3(0, 0, 1), new three.Vector3(0, 0, -1))
+    assert.equal(ray.intersectObject(scene).length, 0)
+    xr.isPresenting = true
+    advance(1)
+    assert.ok(!cursor.visible)
+    xr.isPresenting = false
+    advance(2)
+    assert.ok(cursor.visible)
+  } finally {
+    root.unmount()
+    await vite.close()
+  }
+})
+
 test('weather, clothing and arcade shaders update between frames without a React re-render', async () => {
   const { createElement: h, Fragment } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
