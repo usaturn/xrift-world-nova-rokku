@@ -8,19 +8,30 @@ export const sans = '"Avenir Next", "Trebuchet MS", "Hiragino Kaku Gothic ProN",
 
 // The console and HUD have different aspect ratios. Keep Latin words and
 // Japanese punctuation with their neighbours when fitting the same story.
-function wrap(c: Pen, story: string, width: number) {
+function wrap(c: Pen, story: string, width: number, em: number) {
   const rows: string[] = []
   for (const paragraph of story.split('\n')) {
-    let line = ''
     const units = paragraph.match(/[「『（“]*(?:[A-Za-z0-9◎]+|.)[、。！？」』）”ぁぃぅぇぉゃゅょっァィゥェォャュョッー]*/gu) ?? []
-    for (const unit of units) {
-      if (line && c.measureText(line + unit).width > width) {
-        rows.push(line.trimEnd())
-        line = ''
+    const widths = units.map((unit) => c.measureText(unit).width)
+    // Minimize the squared unused space across all lines, including the last.
+    // Prefer a break after punctuation when the lengths are otherwise similar.
+    const cost = Array<number>(units.length + 1).fill(Infinity)
+    const next: number[] = []
+    cost[units.length] = 0
+    for (let start = units.length - 1; start >= 0; start--) {
+      let space = width
+      for (let end = start; end < units.length; end++) {
+        space -= widths[end]
+        if (space < 0 && end > start) break
+        const penalty = /[、。]$/.test(units[end]) ? 0 : em ** 2
+        const score = space ** 2 + penalty + cost[end + 1]
+        if (score < cost[start]) {
+          cost[start] = score
+          next[start] = end + 1
+        }
       }
-      line += unit
     }
-    rows.push(line.trimEnd())
+    for (let i = 0; i < units.length; i = next[i]) rows.push(units.slice(i, next[i]).join('').trimEnd())
   }
   return rows
 }
@@ -37,21 +48,42 @@ export function drawStory(c: Pen, story: string, x: number, y: number, w: number
   c.save()
   c.textAlign = 'left'
   c.textBaseline = 'middle'
-  c.fillStyle = '#fff5e3'
-  let lines: string[]
-  let leading: number
-  do {
-    c.font = 'bold ' + size + 'px ' + serif
-    lines = wrap(c, story, w)
-    leading = size * (hud ? 1.5 : 1.4)
-    size--
-  } while (lines.length * leading > h && size > 0)
-  const top = y + (h - (lines.length - 1) * leading) / 2
-  lines.forEach((line, i) => {
-    const baseline = top + i * leading
-    if (hud) hudText(c, line, x, baseline, w)
-    else c.fillText(line, x, baseline, w)
-  })
+  const split = story.indexOf('。') + 1 || story.length
+  const opening = story.slice(0, split)
+  const body = story.slice(split).trimStart()
+  const accent = c.createLinearGradient(x, 0, x + w, 0)
+  accent.addColorStop(0, '#72ffed')
+  accent.addColorStop(0.5, '#d6c5ff')
+  accent.addColorStop(1, '#ff9fbf')
+
+  // Fit the two typefaces together so the opening never crowds out the rest.
+  for (let em = size; em > 0; em--) {
+    const titleFont = 'italic 700 ' + em * 1.08 + 'px ' + serif
+    const bodyFont = '600 ' + em * 0.94 + 'px ' + sans
+    c.font = titleFont
+    const lead = wrap(c, opening, w, em)
+    c.font = bodyFont
+    const lines = body ? wrap(c, body, w, em) : []
+    const leading = em * (hud && em >= 12 ? 1.5 : 1.35)
+    const gap = body ? em * 0.34 : 0
+    const height = leading * (lead.length + lines.length) + gap
+    if (height > h && em > 1) continue
+
+    let baseline = y + (h - height + leading) / 2
+    const drawLine = (line: string) => {
+      if (hud) hudText(c, line, x, baseline, w)
+      else c.fillText(line, x, baseline, w)
+      baseline += leading
+    }
+    c.font = titleFont
+    c.fillStyle = accent
+    lead.forEach(drawLine)
+    baseline += gap
+    c.font = bodyFont
+    c.fillStyle = '#f1efff'
+    lines.forEach(drawLine)
+    break
+  }
   c.restore()
 }
 

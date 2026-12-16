@@ -460,11 +460,13 @@ test('the HUD leaves the area above short notes and credits transparent', () => 
   }
 })
 
-test('every catalog entry has a credit and both overlays fit below the heading in a shallow viewport', () => {
+test('the full story and credits fit below the heading in a shallow viewport', () => {
   const layout = layoutLyrics(375, 450)
   const c = createCanvas(layout.width, layout.height).getContext('2d')
   const draw = c.fillText.bind(c)
+  let rendered = ''
   c.fillText = (text, x, y, width) => {
+    rendered += text
     const bounds = c.measureText(text)
     assert.ok(y >= bounds.actualBoundingBoxAscent)
     assert.ok(y + bounds.actualBoundingBoxDescent <= layout.drum)
@@ -473,7 +475,10 @@ test('every catalog entry has a credit and both overlays fit below the heading i
   for (const track of catalog.tracks) {
     const credit = catalog.credits[track.credit]
     assert.ok(credit?.source && credit.year, track.id)
-    for (const kind of ['intro', 'credits']) drawNotes(c, { ...track, credit }, layout, kind)
+    rendered = ''
+    drawNotes(c, { ...track, credit }, layout, 'intro')
+    assert.equal(rendered.replace(/\s/g, ''), track.story.replace(/\s/g, ''))
+    drawNotes(c, { ...track, credit }, layout, 'credits')
   }
 })
 
