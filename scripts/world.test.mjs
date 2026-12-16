@@ -42,6 +42,7 @@ test('walk from spawn to the lookouts, terminals, club, passage and shops withou
   // Walk through the doorway to within arm’s length of the calibration lens.
   assert.ok(reached.has([-6.6 * 5, -20 * 5].join(',')), 'blocked optical workshop')
   assert.ok(reached.has([6.6 * 5, 10 * 5].join(',')), 'blocked guitar shop')
+  assert.ok(reached.has([4.8 * 5, 7.6 * 5].join(',')), 'blocked pavement beside the guitar display')
   for (const [x, z] of machines) {
     // Stand square to the cabinet at arm's length and approach either side of the display.
     for (const offset of [-0.55, 0, 0.55]) {
@@ -185,6 +186,29 @@ test('all district meshes have finite coordinates and valid surface indices', as
       assert.equal(corners.length, 4, name)
       return corners
     }
+    await t.test('the gate and subway signs read the same from both directions', async () => {
+      const { Mesh, MeshBasicMaterial, Raycaster } = await import('three')
+      const material = new MeshBasicMaterial()
+      const signs = new Mesh(batches.signs, material)
+      const objects = [signs, new Mesh(batches.solid, material)]
+      for (const [x, y, z] of [
+        [-3.47, 2.65, -5],
+        [3.47, 2.65, -5],
+        [-4.06, 2.28, 6.4],
+      ]) {
+        // Sample off centre, over the gate posts, to catch occluded or mirrored lettering.
+        const read = (side, offset) => {
+          const eye = new Vector3(x + side * offset, y, z + side * 1.5)
+          const hit = new Raycaster(eye, new Vector3(0, 0, -side), 0, 2).intersectObjects(objects)[0]
+          assert.ok(hit?.object === signs, 'blank sign from ' + eye.toArray())
+          return hit.uv
+        }
+        for (const offset of [-0.32, 0.32]) {
+          assert.ok(read(1, offset).distanceTo(read(-1, offset)) < 1e-6, 'mismatched faces at ' + [x, y, z])
+        }
+      }
+      material.dispose()
+    })
     await t.test('each musician has a visible inlay on both pavements', async () => {
       const { DoubleSide, Mesh, MeshBasicMaterial, Raycaster } = await import('three')
       const mat = new MeshBasicMaterial({ side: DoubleSide })

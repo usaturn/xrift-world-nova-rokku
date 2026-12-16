@@ -129,7 +129,7 @@ export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
   c.restore()
 }
 
-export function direction(turn: boolean) {
+export function direction(label: string, angle: number) {
   const c = surface(1024, 320)
   plate(c, 0, 0, 1024, 320, '#30394a')
   plate(c, 7, 7, 1010, 306, ink, 16)
@@ -142,9 +142,9 @@ export function direction(turn: boolean) {
   c.scale(1.39, 1.39)
   brand(c, 0, 0)
   c.restore()
-  text(c, turn ? '無料試聴　右手の店内へ' : '無料試聴　最初の角を右へ', 58, 245, 48, ice, 625)
+  text(c, '無料試聴　' + label, 58, 245, 48, ice, 625)
   c.translate(848, 160)
-  if (!turn) c.rotate(-Math.PI / 4)
+  c.rotate(angle)
   c.shadowColor = rose
   c.shadowBlur = 28
   c.strokeStyle = rose

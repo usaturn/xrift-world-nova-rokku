@@ -12,8 +12,8 @@ export const machines = [
 ] as const
 // Place the bags against the same end wall, clear of the promenade and ticket gates.
 export const riversideBags: Wall = [-9.12, 0.32, 15.81, 0.99, 0.64, 0.75]
-// Tuck the power cabinet beside the pillar, clear of the guitar display.
-export const guitarCabinet: Wall = [4.81, 0.58, 7.23, 0.45, 1.16, 0.96]
+// Opposite end of the promenade, along the east wall.
+export const riversideCabinet: Wall = [9.35, 0.58, 14.22, 0.45, 1.16, 0.96]
 // Shops with a condenser shelf above the lightbox. Shared by the wall, lamps and models.
 export const shelves = [
   [-1, 0],
@@ -79,13 +79,13 @@ export const walls: Wall[] = [
   [4.32, 1.4, 3.67, 2.47, 2.8, 4.23],
   [-3.53, 0.32, -8.86, 0.67, 0.64, 0.57],
   ...machines.map(([x, z]): Wall => [x, 1.05, z, 1, 2.1, 1.65]),
-  // Deliveries, refuse and switch cabinets against the shop fronts.
+  // Deliveries, refuse and switch cabinets along the street and promenade.
   [4.18, 0.45, 6.08, 1.65, 0.9, 0.92],
   [-4.89, 0.54, 12.04, 0.72, 1.08, 1.62],
   riversideBags,
   [4.93, 0.31, -10.82, 0.68, 0.62, 0.63],
   [4.87, 0.31, -13.2, 0.62, 0.62, 0.66],
-  guitarCabinet,
+  riversideCabinet,
   [5.11, 0.58, -5.747, 0.45, 1.16, 0.96],
   [5.12, 1.14, kiosks.band[2], 0.38, 2.28, 2.18],
   [10.62, 0.798, kiosks.mix[2], 0.87, 1.596, 1.31],

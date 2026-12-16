@@ -22,8 +22,17 @@ function useMap(image: HTMLCanvasElement) {
   return map
 }
 
+function SignFace({ label, angle, back = false }: { label: string; angle: number; back?: boolean }) {
+  const map = useMap(useMemo(() => direction(label, angle), [label, angle]))
+  return (
+    <mesh position-z={back ? -0.07 : 0} rotation-y={back ? Math.PI : 0}>
+      <planeGeometry args={[1, 0.3125]} />
+      <meshBasicMaterial map={map} toneMapped={false} />
+    </mesh>
+  )
+}
+
 function Sign({ turn, position }: { turn: boolean; position: Point }) {
-  const map = useMap(useMemo(() => direction(turn), [turn]))
   const size = turn ? 3.45 : 2.05
   return (
     <group position={position} scale={size}>
@@ -31,10 +40,8 @@ function Sign({ turn, position }: { turn: boolean; position: Point }) {
         <boxGeometry args={[1.02, 0.333, 0.062]} />
         <meshBasicMaterial color="#172635" />
       </mesh>
-      <mesh>
-        <planeGeometry args={[1, 0.3125]} />
-        <meshBasicMaterial map={map} toneMapped={false} />
-      </mesh>
+      <SignFace label={turn ? '右手の店内へ' : '最初の角を右へ'} angle={turn ? 0 : -Math.PI / 4} />
+      <SignFace back label={turn ? '左手の店内へ' : '左後方の店内へ'} angle={turn ? Math.PI : (3 * Math.PI) / 4} />
     </group>
   )
 }

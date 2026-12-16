@@ -42,6 +42,7 @@ function passage(c: City) {
   b.box(-4.26, 2.91, 3.51, 2.5, 0.2, 5.47, steel)
   for (const z of [1.7, 3.85, 5.73]) b.box(-4.26, 2.79, z, 1.68, 0.09, 0.21, '#c7ffff')
   c.panel('station', -4.06, 2.28, 6.5, 2.14, 0.63, 0, cyan)
+  c.signs.card(-4.06, 2.28, 6.305, 2.14, 0.63, Math.PI, 'station')
   for (let j = 0; j < 3; j++) {
     const x = -5.17 + j * 0.89
     b.box(x, 0.57, 6, 0.18, 1.14, 0.5, steel)
@@ -145,7 +146,7 @@ export function venue(c: City) {
     b.box(5.035, 0.41, z, 0.03, 0.49, 0.034, s === 1 ? cyan : red)
     b.box(s * 1.26, 3.79, -4.71, 0.08, 0.6, 0.09, steel)
   }
-  b.box(-1.93, 1.96, 4.46, 0.16, 0.92, 0.13, steel)
+  b.box(-1.93, 1.8, 4.53, 0.16, 0.6, 0.1, steel)
   for (const s of [-1, 1]) {
     b.box(10, 2, -2 + s * 2.8, 9.2, 4.1, 0.34, black)
     for (let x = 6; x <= 14; x++) {
@@ -164,6 +165,9 @@ export function venue(c: City) {
   c.panel('stream', 5.34, 3.52, -2.38, 4.02, 0.88, -side, cyan)
   c.panel('web', 5.02, 2.71, 0.13, 1.24, 0.45, -side)
   c.ads.card(11.81, 3.43, -2, 3.17, 0.67, -side, 'ghost')
-  c.panel('walk', -3.47, 2.65, -4.6, 1.85, 0.49)
-  c.panel('line', 3.47, 2.65, -4.6, 1.85, 0.49)
+  // Mount a panel on each side of the thick gate posts.
+  for (const [z, yaw] of [[-4.6, 0], [-5.36, Math.PI]]) {
+    c.panel('walk', -3.47, 2.65, z, 1.85, 0.49, yaw)
+    c.panel('line', 3.47, 2.65, z, 1.85, 0.49, yaw)
+  }
 }
