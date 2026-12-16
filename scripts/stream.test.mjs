@@ -5,11 +5,11 @@ import { createDeck } from '../src/stream/deck.ts'
 import { readLyrics, layoutLyrics, lyricPosition, lyricRows } from '../src/stream/lyrics.ts'
 import { drawPanel, width, height } from '../src/stream/panel.ts'
 
-function setup() {
+function setup(artistCount = 1) {
   const tracks = Array.from({ length: 16 }, (_, i) => ({
     id: 'record-' + i,
     title: 'song ' + i,
-    artist: 'artist',
+    artist: 'artist ' + (i % artistCount),
     bio: '',
     story: '',
     path: 'song-' + i + '.ogg',
@@ -29,10 +29,73 @@ function setup() {
   return { tracks, requests, audio, deck }
 }
 
+test('only the selected artist’s tracks appear and selecting one opens its story without starting playback', () => {
+  const { deck, tracks, requests } = setup(5)
+  const pen = createCanvas(width, height).getContext('2d')
+  const keys = () => drawPanel(tracks, deck, true, true, pen).keys
+  const entries = (prefix) => keys().filter((k) => k.id.startsWith(prefix))
+  assert.equal(entries('track-').length, 0)
+  assert.equal(entries('artist-').length, new Set(tracks.map((t) => t.artist)).size)
+  for (const artist of entries('artist-')) {
+    artist.press()
+    const name = tracks[deck.state.selected].artist
+    assert.equal(deck.state.screen, 'artist')
+    assert.ok(!keys().some((k) => k.id === 'play' || k.id === 'toggle-track'))
+    const songs = entries('track-')
+    assert.equal(songs.length, tracks.filter((t) => t.artist === name).length)
+    for (const song of songs) {
+      song.press()
+      assert.equal(deck.state.screen, 'track')
+      assert.equal(tracks[deck.state.selected].artist, name)
+    }
+    keys()
+      .find((k) => k.id === 'catalog')
+      .press()
+  }
+  assert.deepEqual(requests, [])
+})
+
+test('returning to the artist directory and automatic advance leave the opened profile intact', async () => {
+  const { deck } = setup(5)
+  await deck.play(0)
+  deck.browse(false)
+  deck.openArtist(0)
+  await deck.ended()
+  assert.notEqual(deck.state.current, 0)
+  assert.equal(deck.state.screen, 'artist')
+  assert.equal(deck.state.selected, 0)
+})
+
+test('returning from a song restores the artist page even when recordings are interleaved', () => {
+  const { deck, tracks } = setup(9)
+  const pen = createCanvas(width, height).getContext('2d')
+  const keys = () => drawPanel(tracks, deck, true, true, pen).keys
+  keys()
+    .find((k) => k.id === 'next-list')
+    .press()
+  const artists = () => keys().filter((k) => k.id.startsWith('artist-'))
+  const page = artists().map((k) => k.id)
+  artists()[0].press()
+  keys()
+    .filter((k) => k.id.startsWith('track-'))
+    .at(-1)
+    .press()
+  keys()
+    .find((k) => k.id === 'catalog')
+    .press()
+  assert.deepEqual(
+    artists().map((k) => k.id),
+    page,
+  )
+})
+
 test('list navigation reaches every track including the last partial page without starting playback', () => {
   const { deck, tracks, requests } = setup()
   const pen = createCanvas(width, height).getContext('2d')
   const keys = () => drawPanel(tracks, deck, true, true, pen).keys
+  keys()
+    .find((k) => k.id.startsWith('artist-'))
+    .press()
   const seen = new Set()
   for (let i = 0; i < tracks.length; i++) {
     const page = keys()
@@ -57,6 +120,7 @@ test('list navigation reaches every track including the last partial page withou
 
 test('a guest can browse but none of the displayed controls load an audio file', async () => {
   const { deck, tracks, requests } = setup()
+  deck.select(0)
   deck.toggleTrack()
   const pen = createCanvas(width, height).getContext('2d')
   const { keys } = drawPanel(tracks, deck, true, false, pen)
@@ -215,7 +279,7 @@ test('editing a list during a track change keeps focus, even if the new track is
   deck.browse(true)
   await deck.ended()
   assert.equal(deck.state.selected, 2)
-  assert.equal(deck.state.browsingList, true)
+  assert.equal(deck.state.screen, 'playlist')
   deck.setMode('playlist')
   await deck.ended()
   assert.equal(deck.state.current, 2)
@@ -290,7 +354,8 @@ test('the drum clears the reticle and phone controls as the viewport changes', (
     [320, 568],
     [568, 320],
   ]) {
-    const { left, top, width, height } = layoutLyrics(w, h)
+    const { left, top, width, height, header, drum } = layoutLyrics(w, h)
+    assert.ok(header > 0 && drum > header && header + drum <= height)
     assert.ok(left >= 0 && left + width <= w)
     assert.ok(top >= 0 && top + height <= h)
     assert.ok(left > w / 2 || top > h / 2)
@@ -317,6 +382,10 @@ test('console adds tracks, opens the playlist and reorders it before starting au
     assert.ok(key, id)
     return key.press()
   }
+  press('artist-0')
+  press('track-0')
+  press('profile')
+  press('about')
   press('toggle-track')
   press('track-2')
   press('toggle-track')

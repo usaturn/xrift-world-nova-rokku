@@ -14,10 +14,10 @@ export type DeckState = {
   selected: number
   current: number | null
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'error'
-  view: 'guide' | 'about'
+  view: 'guide' | 'profile' | 'about'
   mode: 'random' | 'one' | 'playlist'
   playlist: number[]
-  browsingList: boolean
+  screen: 'artists' | 'artist' | 'track' | 'playlist'
   lyricsVisible: boolean
   manualLine: number
   volume: number
@@ -31,13 +31,23 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     view: 'guide',
     mode: 'random',
     playlist: [],
-    browsingList: false,
+    screen: 'artists',
     manualLine: 0,
     lyricsVisible: true,
     volume: 6,
   }
   let attempt = 0
   const all = tracks.map((_, i) => i)
+  // Use the first available recording as the artist's anchor, never as
+  // an implicit playback choice. Playlist order is independent of this index.
+  const byArtist = new Map<string, number[]>()
+  for (const i of all) {
+    const name = tracks[i].artist
+    const songs = byArtist.get(name)
+    if (songs) songs.push(i)
+    else byArtist.set(name, [i])
+  }
+  const artists = [...byArtist.values()].map((songs) => songs[0])
   const history: number[] = []
   let upcoming: number[] = []
 
@@ -79,19 +89,23 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
   }
   function stop() {
     release()
-    update({ current: null, manualLine: 0, status: 'idle', view: 'about' })
+    update({ current: null, manualLine: 0, status: 'idle' })
   }
   function fail() {
     release()
-    update({ current: null, manualLine: 0, status: 'error', view: 'about' })
+    update({ current: null, manualLine: 0, status: 'error' })
   }
   async function start(index: number, action: 'play' | 'skip' | 'automatic' | 'list') {
     // A failed/aborted play() may settle after a different song has started.
     const request = ++attempt
     const change = index !== state.current
     const restart = action !== 'play'
-    const { selected, current, browsingList, playlist } = state
-    const follow = action !== 'automatic' || (selected === current && (!browsingList || playlist.includes(index)))
+    const { selected, current, screen, playlist } = state
+    const inList = screen === 'playlist' && playlist.includes(index)
+    // Resume and unattended track changes should not interrupt browsing.
+    const readingCurrent = state.view === 'about' && selected === current && (screen === 'track' || inList)
+    const follow = action === 'automatic' ? readingCurrent : restart || change
+    const nextScreen = action === 'list' || inList ? 'playlist' : 'track'
     if (change) {
       audio.pause()
       audio.src = baseUrl + tracks[index].path
@@ -100,7 +114,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
       current: index,
       selected: follow ? index : state.selected,
       mode: action === 'list' ? 'playlist' : state.mode,
-      browsingList: action === 'list' || (browsingList && (!follow || playlist.includes(index))),
+      screen: follow ? nextScreen : screen,
       manualLine: change || restart ? 0 : state.manualLine,
       view: follow ? 'about' : state.view,
       status: 'loading',
@@ -143,7 +157,8 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     update({ mode })
   }
   function toggleTrack() {
-    const { selected, browsingList, mode } = state
+    const { selected, screen, mode } = state
+    const browsingList = screen === 'playlist'
     const playlist = [...state.playlist]
     const i = playlist.indexOf(selected)
     if (i < 0) playlist.push(selected)
@@ -153,7 +168,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     update({
       playlist,
       mode: empty && mode === 'playlist' ? 'random' : mode,
-      browsingList: browsingList && !empty,
+      screen: browsingList && empty ? 'track' : screen,
       selected: browsingList && !empty ? playlist[Math.min(i, playlist.length - 1)] : selected,
     })
   }
@@ -169,12 +184,21 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     get state() {
       return state
     },
-    select: (selected: number) => update({ selected, view: 'about' }),
+    artists,
+    songsBy: (index: number) => byArtist.get(tracks[index].artist)!,
+    openArtist: (selected: number) => update({ selected, screen: 'artist', view: 'profile' }),
+    select: (selected: number) =>
+      update({ selected, screen: state.screen === 'playlist' ? 'playlist' : 'track', view: 'about' }),
     browse: (browsingList: boolean) => {
       const { selected, playlist } = state
       if (browsingList && !playlist.length) return
-      update({ browsingList, selected: browsingList && !playlist.includes(selected) ? playlist[0] : selected })
+      update({
+        screen: browsingList ? 'playlist' : 'artists',
+        view: browsingList ? 'about' : 'guide',
+        selected: browsingList && !playlist.includes(selected) ? playlist[0] : selected,
+      })
     },
+    artistPage: (selected: number) => update({ selected, screen: 'artists', view: 'guide' }),
     toggleTrack,
     move,
     setMode,

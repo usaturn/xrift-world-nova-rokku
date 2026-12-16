@@ -57,12 +57,19 @@ const sleeveColors: Record<string, [string, string, string]> = {
   'midnight-cruise': ['#151049', '#135ed4', '#9afcff'],
   'cross-the-line': ['#290463', '#676aff', '#62ffcc'],
   'sora-ni-sasagu-live': ['#82246d', '#f68440', '#ffefba'],
+  'cucumber-pudding-aya': ['#ca1967', '#fba899', '#fff9a6'],
+  'move-on': ['#280606', '#ab3c00', '#fff2b7'],
+  rip: ['#1a234b', '#736482', '#f1eaff'],
+  'sora-ni-sasagu': ['#225a91', '#f99591', '#fff3d3'],
+  'towa-no-uta': ['#28259a', '#af82ff', '#fff0c8'],
+  'wake-up-the-dead': ['#2c1036', '#9617cb', '#c0ff8c'],
+  'woman-from-mars': ['#711331', '#d75121', '#ffbc78'],
 }
 export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
   c.save()
   c.translate(x, y)
   c.scale(size / 160, size / 160)
-  const night = id === 'red-moon' || id === 'Street' || id === 'midnight-cruise'
+  const night = ['red-moon', 'Street', 'midnight-cruise', 'sora-ni-sasagu', 'move-on'].includes(id)
   const [start, end, accent] =
     sleeveColors[id] ?? (night ? ['#3e123a', '#ff4262', '#ff9367'] : ['#032669', '#1bdfd0', aqua])
   const sky = c.createLinearGradient(0, 0, 120, 160)
@@ -83,7 +90,7 @@ export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
     }
     plate(c, -45, -26, 3, 64, ink)
     plate(c, -51, 0, 15, 9, ink)
-  } else if (id === 'blakk-blade' || id === 'cross-the-line') {
+  } else if (['blakk-blade', 'cross-the-line', 'wake-up-the-dead'].includes(id)) {
     c.rotate(0.49)
     for (let i = -1; i <= 1; i++) {
       const offset = i * 26
@@ -98,7 +105,7 @@ export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
       c.closePath()
       c.fill()
     }
-  } else if (id === 'cd-love' || id === 'cucumber-pudding') {
+  } else if (['cd-love', 'cucumber-pudding', 'cucumber-pudding-aya'].includes(id)) {
     c.strokeStyle = accent
     c.lineWidth = 3
     for (const r of [24, 35, 43, 51]) {

@@ -37,7 +37,10 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
   const keys: Key[] = []
   const state = deck.state
   const { selected, current, view, status, volume, lyricsVisible, manualLine } = state
-  const { mode, playlist, browsingList } = state
+  const { mode, playlist, screen } = state
+  const browsingList = screen === 'playlist'
+  const directory = screen === 'artists'
+  const chosen = browsingList || screen === 'track'
   const active = current === null ? null : tracks[current]
   const playing = status === 'playing' || status === 'loading'
   const track = tracks[selected]
@@ -108,44 +111,54 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     )
   } else text(c, 'リストループ', 1296, 78, 27, mist, 168, true)
 
-  const list = browsingList ? playlist : tracks.map((_, i) => i)
-  const position = list.indexOf(selected)
-  const listStart = Math.floor(position / 3) * 3
-  const slice = list.slice(listStart, listStart + 3)
-  const rowHeight = list.length > 3 ? 118 : Math.floor(440 / slice.length)
+  const songs = deck.songsBy(selected)
+  const list = directory ? deck.artists : browsingList ? playlist : songs
+  const position = list.indexOf(directory ? songs[0] : selected)
+  const paged = list.length > (directory ? 6 : 4)
+  const perPage = paged ? (directory ? 4 : 3) : list.length
+  const listStart = Math.floor(position / perPage) * perPage
+  const rowHeight = Math.min(176, Math.floor((paged ? 354 : 434) / perPage))
   plate(c, 54, 161, 476, 514, ink, 12)
   key(
     'catalog',
-    '全曲を表示',
+    'アーティスト一覧',
     66,
     171,
-    181,
+    229,
     62,
     () => deck.browse(false),
-    '全曲  ' + number(tracks.length),
-    !browsingList ? aqua : '',
-    29,
+    directory ? 'アーティスト' : '◀ 歌手一覧',
+    directory ? aqua : '',
+    30,
   )
   if (playlist.length) {
     key(
       'list',
       'プレイリストを表示',
-      258,
+      306,
       171,
-      260,
+      212,
       62,
       () => deck.browse(true),
-      'マイリスト  ' + number(playlist.length),
+      'マイリスト ' + number(playlist.length),
       browsingList ? aqua : '',
-      29,
+      28,
     )
-  } else text(c, 'マイリスト  00', 388, 202, 29, mist, 243, true)
-  slice.forEach((id, i) => {
+  } else text(c, 'マイリスト 00', 412, 202, 28, mist, 195, true)
+  list.slice(listStart, listStart + perPage).forEach((id, i) => {
     const item = tracks[id]
-    const picked = selected === id
     const y = 249 + i * rowHeight
-    const h = Math.min(rowHeight - 12, 208)
-    const size = Math.min(h - 24, 126)
+    const h = rowHeight - 12
+    const size = Math.min(h - 14, 126)
+    const picked = chosen && selected === id
+    if (directory) {
+      key('artist-' + id, item.artist + ' の紹介と曲一覧', 66, y, 452, h, () => deck.openArtist(id), '')
+      sleeve(c, 78, y + (h - size) / 2, size, item.id)
+      text(c, item.artist, 92 + size, y + h / 2, 33, ice, 330 - size)
+      text(c, number(deck.songsBy(id).length) + ' 曲', 433, y + h / 2, 24, aqua, 68)
+      if (active?.artist === item.artist) plate(c, 67, y + 6, 5, h - 12, rose, 2)
+      return
+    }
     key('track-' + id, item.title + ' の紹介', 66, y, 452, h, () => deck.select(id), '', picked ? aqua : '')
     sleeve(c, 80, y + (h - size) / 2, size, item.id)
     const order = playlist.indexOf(id)
@@ -154,52 +167,62 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
       text(c, number(order + 1), 102, y + (h - size) / 2 + 16, 23, aqua, 38, true)
     }
     const left = 96 + size
-    text(c, item.title, left, y + h * 0.39, 35, picked ? ink : ice, 500 - left)
-    text(c, item.artist, left, y + h * 0.66, 30, picked ? ink : mist, 460 - left)
-    if (current === id) plate(c, 478, y + h * 0.66 - 9, 18, 18, rose, 9)
+    // In the artist's own list the second line can carry a version or subtitle.
+    const split = browsingList ? -1 : item.title.search(/ (?:- |\()/)
+    const title = split < 0 ? item.title : item.title.slice(0, split)
+    const detail = split < 0 ? item.artist : item.title.slice(split + 1)
+    text(c, title, left, y + h * 0.38, 34, picked ? ink : ice, 500 - left)
+    text(c, detail, left, y + h * 0.7, 26, picked ? ink : mist, (current === id ? 460 : 500) - left)
+    if (current === id) plate(c, 478, y + h * 0.7 - 9, 18, 18, rose, 9)
   })
-  if (list.length > 3) {
-    key(
-      'prev-list',
-      '前の曲一覧',
-      66,
-      605,
-      137,
-      58,
-      () => deck.select(list[listStart ? listStart - 3 : Math.floor((list.length - 1) / 3) * 3]),
-      '◀  前へ',
-      '',
-      29,
-    )
-    text(c, listStart / 3 + 1 + ' / ' + Math.ceil(list.length / 3), 292, 634, 28, mist, 130, true)
-    key(
-      'next-list',
-      '次の曲一覧',
-      381,
-      605,
-      137,
-      58,
-      () => deck.select(list[listStart + 3 >= list.length ? 0 : listStart + 3]),
-      '次へ  ▶',
-      '',
-      29,
-    )
+  if (paged) {
+    const pages = Math.ceil(list.length / perPage)
+    const page = listStart / perPage
+    const turn = (step: number) => {
+      const first = list[((page + step + pages) % pages) * perPage]
+      if (directory) deck.artistPage(first)
+      else if (browsingList) deck.select(first)
+      else deck.openArtist(first)
+    }
+    key('prev-list', '前のページ', 66, 605, 137, 58, () => turn(-1), '◀  前へ', '', 29)
+    text(c, page + 1 + ' / ' + pages, 292, 634, 28, mist, 130, true)
+    key('next-list', '次のページ', 381, 605, 137, 58, () => turn(1), '次へ  ▶', '', 29)
   }
 
   const x = 552
   const manual = active?.lyrics[0]?.time === null && lyricsVisible && active.lyrics.length > 1
-  key('guide', '案内', x, 161, manual ? 130 : 204, 76, () => deck.show('guide'), '案内', view === 'guide' ? aqua : '')
-  key(
-    'about',
-    '歌手・曲紹介',
-    manual ? 695 : 769,
-    161,
-    manual ? 193 : 296,
-    76,
-    () => deck.show('about'),
-    manual ? '曲紹介' : '歌手・曲紹介',
-    view === 'about' ? aqua : '',
-  )
+  const guide = directory || view === 'guide'
+  if (directory) {
+    text(c, 'STREAM    /    LISTENING GUIDE', x + 12, 199, 31, aqua, manual ? 310 : 480)
+  } else {
+    key('guide', '案内', x, 161, manual ? 120 : 148, 76, () => deck.show('guide'), '案内', guide ? aqua : '', 31)
+    const left = manual ? 683 : 712
+    key(
+      'profile',
+      '歌手紹介',
+      left,
+      161,
+      manual ? 101 : 170,
+      76,
+      () => deck.show('profile'),
+      manual ? '歌手' : '歌手紹介',
+      view === 'profile' ? aqua : '',
+      31,
+    )
+    if (chosen)
+      key(
+        'about',
+        '曲紹介',
+        manual ? 794 : 894,
+        161,
+        manual ? 95 : 170,
+        76,
+        () => deck.show('about'),
+        manual ? '楽曲' : '曲紹介',
+        view === 'about' ? aqua : '',
+        31,
+      )
+  }
   if (manual) {
     key('prev-line', '歌詞を戻す', 901, 161, 88, 76, () => deck.goToLyric(Math.max(0, manualLine - 1)), '◀')
     key(
@@ -231,58 +254,80 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
   }
   plate(c, x, 255, 834, 330, '#0b1727', 9)
   const line = (s: string, y: number, size = 34, color = ice) => text(c, s, 577, y, size, color, 785)
-  if (view === 'guide') {
+  if (guide) {
     line('六区の夜を、もう一度。', 305, 48)
     line('街を彩った伝説の名曲を、無料でご試聴ください。', 363, 32, rose)
-    line('左で選曲して再生。次の曲はランダムに流れます。', 428, 31)
+    line('アーティストを選び、曲名を押してから再生します。', 428, 31)
     line('好きな曲をマイリストに追加して、矢印で並べ替え。', 480, 31, aqua)
     line('試聴もリストも自分専用。退場するとリストは消えます。', 536, 29, mist)
   } else {
-    line(track.artist, 284, 36, aqua)
-    const paragraph = (value: string, top: number) => {
-      value.split('\n').forEach((s, i) => line(s, top + i * 35, 30))
-    }
-    paragraph(track.bio, 326)
-    line(track.title, 448, 36, rose)
-    paragraph(track.story, 490)
+    const about = view === 'about'
+    const art = about ? track : tracks[songs[0]]
+    const count = number(songs.length) + (songs.length === 1 ? ' TRACK' : ' TRACKS')
+    sleeve(c, 579, 274, 130, art.id)
+    text(c, about ? track.artist : 'ARTIST   /   ' + count, 735, 309, 30, rose, 620)
+    text(c, about ? track.title : track.artist, 733, 368, 49, aqua, 621)
+    plate(c, 577, 422, 776, 2, '#25354d')
+    const body = about ? track.story : track.bio
+    body.split('\n').forEach((s, i) => line(s, 457 + i * 45, 34))
   }
-  const index = playlist.indexOf(selected)
-  const toggle = index < 0 ? '＋ マイリストに追加' : '− マイリストから削除'
-  key('toggle-track', toggle, x, 600, 333, 75, deck.toggleTrack, toggle, '', 30)
-  if (index > 0) key('up', 'リストで上へ移動', 897, 600, 91, 75, () => deck.move(-1), '↑', '', 43)
-  else text(c, '↑', 942, 637, 43, mist, 70, true)
-  if (index >= 0 && index < playlist.length - 1)
-    key('down', 'リストで下へ移動', 1000, 600, 91, 75, () => deck.move(1), '↓', '', 43)
-  else text(c, '↓', 1045, 637, 43, mist, 70, true)
+  if (chosen) {
+    const index = playlist.indexOf(selected)
+    const toggle = index < 0 ? '＋ マイリストに追加' : '− マイリストから削除'
+    key('toggle-track', toggle, x, 600, 333, 75, deck.toggleTrack, toggle, '', 30)
+    if (index > 0) key('up', 'リストで上へ移動', 897, 600, 91, 75, () => deck.move(-1), '↑', '', 43)
+    else text(c, '↑', 942, 637, 43, mist, 70, true)
+    if (index >= 0 && index < playlist.length - 1)
+      key('down', 'リストで下へ移動', 1000, 600, 91, 75, () => deck.move(1), '↓', '', 43)
+    else text(c, '↓', 1045, 637, 43, mist, 70, true)
+  } else {
+    const hint = directory ? '◀  アーティストを選択' : '◀  曲を選んで紹介を表示'
+    text(c, hint, x + 14, 638, 34, aqua, 508)
+  }
   if (allowed && playlist.length)
     key('play-list', 'リストの先頭からループ再生', 1103, 600, 283, 75, deck.playList, '▶ リスト再生', '', 32)
   else text(c, '▶ リスト再生', 1244, 637, 32, mist, 260, true)
 
   plate(c, 54, 698, 1332, 162, ink, 12)
-  const cue = { idle: '選択中', loading: '読込中', playing: '再生中', paused: '一時停止', error: '再生エラー' }[status]
-  text(c, cue, 82, 749, 34, status === 'error' ? rose : aqua, 193)
-  text(c, (active ?? track).title, 288, 749, 44, ice, 640)
-  text(c, (active ?? track).artist, 975, 749, 33, mist, 378)
+  const target = chosen ? selected : current
+  const display = active ?? (chosen ? track : null)
+  if (display) {
+    const cue = { idle: '選択中', loading: '読込中', playing: '再生中', paused: '一時停止', error: '再生エラー' }[
+      status
+    ]
+    text(c, cue, 82, 749, 34, status === 'error' ? rose : aqua, 193)
+    text(c, display.title, 288, 749, 44, ice, 640)
+    text(c, display.artist, 975, 749, 33, mist, 378)
+  } else {
+    text(c, 'MUSIC  ARCHIVE', 82, 749, 36, ice, 400)
+    text(c, deck.artists.length + ' ARTISTS    /    ' + tracks.length + ' TRACKS', 535, 749, 32, mist, 820)
+  }
   if (!allowed) {
     text(c, '試聴するにはXRiftにログインしてください。', width / 2, 934, 34, aqua, 1250, true)
     return { canvas: c.canvas, keys }
   }
-  key('previous', '前の曲を再生', 54, 887, 123, 95, () => deck.skip(-1), 'I◀')
-  const pause = selected === current && playing
-  const action = pause ? '一時停止' : selected === current ? '再開' : '選択曲を再生'
-  key(
-    pause ? 'pause' : 'play',
-    action,
-    189,
-    887,
-    337,
-    95,
-    pause ? deck.pause : () => deck.play(selected),
-    (pause ? 'Ⅱ   ' : '▶   ') + action,
-    pause ? rose : aqua,
-  )
-  key('stop', '停止', 538, 887, 134, 95, deck.stop, '■')
-  key('next', '次の曲を再生', 684, 887, 123, 95, () => deck.skip(1), '▶I')
+  if (target !== null) {
+    key('previous', '前の曲を再生', 54, 887, 123, 95, () => deck.skip(-1), 'I◀')
+    const pause = target === current && playing
+    const action = pause ? '一時停止' : target === current ? '再開' : '選択曲を再生'
+    key(
+      pause ? 'pause' : 'play',
+      action,
+      189,
+      887,
+      337,
+      95,
+      pause ? deck.pause : () => deck.play(target),
+      (pause ? 'Ⅱ   ' : '▶   ') + action,
+      pause ? rose : aqua,
+    )
+    key('stop', '停止', 538, 887, 134, 95, deck.stop, '■')
+    key('next', '次の曲を再生', 684, 887, 123, 95, () => deck.skip(1), '▶I')
+  } else {
+    text(c, '01    ARTIST', 72, 934, 30, directory ? aqua : mist)
+    text(c, '›     02    TRACK', 311, 934, 30, directory ? mist : aqua)
+    text(c, '›     03    PLAY', 591, 934, 30, mist)
+  }
   key('quieter', '音量を下げる', 862, 887, 104, 95, () => deck.adjust(-1), '−', '', 50)
   text(c, 'VOL    ' + volume * 10 + '%', 1123, 912, 31, ice, 280, true)
   for (let i = 0; i < 10; i++) plate(c, 993 + 27 * i, 946, 21, 21, i < volume ? (i >= 8 ? rose : aqua) : ink, 3)
