@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, SRGBColorSpace, Vector2, type ShaderMaterial } from 'three'
 import { aqua, rose, surface, type Pen } from './art'
 import type { Track } from './deck'
-import { lyricPosition, lyricRows, visibleLines, type LyricLayout } from './lyrics'
+import { lyricPosition, lyricRows, visibleLines, type LyricLayout, type LyricPosition } from './lyrics'
 
 const serif =
   'Georgia, "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif'
@@ -26,8 +26,17 @@ function layer(width: number, height: number) {
 }
 
 // Slant the entire line, including Japanese glyphs without an italic face.
-function lettering(c: Pen, text: string, x: number, y: number, width: number, color: string | CanvasGradient) {
+function lettering(
+  c: Pen,
+  text: string,
+  x: number,
+  y: number,
+  width: number,
+  color: string | CanvasGradient,
+  opacity = 1,
+) {
   c.save()
+  c.globalAlpha = opacity
   c.translate(x, y)
   c.transform(1, 0, -0.19, 1, 0, 0)
   c.shadowBlur = 6
@@ -70,7 +79,7 @@ function heading(c: Pen, track: Track, { width, size, stacked, header }: LyricLa
 
 // Only upload new text when a word or its highlight changes. The shader
 // rotates the strip independently of the fixed artist and title.
-function paint(c: Pen, track: Track, layout: LyricLayout, center: number, active: number) {
+function paint(c: Pen, track: Track, layout: LyricLayout, position: LyricPosition) {
   const { width, size } = layout
   const step = size * rowHeight
   c.clearRect(0, 0, width, visibleLines * step)
@@ -78,22 +87,17 @@ function paint(c: Pen, track: Track, layout: LyricLayout, center: number, active
   light.addColorStop(0, '#fffbe1')
   light.addColorStop(0.48, '#ffe888')
   light.addColorStop(1, '#ff9979')
-  lyricRows(track.lyrics, center).forEach((cue, i) => {
-    if (!cue) return
-    const on = cue === track.lyrics[active]
+  const colors = { active: light, past: '#bcbcbc', upcoming: '#82edff' }
+  lyricRows(track.lyrics, position).forEach((row, i) => {
+    if (!row) return
+    const { cue, state } = row
+    const on = state === 'active'
     const y = step * (i + 0.5)
     const font = on ? size * 1.17 : size
     c.font = 'bold ' + font + 'px ' + serif
     const maxWidth = width - 2 * size
     c.lineWidth = Math.max(3, font * 0.18)
-    lettering(
-      c,
-      cue.text,
-      width / 2,
-      y,
-      maxWidth,
-      on ? light : i < Math.floor(visibleLines / 2) ? '#d6c5ff' : '#d7faff',
-    )
+    lettering(c, cue.text, width / 2, y, maxWidth, colors[state], state === 'past' ? 0.65 : 1)
     if (on) {
       const offset = Math.min(c.measureText(cue.text).width, maxWidth) / 2 + size * 0.58
       for (const sign of [-1, 1]) {
@@ -141,6 +145,7 @@ export function LyricHud({
       },
       center: -1,
       active: -1,
+      finished: 0,
       uniforms: {
         image: { value: map },
         offset: { value: 0 },
@@ -158,13 +163,15 @@ export function LyricHud({
   )
   useFrame(() => {
     if (!material.current) return
-    const { line, active } = lyricPosition(track.lyrics, audio.currentTime, manualLine)
+    const position = lyricPosition(track.lyrics, audio.currentTime, manualLine)
+    const { line, active, finished } = position
     const center = Math.round(line)
-    if (hud.center !== center || hud.active !== active) {
-      paint(hud.pen, track, layout, center, active)
+    if (hud.center !== center || hud.active !== active || hud.finished !== finished) {
+      paint(hud.pen, track, layout, position)
       hud.map.needsUpdate = true
       hud.center = center
       hud.active = active
+      hud.finished = finished
     }
     material.current.uniforms.offset.value = line - center
   })

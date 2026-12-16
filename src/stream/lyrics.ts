@@ -37,25 +37,35 @@ export function readLyrics(lrc: string, markdown: string): Lyric[] {
 // Only limit the highlight for plain LRC without an explicit end.
 const maxHighlightSeconds = 7.5
 export function lyricPosition(lyrics: Lyric[], seconds: number, manualLine: number) {
-  if (lyrics[0]?.time == null) return { line: manualLine, active: -1 }
+  if (lyrics[0]?.time == null) return { line: manualLine, active: -1, finished: manualLine }
   const next = lyrics.findIndex((cue) => cue.time! > seconds)
   const i = (next < 0 ? lyrics.length : next) - 1
-  if (i < 0) return { line: 0, active: -1 }
+  if (i < 0) return { line: 0, active: -1, finished: 0 }
   const cue = lyrics[i]
   const end = cue.end ?? cue.time! + maxHighlightSeconds
   const active = seconds < end ? i : -1
-  if (next < 0) return { line: i, active }
+  // A cue can finish while it is still centered, including the last line.
+  const finished = active < 0 ? i + 1 : i
+  if (next < 0) return { line: i, active, finished }
   // Roll during the gap. For adjacent lines, use the tail of the outgoing
   // cue so the incoming line is at the center precisely on its timestamp.
   const deadline = lyrics[next].time!
   const start = Math.min(end, deadline - Math.min(0.24, (deadline - cue.time!) / 2))
   const t = Math.min(1, Math.max(0, (seconds - start) / Math.min(0.42, deadline - start)))
-  return { line: i + t * t * (3 - 2 * t), active }
+  return { line: i + t * t * (3 - 2 * t), active, finished }
 }
 
+export type LyricPosition = ReturnType<typeof lyricPosition>
 export const visibleLines = 7
-export function lyricRows(lyrics: Lyric[], center: number) {
-  return Array.from({ length: visibleLines }, (_, i) => lyrics[center + i - Math.floor(visibleLines / 2)])
+export function lyricRows(lyrics: Lyric[], { line, active, finished }: LyricPosition) {
+  const first = Math.round(line) - Math.floor(visibleLines / 2)
+  return Array.from({ length: visibleLines }, (_, row) => {
+    const index = first + row
+    const cue = lyrics[index]
+    if (!cue) return
+    const state = index === active ? 'active' : index < finished ? 'past' : 'upcoming'
+    return { cue, state } as const
+  })
 }
 
 // CSS pixels. Keep the reticle clear and leave room for the touch controls.
