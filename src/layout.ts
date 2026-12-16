@@ -20,8 +20,9 @@ export const shelves = [
   [1, 0],
   [1, 3],
 ] as const
+export const clothingShop = { bay: 3, railX: -6.02, spacing: 1.5 }
 export function isVirtualShop(side: number, bay: number) {
-  return side === -1 && bay === 3
+  return side === -1 && bay === clothingShop.bay
 }
 export function hasAwning(bay: number) {
   return bay !== 1 && bay !== 2
@@ -41,7 +42,7 @@ export const poles = [
 export const kiosks = {
   ad: [-2.17, 1.35, 4.52],
   audio: [-2.17, 0.84, 4.52],
-  adWest: [-4.58, 1.43, -6.24],
+  adWest: [-4.68, 1.18, -5.75],
   cook: [3.082, 0.777, 4.875],
   band: [5.27, 1.34, -0.45],
   mix: [10.83, 1.306, -3.57],
@@ -91,7 +92,7 @@ export const walls: Wall[] = [
   [10.62, 0.798, kiosks.mix[2], 0.87, 1.596, 1.31],
   ...ghostSeats.map(({ x, z }): Wall => [x, 0.706, z, 1.158, 1.412, 1.175]),
   [-2.17, 0.85, 4.52, 1.12, 1.71, 0.33],
-  [-4.58, 0.9, -6.24, 0.46, 1.86, 1.11],
+  [kiosks.adWest[0], 0.76, kiosks.adWest[2], 0.46, 1.52, 1.16],
   [-2.05, 0.86, -23, 1.16, 1.75, 0.4],
 ]
 for (const s of [-1, 1]) {

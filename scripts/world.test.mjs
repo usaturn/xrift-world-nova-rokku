@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { loadImage } from '@napi-rs/canvas'
-import { arrival, kiosks, machines, poles, stationEntrance, walls } from '../src/layout.ts'
+import { arrival, clothingShop, kiosks, machines, poles, shopCenter, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
@@ -124,7 +124,7 @@ async function worldServer(local = {}) {
   })
 }
 
-test('rain, plant and arcade shaders update between frames without a React re-render', async () => {
+test('weather, clothing and arcade shaders update between frames without a React re-render', async () => {
   const { createElement: h, Fragment } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
   const three = await import('three')
@@ -137,6 +137,7 @@ test('rain, plant and arcade shaders update between frames without a React re-re
     const { state } = createNight(0, () => {})
     const { Weather } = await vite.ssrLoadModule('/src/Weather.tsx')
     const { Surface } = await vite.ssrLoadModule('/src/Surfaces.tsx')
+    const { BoutiqueSurface } = await vite.ssrLoadModule('/src/BoutiqueSurface.tsx')
     // Mount real R3F materials and run useFrame, skipping only the GPU draw.
     await root.configure({
       frameloop: 'never',
@@ -148,16 +149,23 @@ test('rain, plant and arcade shaders update between frames without a React re-re
         null,
         h(Weather),
         h('mesh', { name: 'grove' }, h(Surface, { textures: texture, kind: 'leaves' })),
+        h('mesh', { name: 'boutique' }, h(BoutiqueSurface, { map: texture })),
         h('group', { name: 'arcade' }, h(Pistol, { state })),
       ),
     )
     const { scene, advance } = store.getState()
     const rain = scene.getObjectByProperty('isLineSegments', true).material
     const grove = scene.getObjectByName('grove').material
+    const boutique = scene.getObjectByName('boutique').material
     const pistol = scene.getObjectByName('arcade').children[0].material
     const sample = (seconds) => {
       advance(seconds)
-      return { rain: rain.uniforms.t.value, grove: grove.uniforms.gust.value, boost: pistol.uniforms.power.value }
+      return {
+        rain: rain.uniforms.t.value,
+        grove: grove.uniforms.gust.value,
+        boutique: boutique.uniforms.time.value,
+        boost: pistol.uniforms.power.value,
+      }
     }
     const start = sample(0.2)
     const initial = pistol.uniforms.accent.value.clone()
@@ -169,6 +177,7 @@ test('rain, plant and arcade shaders update between frames without a React re-re
     assert.ok(end.boost > start.boost, 'arcade boost did not light up')
     assert.ok(end.rain > start.rain, 'rain stopped')
     assert.ok(end.grove > start.grove, 'plant sway stopped')
+    assert.ok(end.boutique > start.boutique, 'clothing projection stopped')
   } finally {
     root.unmount()
     texture.dispose()
@@ -302,18 +311,20 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       mat.dispose()
     })
-    await t.test('wall fittings and floating ads leave the virtual clothing sign visible', async () => {
-      const { Mesh, Raycaster } = await import('three')
+    await t.test('the virtual clothing sign clears the wall fittings, ads and nearby umbrellas', async () => {
+      const { DoubleSide, Mesh, Raycaster } = await import('three')
       const sign = new Mesh(batches.ads)
-      const surfaces = [sign, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
+      const umbrellas = new Mesh(batches.shield)
+      umbrellas.material.side = DoubleSide
+      const surfaces = [sign, umbrellas, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
       const corners = signCorners(batches.ads, 'shop')
       const center = corners.reduce((sum, point) => sum.add(point), new Vector3()).multiplyScalar(0.25)
-      for (const z of [-5.7, -8, -10.8]) {
-        const eye = new Vector3(0, 1.6, z)
-        for (const corner of corners) {
+      const views = [-5.7, -8, -10.8].map((z) => new Vector3(0, 1.6, z))
+      for (const eye of [...views, new Vector3(-1.4, 1.44, center.z)]) {
+        for (const corner of [...corners, center]) {
           const direction = center.clone().lerp(corner, 0.6).sub(eye).normalize()
           const hit = new Raycaster(eye, direction).intersectObjects(surfaces)[0]
-          assert.ok(hit?.object === sign, 'blocked shop sign from z=' + z)
+          assert.ok(hit?.object === sign, 'blocked shop sign from ' + eye.toArray())
         }
       }
       for (const mesh of surfaces) mesh.material.dispose()
@@ -547,6 +558,40 @@ test('all district meshes have finite coordinates and valid surface indices', as
       assert.deepEqual(seen, displays)
       material.dispose()
     })
+    await t.test('each outfit in the boutique is visible from the pavement past the ad terminal', async () => {
+      const { BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster } = await import('three')
+      const material = new MeshBasicMaterial({ side: DoubleSide })
+      const boutique = new Mesh(batches.boutique, material)
+      // The terminal is drawn outside the batches, so its collider stands in for it.
+      const collider = walls.find((wall) => wall[0] === kiosks.adWest[0] && wall[2] === kiosks.adWest[2])
+      assert.ok(collider, 'missing ad terminal collider')
+      const [x, y, z, w, h, d] = collider
+      const terminal = new Mesh(new BoxGeometry(w, h, d), material)
+      terminal.position.set(x, y, z)
+      terminal.updateMatrixWorld()
+      const objects = [
+        boutique,
+        terminal,
+        ...[...fixtureKeys, 'solid', 'detail', 'rain', 'signs', 'labels', 'screens', 'posters', 'dining'].map(
+          (name) => new Mesh(batches[name], material),
+        ),
+        // The holographic crowd and ads are shown with the boutique.
+        ...['web', 'ads', 'ar'].map((name) => new Mesh(batches[name], material)),
+      ]
+      const { railX, bay, spacing } = clothingShop
+      const eye = new Vector3(-2, 1.55, shopCenter(bay))
+      const { finishId } = batches.boutique.attributes
+      for (const offset of [-spacing, 0, spacing]) {
+        const chest = new Vector3(railX, 1.7, eye.z + offset)
+        const hit = new Raycaster(eye, chest.clone().sub(eye).normalize()).intersectObjects(objects)[0]
+        assert.ok(
+          hit?.object === boutique && finishId.getX(hit.face.a) < 1.5 && hit.point.distanceTo(chest) < spacing / 2,
+          'blocked outfit at ' + chest.toArray(),
+        )
+      }
+      terminal.geometry.dispose()
+      material.dispose()
+    })
     for (const [name, geo] of Object.entries(batches)) {
       const vertices = geo.getAttribute('position').count
       assert.ok(vertices > 0, name)
@@ -555,7 +600,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
         'position',
         'color',
         'uv',
-        ...(fixtureKeys.includes(name) ? ['finishId'] : []),
+        ...(name === 'boutique' || fixtureKeys.includes(name) ? ['finishId'] : []),
         ...(display ? ['second', 'third', 'schedule'] : []),
       ]) {
         const attr = geo.getAttribute(key)
@@ -595,7 +640,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
   }
 })
 
-for (const name of ['signs', 'vending', 'dining', 'frontage', 'optics'])
+for (const name of ['signs', 'vending', 'dining', 'frontage', 'optics', 'boutique'])
   test('packaged ' + name + ' graphics have separate sampling regions', async () => {
     const atlas = JSON.parse(readFileSync('src/' + name + '.json', 'utf8'))
     const art = await loadImage('dist/' + name + '.webp')

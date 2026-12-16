@@ -7,8 +7,9 @@ export function crowd(c: City) {
   const b = c.web
   for (const [x, z, yaw, s, hue] of [
     [-2.9, -9.67, 0.81, 1.09, '#ff3269'],
-    [-1.34, -8.32, -2.43, 0.97, '#52f5ff'],
-    [-1.61, -10.39, -1.15, 1.03, '#ffb43c'],
+    // Face the guitarist from either side of the boutique, keeping the sign clear of umbrellas.
+    [-1.34, -5.51, -2.78, 0.97, '#52f5ff'],
+    [-1.61, -11.36, -0.65, 1.03, '#ffb43c'],
     [2.76, -14.27, -1.33, 1.07, '#e093ff'],
     [2.07, -13.02, 2.51, 1.11, '#ff7455'],
     [-3.14, -17.35, -1.34, 0.98, '#63fffc'],

@@ -24,7 +24,7 @@ export const art = {
 } as const
 const rects = { ...sheet.rects, ...optics.rects }
 export type Motif = keyof typeof rects
-type Stock = (typeof fixtureKeys)[number]
+type Stock = (typeof fixtureKeys)[number] | 'boutique'
 const tint = new Color()
 
 export function bounds(key: Motif) {

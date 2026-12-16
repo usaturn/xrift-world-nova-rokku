@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 git diff --check "$(git hash-object -t tree /dev/null)" HEAD
 node scripts/template-assets.mjs check
-for file in public/signs.webp public/reverb.png public/market.webp public/dining.webp public/frontage.webp public/optics.webp public/plants.webp public/rain.webp; do
+for file in public/signs.webp public/reverb.png public/market.webp public/dining.webp public/frontage.webp public/optics.webp public/boutique.webp public/plants.webp public/rain.webp; do
   test -s "$file" && git cat-file -e "HEAD:$file" || { echo "missing or uncommitted $file" >&2; exit 1; }
 done
 npm ci --no-audit --no-fund
