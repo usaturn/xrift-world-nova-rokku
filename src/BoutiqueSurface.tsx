@@ -20,17 +20,6 @@ const vertex = `
     eye = delta * mat3(modelMatrix) / dot(modelMatrix[0].xyz, modelMatrix[0].xyz);
     float along = (rail.y - p.z) / rail.z;
     bay = sign(along) * step(.59, abs(along));
-    if (mode < 1.5) {
-      // Sway around the hanger, so even wide sleeves stay within the case.
-      vec2 axis = vec2(rail.x, rail.y - bay * rail.z);
-      vec2 toViewer = eye.xz - axis;
-      float approach = 1. - smoothstep(1.4, 3.6, length(toViewer));
-      float turn = clamp(atan(-toViewer.y, max(.1, toViewer.x)), -.6, .6);
-      float angle = mix(.21 * sin(time * .65 + bay * 1.8) - .19 * bay, turn, approach);
-      float s = sin(angle), c = cos(angle);
-      p.xz = axis + mat2(c, -s, s, c) * (p.xz - axis);
-      p.y += .017 * sin(time * 1.3 + bay);
-    }
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
   }`
 
@@ -63,16 +52,7 @@ const fragment = `
     vec3 light = normalize(vec3(.55,.82,.51));
     vec3 edge = bay < -.5 ? vec3(.04,.93,1.) : bay > .5 ? vec3(.58,.23,1.) : vec3(1.,.26,.12);
     vec3 c = base;
-    if (mode < 1.5) {
-      if (mode > .5) c *= texture2D(map,st).rgb;
-      float shine = pow(max(0.,dot(n,normalize(light + view))),18.);
-      float thread = 1. - smoothstep(.001,.005, fwidth(p.y));
-      c *= .42 + 1.06 * max(0.,dot(n,light)) + .046 * thread * sin(1530.*p.y);
-      c += vec3(1.,.91,.83) * shine * .21 + edge * (.35*rim + .065*max(0.,-n.z));
-      // A thin scanner travels up the weave between long pauses.
-      float d = abs(p.y + .8 - 5. * fract(.156*time + .14*bay));
-      c += edge * (.38*exp(-d*135.) + .08*exp(-d*10.));
-    } else if (mode < 2.5) {
+    if (mode < 2.5) {
       c = texture2D(map,st).rgb * (base + .08);
     } else if (mode < 3.5) {
       vec3 ray = reflect(-view, n);

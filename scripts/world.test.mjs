@@ -558,8 +558,33 @@ test('all district meshes have finite coordinates and valid surface indices', as
       assert.deepEqual(seen, displays)
       material.dispose()
     })
-    await t.test('each outfit in the boutique is visible from the pavement past the ad terminal', async () => {
-      const { BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster } = await import('three')
+    await t.test('the boutique alternates visible trios with matching plates and reflections', async () => {
+      const { createElement } = await import('react')
+      const { createRoot, extend } = await import('@react-three/fiber')
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+      const three = await import('three')
+      extend(three)
+      const { BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Texture } = three
+      const { Outfits } = await vite.ssrLoadModule('/src/Outfits.tsx')
+      // Parse the real packaged meshes in Node, skipping only browser image decoding.
+      const loader = new GLTFLoader().register(() => ({ name: 'headless', loadTexture: async () => new Texture() }))
+      const file = readFileSync('dist/outfits.glb')
+      const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '')
+      const sheet = JSON.parse(readFileSync('src/boutique.json', 'utf8'))
+      const atlas = new Texture()
+      const root = createRoot({})
+      await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
+      const store = root.render(createElement(Outfits, { scene, atlas }))
+      const { scene: display, advance } = store.getState()
+      display.updateMatrixWorld()
+      const reflected = display.clone()
+      const visible = (group) => {
+        const meshes = []
+        group.traverseVisible((node) => {
+          if (node.isMesh && node.material.visible) meshes.push(node)
+        })
+        return meshes
+      }
       const material = new MeshBasicMaterial({ side: DoubleSide })
       const boutique = new Mesh(batches.boutique, material)
       // The terminal is drawn outside the batches, so its collider stands in for it.
@@ -580,17 +605,44 @@ test('all district meshes have finite coordinates and valid surface indices', as
       ]
       const { railX, bay, spacing } = clothingShop
       const eye = new Vector3(-2, 1.55, shopCenter(bay))
-      const { finishId } = batches.boutique.attributes
-      for (const offset of [-spacing, 0, spacing]) {
-        const chest = new Vector3(railX, 1.7, eye.z + offset)
-        const hit = new Raycaster(eye, chest.clone().sub(eye).normalize()).intersectObjects(objects)[0]
-        assert.ok(
-          hit?.object === boutique && finishId.getX(hit.face.a) < 1.5 && hit.point.distanceTo(chest) < spacing / 2,
-          'blocked outfit at ' + chest.toArray(),
-        )
+      const runs = []
+      try {
+        for (let frame = 0; frame < 600 && runs.length < 3; frame++) {
+          advance(frame / 4)
+          const shown = visible(display)
+          const names = shown.map((m) => m.name)
+          assert.deepEqual(visible(reflected).map((m) => m.name), names)
+          if (runs.at(-1)?.join() === names.join()) continue
+          runs.push(names)
+          const plates = shown.filter((m) => m.material.map === atlas)
+          assert.equal(plates.length, 1)
+          const uv = plates[0].geometry.attributes.uv
+          const items = shown.filter((m) => m !== plates[0]).sort((a, b) => a.position.x - b.position.x)
+          assert.equal(items.length, 3)
+          for (const [i, item] of items.entries()) {
+            const target = new Vector3(railX, 1.45, eye.z - (i - 1) * spacing)
+            const ray = new Raycaster(eye, target.sub(eye).normalize())
+            const hit = ray.intersectObjects([...objects, ...shown])[0]
+            assert.ok(hit?.object === item, 'blocked outfit ' + item.name)
+            const [u, v, w, h] = sheet.rects[item.name]
+            const x = uv.getX(i * 4) * sheet.width
+            const y = (1 - uv.getY(i * 4)) * sheet.height
+            assert.ok(x > u && x < u + w && y > v && y < v + h, 'wrong plate for ' + item.name)
+          }
+        }
+        assert.equal(runs.length, 3, 'display did not cycle')
+        assert.deepEqual(runs[0], runs[2])
+        const products = new Set()
+        scene.traverse((node) => {
+          if (node.isMesh) products.add(node.name)
+        })
+        assert.deepEqual(new Set(runs.flat().filter(Boolean)), products)
+      } finally {
+        root.unmount()
+        atlas.dispose()
+        terminal.geometry.dispose()
+        material.dispose()
       }
-      terminal.geometry.dispose()
-      material.dispose()
     })
     for (const [name, geo] of Object.entries(batches)) {
       const vertices = geo.getAttribute('position').count
@@ -654,8 +706,8 @@ for (const name of ['signs', 'vending', 'dining', 'frontage', 'optics', 'boutiqu
     }
   })
 
-test('the landmark and instrument models are self contained', () => {
-  for (const asset of ['sensoji', 'skytree', 'drone', 'instruments']) {
+test('the packaged models are self contained', () => {
+  for (const asset of ['sensoji', 'skytree', 'drone', 'instruments', 'outfits']) {
     const file = readFileSync('dist/' + asset + '.glb')
     assert.equal(file.toString('ascii', 0, 4), 'glTF')
     assert.equal(file.readUInt32LE(8), file.length)

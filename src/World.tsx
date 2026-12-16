@@ -24,6 +24,7 @@ import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
 import { BoutiqueSurface } from './BoutiqueSurface'
+import { Outfits } from './Outfits'
 import { Instruments } from './Instruments'
 import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
@@ -106,6 +107,7 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
 
 function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
+  const outfits = useLoader(GLTFLoader, baseUrl + 'outfits.glb')
   const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, boutique, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
@@ -223,9 +225,12 @@ function Rokku({ position, scale }: Required<WorldProps>) {
           <Glow />
         </mesh>
         {online ? (
-          <mesh geometry={city.boutique}>
-            <BoutiqueSurface map={boutique} />
-          </mesh>
+          <>
+            <mesh geometry={city.boutique}>
+              <BoutiqueSurface map={boutique} />
+            </mesh>
+            <Outfits scene={outfits.scene} atlas={boutique} />
+          </>
         ) : (
           <>
             <mesh geometry={city.shutter}>
