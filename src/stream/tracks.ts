@@ -1,11 +1,11 @@
-import { lyricPages, type Track } from './deck'
+import type { Track } from './deck'
 import catalog from './catalog.json'
 
-declare const __STREAM_MUSIC__: Record<string, { path: string; lyrics: string }>
+declare const __STREAM_MUSIC__: Record<string, Pick<Track, 'path' | 'lyrics'>>
 
 const local = catalog.flatMap(({ id, ...track }) => {
   const file = __STREAM_MUSIC__[id]
-  return file ? [{ ...track, path: file.path, pages: lyricPages(file.lyrics) }] : []
+  return file ? [{ ...track, ...file }] : []
 })
 
 // A checkout without the licensed recordings can still audition the house band.
@@ -16,6 +16,6 @@ const samples = [
     path: 'band/arcade.mp3',
     story: 'おなじみのリフを、ゲームセンターのために\n倍速のドラムでアレンジ。',
   },
-].map((track) => ({ ...track, artist: 'REVERB', bio: '六区の路上とステージを行き来するロックバンド。', pages: [] }))
+].map((track) => ({ ...track, artist: 'REVERB', bio: '六区の路上とステージを行き来するロックバンド。', lyrics: [] }))
 
 export const tracks: Track[] = local.length ? local : samples

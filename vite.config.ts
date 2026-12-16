@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import catalog from './src/stream/catalog.json' with { type: 'json' }
+import { readLyrics } from './src/stream/lyrics.ts'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { defineConfig } from 'vite'
@@ -127,8 +128,11 @@ export default defineConfig({
             .map((ext) => prefix + ext)
             .find((file) => existsSync(path.join(import.meta.dirname, 'public', file)))
           if (!audio) return []
-          const lyrics = path.join(import.meta.dirname, 'public', prefix + '.md')
-          return [[id, { path: audio, lyrics: existsSync(lyrics) ? readFileSync(lyrics, 'utf8') : '' }]]
+          const read = (extension: string) => {
+            const file = path.join(import.meta.dirname, 'public', prefix + extension)
+            return existsSync(file) ? readFileSync(file, 'utf8') : ''
+          }
+          return [[id, { path: audio, lyrics: readLyrics(read('.lrc'), read('.md')) }]]
         }),
       ),
     ),

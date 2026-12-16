@@ -164,7 +164,7 @@ function Rokku() {
     [sound, setSound] = useState(true),
     [order, setOrder] = useState(0)
   const [chime, setChime] = useState(0)
-  const { live, face } = useStreamPlayer(sound, () => setSound(true))
+  const { live, face, hud } = useStreamPlayer(sound, () => setSound(true))
   const beep = () => setChime((i) => i + 1)
   const ad = {
     map: atlas,
@@ -276,6 +276,7 @@ function Rokku() {
       />
       <Directions />
       <Stream face={face} />
+      {hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Motion online={online} />

@@ -1,11 +1,13 @@
 /// <reference types="vite/client" />
 import { useEffect, useMemo, useReducer, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, useUsers, useWorldAudio, useXRift } from '@xrift/world-components'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { kiosks, type Point } from '../layout'
 import { tracks } from './tracks'
 import { createDeck } from './deck'
+import { layoutLyrics } from './lyrics'
+import { LyricHud } from './LyricHud'
 import { direction, surface } from './art'
 import { drawMeter, drawPanel, height, meter, width, type Key } from './panel'
 
@@ -148,7 +150,20 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     if (graph.current) graph.current.gain.gain.value = enabled ? volume / 10 : 0
   }, [allowed, deck, volume, enabled])
 
-  const panel = useMemo(() => drawPanel(tracks, deck, enabled, allowed), [deck, deck.state, enabled, allowed])
+  const { current, manualLine, lyricsVisible } = deck.state
+  const track = current === null ? null : tracks[current]
+  const size = useThree((state) => state.size)
+  const layout = useMemo(
+    () =>
+      track?.lyrics.length && lyricsVisible && size.width >= 200 && size.height >= 180
+        ? layoutLyrics(track.lyrics, size.width, size.height, surface(1, 1))
+        : undefined,
+    [track, lyricsVisible, size.width, size.height],
+  )
+  const panel = useMemo(
+    () => drawPanel(tracks, deck, enabled, allowed, undefined, layout),
+    [deck, deck.state, enabled, allowed, layout],
+  )
   const map = useMap(panel.canvas)
   const strip = useMemo(() => surface(meter.w, meter.h), [])
   const levels = useMap(strip.canvas)
@@ -180,7 +195,11 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     }
     key.press()
   }
-  return { live, face: { map, levels, keys: panel.keys, press } }
+  const hud =
+    track && layout && status !== 'loading' ? (
+      <LyricHud track={track} audio={audio} layout={layout} manualLine={manualLine} />
+    ) : null
+  return { live, face: { map, levels, keys: panel.keys, press }, hud }
 }
 
 export function Stream({ face }: { face: Face }) {

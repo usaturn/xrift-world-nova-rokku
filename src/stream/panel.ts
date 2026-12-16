@@ -1,4 +1,5 @@
 import { aqua, brand, ice, ink, mist, plate, rose, sleeve, surface, text, type Pen } from './art.ts'
+import type { LyricLayout } from './lyrics.ts'
 import type { Deck, Track } from './deck.ts'
 
 export const width = 1440,
@@ -33,10 +34,17 @@ export function drawMeter(c: Pen, audio: HTMLAudioElement, bins: Uint8Array, pla
   }
 }
 
-export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed: boolean, c = surface(width, height)) {
+export function drawPanel(
+  tracks: Track[],
+  deck: Deck,
+  enabled: boolean,
+  allowed: boolean,
+  c = surface(width, height),
+  layout?: LyricLayout,
+) {
   const keys: Key[] = []
   const state = deck.state
-  const { selected, current, view, status, volume, page } = state
+  const { selected, current, view, status, volume, lyricsVisible, manualLine } = state
   const active = current === null ? null : tracks[current]
   const playing = status === 'playing' || status === 'loading'
   const track = tracks[selected]
@@ -129,19 +137,50 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
   }
 
   const x = 552
-  key('guide', '案内', x, 161, 237, 76, () => deck.show('guide'), '案内', view === 'guide' ? aqua : '')
+  const manual = active?.lyrics[0]?.time === null && lyricsVisible && layout && layout.pages.length > 1
+  key('guide', '案内', x, 161, manual ? 130 : 204, 76, () => deck.show('guide'), '案内', view === 'guide' ? aqua : '')
   key(
     'about',
     '歌手・曲紹介',
-    802,
+    manual ? 695 : 769,
     161,
-    334,
+    manual ? 193 : 296,
     76,
     () => deck.show('about'),
-    '歌手・曲紹介',
+    manual ? '曲紹介' : '歌手・曲紹介',
     view === 'about' ? aqua : '',
   )
-  key('lyrics', '再生曲の歌詞', 1149, 161, 237, 76, () => deck.show('lyrics'), '歌詞', view === 'lyrics' ? aqua : '')
+  if (manual) {
+    const pages = layout.pages
+    const i = pages.findIndex((page) => page.some((b) => b.index === manualLine))
+    key('prev-page', '歌詞を戻す', 901, 161, 88, 76, () => deck.goToLyric(pages[Math.max(0, i - 1)][0].index), '◀')
+    key(
+      'next-page',
+      '歌詞を進める',
+      1002,
+      161,
+      88,
+      76,
+      () => deck.goToLyric(pages[Math.min(pages.length - 1, i + 1)][0].index),
+      '▶',
+    )
+  }
+  if ((active ?? track).lyrics.length) {
+    key(
+      'lyrics',
+      lyricsVisible ? '歌詞を隠す' : '歌詞を表示',
+      manual ? 1103 : 1078,
+      161,
+      manual ? 283 : 308,
+      76,
+      deck.toggleLyrics,
+      lyricsVisible ? '歌詞 HUD  ON' : '歌詞 HUD  OFF',
+      lyricsVisible ? aqua : '',
+      31,
+    )
+  } else {
+    text(c, '歌詞なし', 1230, 199, 30, mist, 280, true)
+  }
   plate(c, x, 255, 834, 420, '#0b1727', 9)
   const line = (s: string, y: number, size = 34, color = ice) => text(c, s, 577, y, size, color, 785)
   if (view === 'guide') {
@@ -150,8 +189,13 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     line('音楽の街、アサクサ六区を彩った', 458)
     line('伝説の名曲を無料でご試聴いただけます。', 504)
     line('左の曲名で紹介を開き、再生を押してください。', 585, 32, aqua)
-    line('音楽はあなただけに。街を歩きながらでも。', 631, 32, mist)
-  } else if (view === 'about') {
+    line(
+      track.lyrics.length ? '歌詞は視界の右側に。HUDボタンで表示切替。' : '音楽はあなただけに。街を歩きながらでも。',
+      631,
+      32,
+      mist,
+    )
+  } else {
     line(track.artist, 300, 41, aqua)
     const paragraph = (value: string, top: number) => {
       value.split('\n').forEach((s, i) => line(s, top + i * 39, 32))
@@ -159,16 +203,7 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     paragraph(track.bio, 351)
     line(track.title, 484, 40, rose)
     paragraph(track.story, 535)
-  } else if (active) {
-    const count = active.pages.length
-    line(active.title, 298, 40, aqua)
-    if (count) {
-      active.pages[page].forEach((s, i) => line(s, 355 + 44 * i, 35))
-      key('prev-page', '歌詞を戻す', 580, 598, 212, 62, () => deck.turn(-1), '◀  前へ', '', 30)
-      text(c, number(page + 1) + '  /  ' + number(count), 969, 628, 33, mist, 234, true)
-      key('next-page', '歌詞を進める', 1144, 598, 212, 62, () => deck.turn(1), '次へ  ▶', '', 30)
-    } else line('この曲に歌詞はありません。', 451)
-  } else line('曲を再生すると、ここに歌詞が表示されます。', 460)
+  }
 
   plate(c, 54, 698, 1332, 162, ink, 12)
   const cue = { idle: '選択中', loading: '読込中', playing: '再生中', paused: '一時停止', error: '再生エラー' }[status]
