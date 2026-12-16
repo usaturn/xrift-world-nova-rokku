@@ -60,14 +60,14 @@ export function DeadSignal({ bank, sound, invincible, stock, finish }: PlayProps
     root.current.worldToLocal(trigger.current.position)
     trigger.current.scale.setScalar(gl.xr.isPresenting ? 1.3 : 0.24)
     if (game.tick(player, delta, camera.getWorldDirection(aim.direction).y))
-      finish(game.state.kills, game.state.grenades)
+      finish(game.state.score, game.state.grenades)
   })
 
   return (
     <group ref={root}>
       {/* A nearby interaction surface keeps XRift's native click, touch button and VR trigger
           available even when the target is beyond the platform's interaction range. */}
-      <Interactable id="harpo-fire" interactionText={paused ? '再開' : '発射'} onInteract={fire}>
+      <Interactable id="harpo-fire" interactionText={paused ? '再開' : '攻撃'} onInteract={fire}>
         <mesh ref={trigger}>
           <sphereGeometry args={[1, 12, 8]} />
           <meshBasicMaterial colorWrite={false} depthWrite={false} side={BackSide} />

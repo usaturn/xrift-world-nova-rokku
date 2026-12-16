@@ -55,6 +55,16 @@ const tones: Record<Cue, Note[]> = {
     [330, 55, 1.55, 0.14],
     [165, 41, 1.8, 0.12],
   ],
+  // Light-blade swing: a low hum swelling upward under a thin airy whoosh.
+  slash: [
+    [150, 330, 0.17, 0.05],
+    [1400, 2800, 0.11, 0.022, 0.02],
+  ],
+  // Blade connects: a bright rising "shing" that rings out a fifth above.
+  slice: [
+    [1760, 2637, 0.07, 0.045],
+    [2637, 2637, 0.22, 0.04, 0.05],
+  ],
 }
 
 const levels: Partial<Record<Cue, number>> = {

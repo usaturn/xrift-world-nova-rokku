@@ -1,6 +1,6 @@
-import { interval, pistolGrade } from './grades.ts'
+import { bladeStats, interval, weaponGrade } from './grades.ts'
 import { Ray, Vector3 } from 'three'
-import { trace, withinBlast } from './hits.ts'
+import { inSweep, trace, withinBlast } from './hits.ts'
 import { rangeToWall, streets, type Ground } from './streets.ts'
 
 export const capacity = 36
@@ -9,6 +9,8 @@ export const reloadTime = 1.15
 export const attackTime = 0.78
 export const gameOverTime = 2.4
 export const shotTime = 0.14
+export const slashTime = 0.46
+export const bladePoints = 3
 const boostTime = 5
 export const grenadeGrade = 2
 export const grenadeCapacity = 3
@@ -39,9 +41,29 @@ export interface Zombie extends Ground {
   hit: number
   fall: number
 }
+type Weapon = 'pistol' | 'grenade' | 'blade'
+
+export function nextWeapon({ weapon, grenades }: Night): Weapon {
+  if (weapon === 'blade') return 'pistol'
+  return weapon === 'pistol' && grenades ? 'grenade' : 'blade'
+}
+
 type Player = Ground & { y: number }
 export type Cue =
-  'wave' | 'shot' | 'kill' | 'boost' | 'hurt' | 'ready' | 'danger' | 'over' | 'grade' | 'shield' | 'switch' | 'blast'
+  | 'wave'
+  | 'shot'
+  | 'kill'
+  | 'boost'
+  | 'hurt'
+  | 'ready'
+  | 'danger'
+  | 'over'
+  | 'grade'
+  | 'shield'
+  | 'switch'
+  | 'blast'
+  | 'slash'
+  | 'slice'
 export type Night = ReturnType<typeof createNight>['state']
 
 // All timers run on simulation time. Paused tabs cannot advance a whole attack in one frame.
@@ -58,8 +80,10 @@ export function createNight(
     wave: 0,
     paused: false,
     elapsed: 0,
-    weapon: 'pistol' as 'pistol' | 'grenade',
-    grenades: pistolGrade(bank) >= grenadeGrade ? (stock ?? grenadeCapacity) : 0,
+    weapon: 'pistol' as Weapon,
+    slash: 0,
+    swings: 0,
+    grenades: weaponGrade(bank) >= grenadeGrade ? (stock ?? grenadeCapacity) : 0,
     grenadeChange: { spent: false, added: 0, time: 0 },
     blast: { center: new Vector3(), time: 0 },
     kills: 0,
@@ -68,8 +92,11 @@ export function createNight(
     shield: 0,
     exitHold: 0,
     upgraded: 0,
+    get score(): number {
+      return this.bank - bank
+    },
     get grade(): number {
-      return pistolGrade(this.bank)
+      return weaponGrade(this.bank)
     },
     get shotTime(): number {
       return interval(shotTime, this.grade)
@@ -158,7 +185,8 @@ export function createNight(
     z.fall = dissolve
     state.kills++
     const previous = state.grade
-    state.bank++
+    const points = state.weapon === 'blade' ? bladePoints : 1
+    state.bank += points
     if (state.grade !== previous) {
       state.upgraded = 1.7
       // Several kills can cross multiple levels in one shot. Only count charges actually added.
@@ -172,7 +200,7 @@ export function createNight(
       }
       cue('grade')
     }
-    state.reward++
+    state.reward += points
     if (!state.boost) {
       streakTime = 2.6
       if (++state.chain === 5) {
@@ -184,7 +212,7 @@ export function createNight(
         return
       }
     }
-    if (state.reward === 1) cue('kill')
+    if (state.reward === points) cue('kill')
   }
 
   function togglePause() {
@@ -198,7 +226,7 @@ export function createNight(
     z.hit = 0.2
     z.health -= damage
     if (z.health <= 0) kill(z)
-    else cue('hurt')
+    else if (state.weapon !== 'blade') cue('hurt')
   }
 
   function fire(ray: Ray) {
@@ -208,20 +236,33 @@ export function createNight(
       return
     }
     if (ray.direction.y >= switchLook) {
-      if (state.grenades) {
-        state.weapon = state.weapon === 'grenade' ? 'pistol' : 'grenade'
-        cue('switch')
-      }
+      state.weapon = nextWeapon(state)
+      cue('switch')
       return
     }
     if (!state.wave || state.intermission || state.flash > 0) return
     const grenade = state.weapon === 'grenade'
-    if (grenade ? state.blast.time > 0 || !state.grenades : state.reload > 0) return
+    if (state.weapon === 'blade' && state.slash) return
+    if (state.weapon === 'pistol' && state.reload) return
+    if (grenade && (state.blast.time || !state.grenades)) return
 
-    // Resolve the whole shot at its starting grade, even when a kill earns an upgrade.
-    const { hits, surface } = trace(ray, zombies, state.grade)
+    // Resolve the whole attack at its starting grade, even when a kill earns an upgrade.
     state.hit = 0
     state.reward = 0
+    if (state.weapon === 'blade') {
+      const stats = bladeStats(state.grade)
+      state.slash = slashTime
+      state.swings++
+      cue('slash')
+      for (const z of zombies) {
+        if (!inSweep(ray, z, stats)) continue
+        damageZombie(z, stats.power)
+        state.hit = slashTime
+      }
+      if (state.hit) cue('slice')
+      return
+    }
+    const { hits, surface } = trace(ray, zombies, state.grade)
     if (grenade) {
       const distance = hits[0]?.distance ?? surface
       if (!Number.isFinite(distance)) return
@@ -320,6 +361,7 @@ export function createNight(
   function advance(player: Player, dt: number) {
     map.follow(player)
     state.grenadeChange.time = Math.max(0, state.grenadeChange.time - dt)
+    state.slash = Math.max(0, state.slash - dt)
     state.blast.time = Math.max(0, state.blast.time - dt)
     state.upgraded = Math.max(0, state.upgraded - dt)
     state.shield = Math.max(0, state.shield - dt)

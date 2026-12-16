@@ -33,7 +33,7 @@ const games: Game[] = [
     id: 'dead-signal',
     art: 'harpo/night.webp',
     subtitle: '六区封鎖',
-    instructions: '中央を合わせて発射  /  1体 1カッパー  /  一撃で終了',
+    instructions: '上を向いて攻撃で武器切替  /  光剣で倒すと得点3倍  /  一撃で終了',
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
   },

@@ -1,5 +1,5 @@
 import { Ray, Sphere, Vector3 } from 'three'
-import { hitScale } from './grades.ts'
+import { hitScale, type bladeStats } from './grades.ts'
 import { rangeToWall } from './streets.ts'
 import type { Zombie } from './night.ts'
 
@@ -38,6 +38,20 @@ export function trace(ray: Ray, zombies: Zombie[], grade: number) {
   }
   hits.sort((a, b) => a.distance - b.distance)
   return { hits, surface }
+}
+
+// Sweep horizontally so a slight tilt of the camera doesn't miss a shorter target.
+export function inSweep(ray: Ray, z: Zombie, { reach, halfAngle }: ReturnType<typeof bladeStats>) {
+  if (z.fall) return false
+  const dx = z.x - ray.origin.x,
+    dz = z.z - ray.origin.z
+  const distance = Math.hypot(dx, dz)
+  const above = Math.max(0, ray.origin.y - 1.8 * z.size)
+  if (distance * distance + above * above > reach * reach) return false
+  const { x: forwardX, z: forwardZ } = ray.direction
+  const projection = dx * forwardX + dz * forwardZ
+  if (projection < distance * Math.hypot(forwardX, forwardZ) * Math.cos(halfAngle)) return false
+  return visible(ray.origin, new Vector3(z.x, z.size, z.z))
 }
 
 export function withinBlast(center: Vector3, radius: number, z: Zombie) {

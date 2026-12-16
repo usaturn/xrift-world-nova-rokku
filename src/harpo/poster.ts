@@ -1,5 +1,5 @@
 import { ayaTotal } from '../stars'
-import { pistolGrade } from './grades'
+import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
 import { historySize, type Score } from './scores'
@@ -141,7 +141,7 @@ export function paintPoster(
   const wallet = 'C ' + copper + '    S ' + silver + '    G ' + gold + '    P ' + platinum
   const walletY = portrait ? 834 : 593
   plate(c, left, walletY - 28, width, 56, '#06111ef2')
-  text(c, 'Lv.' + pistolGrade(bank), left + 18, walletY, 38, mint, 139)
+  text(c, 'Lv.' + weaponGrade(bank), left + 18, walletY, 38, mint, 139)
   text(c, wallet, left + width * 0.61, walletY, 35, ivory, width - 195, true)
   c.save()
   c.translate(left + width / 2, start)
@@ -154,7 +154,7 @@ export function paintPoster(
   c.restore()
   text(
     c,
-    unlocked ? '攻撃を無効化  /  下を向いて発射操作で終了' : game.instructions,
+    unlocked ? '攻撃を無効化  /  下を向いて攻撃操作で終了' : game.instructions,
     left + width / 2,
     portrait ? 465 : 798,
     portrait ? 32 : 39,

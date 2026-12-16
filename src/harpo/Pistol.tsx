@@ -585,8 +585,7 @@ export function Pistol({ state }: { state: Night }) {
   const gun = useRef<Mesh>(null)
   useFrame((_, delta) => {
     if (state.paused) return
-    // The grenade orb takes the hand while it is selected.
-    if (gun.current) gun.current.visible = state.weapon !== 'grenade'
+    if (gun.current) gun.current.visible = state.weapon === 'pistol'
     const u = parameters.uniforms
     u.motion.value.set(state.flash / state.shotTime, Math.sin((Math.PI * state.reload) / state.reloadTime))
     u.power.value = state.boost > 0 ? 1 : 0

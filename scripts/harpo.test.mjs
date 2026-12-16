@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { Ray, Vector3 } from 'three'
 import { saveScore, readScores, recentScores, historySize } from '../src/harpo/scores.ts'
 import { coins } from '../src/harpo/wallet.ts'
-import { createNight, attackTime, gameOverTime, reloadTime, exitDelay, blastTime } from '../src/harpo/night.ts'
+import {
+  createNight,
+  attackTime,
+  gameOverTime,
+  reloadTime,
+  exitDelay,
+  blastTime,
+  slashTime,
+} from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
 import { stars, ayaCount, ayaTotal, lightStars, starSize } from '../src/stars.ts'
 import { streets } from '../src/harpo/streets.ts'
@@ -319,11 +327,102 @@ test('leveling widens a near miss without reaching a zombie behind a sign', () =
   assert.equal(high.state.kills, 0)
 })
 
-test('switching needs an unlock, consumes no rounds and keeps the pistol magazine intact', () => {
+test('the blade sweeps nearby targets in front, scores the finishing blow and leaves a real kill count', () => {
+  const game = launch()
+  const { state } = game
+  const [left, right, back, side, far] = crowd(game, [0, -18.5], [2, -18.5], [1, -21], [2, -20], [1, -16])
+  left.health = 4
+  right.attack = attackTime / 2
+  const ammo = state.ammo
+  game.fire(sky)
+  game.fire(aim(player.x, player.z))
+  assert.ok(left.fall && right.fall)
+  assert.ok(!back.fall && !side.fall && !far.fall)
+  assert.equal(state.kills, 2)
+  assert.equal(state.chain, state.kills)
+  assert.equal(state.score, 3 * state.kills)
+  assert.equal(state.reward, state.score)
+  assert.equal(state.ammo, ammo)
+  step(game, slashTime)
+  game.fire(sky)
+  game.fire(aim(player.x, player.z))
+  assert.ok(far.fall)
+  assert.equal(state.score, 7)
+  assert.equal(state.kills, 3)
+})
+
+test('a blade upgrade applies to the next sweep, including reach, width and power, and survives a retry', () => {
+  const bank = pointsPerGrade - 2
+  const game = launch(bank)
+  const { state } = game
+  const [first, tough, far, wide] = crowd(game, [0, -18.5], [1, -18.5], [1, -17.2], [2.25, -19])
+  const hp = 14
+  tough.health = hp
+  const swing = aim(player.x, player.z)
+  game.fire(sky)
+  game.fire(swing)
+  const damage = hp - tough.health
+  assert.ok(first.fall && !far.fall && !wide.fall && damage > 0)
+  assert.equal(state.bank, bank + 3)
+  assert.ok(state.grenades > 0)
+  game.togglePause()
+  step(game, 2)
+  game.togglePause()
+  game.fire(swing)
+  assert.equal(hp - tough.health, damage)
+  step(game, slashTime)
+  game.fire(swing)
+  assert.ok(far.fall && wide.fall)
+  assert.ok(hp - tough.health > damage * 2)
+  assert.equal(state.score, 3 * state.kills)
+  const replay = launch(bank + state.score, false, state.grenades)
+  assert.equal(replay.state.grade, state.grade)
+  assert.equal(replay.state.score, 0)
+  crowd(replay, [1, -17.2])
+  replay.fire(sky)
+  replay.fire(sky)
+  replay.fire(swing)
+  assert.equal(replay.state.score, 3)
+})
+
+test('only the weapon dealing the final hit sets the score for a tougher enemy', () => {
+  for (const bladeFirst of [true, false]) {
+    const game = launch()
+    const [target] = crowd(game, [1, -18])
+    target.health = 5
+    const attack = aim(player.x, player.z, 1)
+    if (bladeFirst) game.fire(sky)
+    game.fire(attack)
+    assert.equal(game.state.score, 0)
+    step(game, slashTime)
+    game.fire(sky)
+    game.fire(attack)
+    assert.equal(game.state.kills, 1)
+    assert.equal(game.state.score, bladeFirst ? 1 : 3)
+  }
+})
+
+test('a blade cannot hit through a street terminal or score a falling target twice', () => {
+  const game = launch()
+  const [x, , z] = kiosks.adNorth
+  const [hidden, near] = crowd(game, [x, z + 1], [x, z - 0.5])
+  game.fire(sky)
+  const swing = aim(x, z - 1.5)
+  game.fire(swing)
+  assert.ok(!hidden.fall && near.fall)
+  game.fire(sky)
+  game.fire(swing)
+  assert.equal(game.state.score, 3)
+})
+
+test('cycling weapons skips locked grenades, consumes no rounds and keeps the pistol magazine intact', () => {
   const game = launch(pointsPerGrade - 1)
   const { state } = game
   const initial = state.weapon
   const before = state.ammo
+  game.fire(sky)
+  const blade = state.weapon
+  assert.notEqual(blade, initial)
   game.fire(sky)
   assert.equal(state.weapon, initial)
   assert.equal(state.ammo, before)
@@ -332,6 +431,9 @@ test('switching needs an unlock, consumes no rounds and keeps the pistol magazin
   assert.ok(state.grenades > 0)
   game.fire(sky)
   assert.notEqual(state.weapon, initial)
+  assert.notEqual(state.weapon, blade)
+  game.fire(sky)
+  assert.equal(state.weapon, blade)
   game.fire(sky)
   assert.equal(state.weapon, initial)
   assert.equal(state.ammo, before - 1)
@@ -386,6 +488,8 @@ test('floor impacts use the last charge and leave a usable pistol across retries
   assert.equal(state.weapon, initial)
   const replay = launch(state.bank, false, state.grenades)
   replay.fire(sky)
+  assert.notEqual(replay.state.weapon, initial)
+  replay.fire(sky)
   assert.equal(replay.state.weapon, initial)
   assert.equal(replay.state.grenades, 0)
   crowd(replay, [player.x, player.z + 3])
@@ -409,6 +513,7 @@ test('a blast interrupts attackers and a new streak bonus makes a reloading pist
   assert.equal(attacker.attack, 0)
   assert.ok(state.boost > 0)
   const before = state.kills
+  game.fire(sky)
   game.fire(sky)
   game.fire(aim(player.x, player.z))
   assert.equal(state.kills, before + 1)
