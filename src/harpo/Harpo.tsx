@@ -2,7 +2,7 @@ import { useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
 import { Launcher } from './Launcher'
-import { deadSignalArt } from './poster'
+import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
 
 export const harpoZ = shopCenter(5)
@@ -15,10 +15,11 @@ export type PlayProps = {
 }
 
 export type Game = {
+  id: string
   title: string
   subtitle: string
   instructions: string
-  art: (c: CanvasRenderingContext2D) => void
+  art: string
   start: TeleportDestination
   Play: ComponentType<PlayProps>
 }
@@ -26,7 +27,8 @@ export type Game = {
 const games: Game[] = [
   {
     title: 'DEAD SIGNAL',
-    art: deadSignalArt,
+    id: 'dead-signal',
+    art: 'harpo/night.webp',
     subtitle: '六区封鎖',
     instructions: '中央を合わせて発射  /  1体 1カッパー  /  一撃で終了',
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
@@ -41,6 +43,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
   const [selected, select] = useState(0)
   const [playing, play] = useState(false)
   const game = games[selected]
+  const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
   }
@@ -52,6 +55,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
     setBank((value) => value + earned)
     move(lobby)
     play(false)
+    record(earned)
   }
   return {
     playing,
@@ -60,6 +64,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
     ) : (
       <Launcher
         game={game}
+        scores={scores}
         bank={bank}
         start={start}
         z={harpoZ}

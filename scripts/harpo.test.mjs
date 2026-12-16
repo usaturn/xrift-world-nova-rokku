@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Ray, Vector3 } from 'three'
+import { saveScore, readScores, recentScores, historySize } from '../src/harpo/scores.ts'
 import { coins } from '../src/harpo/wallet.ts'
 import { createNight, attackTime, gameOverTime, reloadTime } from '../src/harpo/night.ts'
 import { streets } from '../src/harpo/streets.ts'
@@ -161,4 +162,53 @@ test('crowd separation cannot pin two walkers between the vending machine and th
   Object.assign(zombies[1], { x: 4.1299, z: -12.359, speed: 1 })
   step(game, 7, { x: 4, y: 0, z: -23 })
   assert.ok(zombies.every((z) => z.z < -15))
+})
+
+test('simultaneous finishes, completion in reverse order, and late reads preserve the latest distinct runs per game', async () => {
+  const store = new Map()
+  let release
+  const pending = new Promise((resolve) => {
+    release = resolve
+  })
+  const shared = {
+    async increment(key, amount) {
+      const next = (store.get(key) ?? 0) + amount
+      store.set(key, next)
+      return next
+    },
+    async set(key, row) {
+      if (row.id === 'first') await pending
+      store.set(key, row)
+    },
+    async list() {
+      return [...store].map(([key, value]) => ({ key, value }))
+    },
+  }
+  const first = { id: 'first', name: '灯', at: 10, points: 0 }
+  const second = { id: 'second', name: '雨', at: 15, points: 23 }
+  const delayed = saveScore(shared, 'arcade', first)
+  await saveScore(shared, 'arcade', second)
+  await saveScore(shared, 'other', { ...second, id: 'another' })
+  release()
+  await delayed
+  const loaded = await readScores(shared, 'arcade')
+  const live = { ...first, id: 'third', at: 20, points: 1 }
+  const rows = recentScores([live], [...loaded, second], 21)
+  assert.deepEqual(rows, [live, second, first])
+
+  const keys = new Set()
+  for (let at = 30; at < 30 + 3 * historySize; ++at) {
+    await saveScore(shared, 'arcade', { ...live, id: String(at), at })
+    if (at === 30 + historySize) for (const key of store.keys()) keys.add(key)
+  }
+  assert.deepEqual(new Set(store.keys()), keys)
+  const last = recentScores(rows, await readScores(shared, 'arcade'), 1000)
+  assert.equal(last.length, historySize)
+  assert.ok(last.every(({ at }, i) => at === 29 + 3 * historySize - i))
+})
+
+test('invalid shared scores cannot crowd out a real run or break the display', () => {
+  const run = { id: 'a', name: '朝\n顔\u202e', at: 1000, points: 0 }
+  const rows = recentScores([], [null, 6, { ...run, id: 'b', points: -1 }, { ...run, id: 'c', at: 1e12 }, run], 1050)
+  assert.deepEqual(rows, [{ ...run, name: '朝顔' }])
 })

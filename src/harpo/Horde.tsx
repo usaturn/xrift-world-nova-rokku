@@ -1,158 +1,581 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Color, DoubleSide, InstancedMesh, Object3D, ShaderMaterial } from 'three'
-import { Batch } from '../build'
-import { attackTime, capacity, dissolve, type Night } from './night'
+import {
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  Object3D,
+  ShaderMaterial,
+} from 'three'
+import { Batch, type XYZ } from '../build'
+import { attackTime, capacity, dissolve, type Night, type Zombie } from './night'
 
-const skin = '#9ce5b0',
-  rot = '#388a7a',
-  ink = '#100e21',
-  cloth = '#314161',
-  bone = '#ffefc2'
-const hot = '#ff2854',
-  mint = '#3dffe6'
+// Surface ids. The shader lights each one differently and dresses the garments per kind.
+const CLOTH = 0,
+  SHIRT = 1,
+  SKIN = 2,
+  DARK = 3,
+  BONE = 4,
+  EYE = 5,
+  TRIM = 6,
+  GORE = 7,
+  PANTS = 8
+// Kind masks. 0 is drawn for every kind; otherwise only the listed kinds see the triangles.
+const WALKER = 1,
+  RUNNER = 2,
+  BRUTE = 4
 
-function skull() {
-  const b = new Batch()
-  b.rod([0, -0.082, 0], [0, 0.12, 0], 0.144, skin, 9, 0.17)
-  b.rod([0, 0.11, 0], [-0.02, 0.192, -0.026], 0.177, ink, 9, 0.119)
-  b.box(0, -0.1, 0.066, 0.186, 0.123, 0.155, rot)
-  b.box(0, -0.1, 0.15, 0.157, 0.098, 0.025, ink)
-  for (const s of [-1, 1]) {
-    b.box(0.15 * s, 0.003, -0.012, 0.045, 0.08, 0.043, rot)
-    b.box(0.069 * s, 0.028, 0.139, 0.12, 0.087, 0.034, ink, s * 0.32)
-    b.box(0.065 * s, 0.026, 0.16, 0.086, s > 0 ? 0.035 : 0.055, 0.019, hot, s * 0.28)
-    b.box(0.061 * s, 0.027, 0.174, 0.025, 0.032, 0.009, bone)
-    b.rod([s * 0.015, 0.062, 0.17], [s * 0.138, 0.104, 0.09], 0.023, rot, 4)
-    b.rod([s * 0.083, -0.15, 0.14], [s * 0.126, -0.02, 0.086], 0.021, skin, 5)
+// One ring of a lofted form: height, centre depth, half width, front depth, back depth.
+type Ring = [y: number, z: number, rx: number, front: number, back: number]
+
+class Flesh extends Batch {
+  private data: number[] = []
+  private paint = new Color()
+  private ink = '#ffffff'
+  private look = [0, 0, 0, 0]
+  // Weighted vertices swing around this height by the per-instance bend (elbow, knee, jaw).
+  joint = 0
+  use(surface: number, ink = '#ffffff', mask = 0, weight = 0) {
+    this.ink = ink
+    this.paint.set(ink)
+    this.look = [surface, mask, weight, this.joint]
+    return this
   }
-  b.rod([0, 0, 0.15], [0, -0.034, 0.195], 0.028, rot, 4, 0.016)
+  // Albedo stays flat; the shader does all the shading from the facet normals.
+  override quad(...args: Parameters<Batch['quad']>) {
+    args[4] = this.paint
+    super.quad(...args)
+    for (let k = 0; k < 4; k++) this.data.push(...this.look)
+  }
+  cube(x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0) {
+    this.box(x, y, z, w, h, d, this.ink, yaw)
+  }
+  // Most limbs end inside another form, so their caps are skipped to save vertices.
+  limb(a: XYZ, b: XYZ, r: number, r2 = r, n = 5, caps = false) {
+    this.rod(a, b, r, this.ink, n, r2, caps)
+  }
+  path(points: XYZ[], r: number, n = 3) {
+    for (let i = 1; i < points.length; i++) this.limb(points[i - 1], points[i], r, r, n)
+  }
+  // Elliptical sections with separate front and back depth give the sculpted, faceted forms.
+  loft(rings: Ring[], n = 8, grow = 0, x = 0, caps = true) {
+    const point = ([y, z, rx, front, back]: Ring, i: number): XYZ => {
+      const t = (i / n) * Math.PI * 2,
+        c = Math.cos(t)
+      return [x + (rx + grow) * Math.sin(t), y, z + ((c > 0 ? front : back) + grow) * c]
+    }
+    for (let r = 0; r < rings.length - 1; r++)
+      for (let i = 0; i < n; i++)
+        this.quad(
+          point(rings[r], i),
+          point(rings[r], i + 1),
+          point(rings[r + 1], i + 1),
+          point(rings[r + 1], i),
+          this.paint,
+        )
+    if (!caps) return
+    for (const ring of [rings[0], rings[rings.length - 1]]) {
+      const center: XYZ = [x, ring[0], ring[1]]
+      for (let i = 0; i < n; i++) this.quad(point(ring, i), point(ring, i + 1), center, center, this.paint)
+    }
+  }
+  ball(x: number, y: number, z: number, r: number, n = 6) {
+    const k = r * 0.6
+    this.loft(
+      [
+        [y - r, z, k, k, k],
+        [y, z, r, r, r],
+        [y + r, z, k, k, k],
+      ],
+      n,
+      0,
+      x,
+    )
+  }
+  override finish() {
+    const geometry = super.finish()
+    geometry.setAttribute('part', new Float32BufferAttribute(this.data, 4))
+    geometry.setAttribute('bend', new InstancedBufferAttribute(new Float32Array(capacity), 1))
+    return geometry
+  }
+}
+
+// Head origin is the skull centre. The jaw hinges below the cheekbones.
+function head() {
+  const b = new Flesh()
+  b.use(SKIN).loft(
+    [
+      [-0.042, 0.026, 0.07, 0.068, 0.055],
+      [0.004, 0.006, 0.09, 0.097, 0.084],
+      [0.058, -0.008, 0.098, 0.1, 0.104],
+      [0.108, -0.02, 0.091, 0.083, 0.112],
+      [0.15, -0.03, 0.064, 0.054, 0.086],
+      [0.172, -0.036, 0.02, 0.016, 0.03],
+    ],
+    9,
+  )
+  for (const s of [-1, 1]) {
+    // Sunken sockets, a scowling brow and gaunt cheekbones.
+    b.use(DARK, '#07060b').cube(s * 0.041, 0.034, 0.088, 0.05, 0.034, 0.03, s * 0.22)
+    b.use(EYE).cube(s * 0.041, 0.032, 0.106, 0.032, s > 0 ? 0.016 : 0.021, 0.009, s * 0.22)
+    b.use(SKIN, '#b4b4b4').limb([s * 0.01, 0.05, 0.106], [s * 0.092, 0.08, 0.072], 0.017, 0.011, 4)
+    b.use(SKIN, '#e6e6e6').limb([s * 0.048, -0.002, 0.096], [s * 0.096, 0.02, 0.026], 0.018, 0.012, 4)
+    b.use(SKIN, '#a8a8a8').cube(s * 0.098, 0.03, -0.012, 0.02, s > 0 ? 0.05 : 0.032, 0.036)
+  }
+  // Rotted nose, torn lip and a broken row of teeth over the dark mouth.
+  b.use(DARK, '#07060b').cube(0, 0.012, 0.1, 0.026, 0.032, 0.012)
+  b.use(BONE, '#d9cca7').limb([0, 0.046, 0.104], [0, 0.022, 0.114], 0.008, 0.006, 3)
+  b.use(DARK, '#050307').cube(0, -0.062, 0.052, 0.088, 0.052, 0.06)
+  b.use(GORE, '#5c0911').cube(0, -0.024, 0.089, 0.086, 0.014, 0.022)
   for (let i = -3; i <= 3; i++) {
-    const length = i === 1 ? 0.008 : i % 2 ? 0.037 : 0.024
-    b.box(i * 0.021, -0.048 - length / 2, 0.169, 0.018, length, 0.012, bone)
-    if (i % 2) b.box(i * 0.021, -0.138, 0.166, 0.018, 0.024, 0.013, bone)
-    b.rod([i * 0.037, 0.15, 0], [i * 0.044 - 0.04, 0.195 + 0.036 * Math.cos(i * 2), -0.088], 0.047, cloth, 4, 0.005)
+    const length = 0.016 + (((i * 7 + 9) % 3) + 1) * 0.005
+    if (i === 2) continue
+    b.use(BONE, i % 2 ? '#e8dcb4' : '#cdbf96').cube(
+      i * 0.0132,
+      -0.032 - length / 2,
+      0.103 - Math.abs(i) * 0.005,
+      0.011,
+      length,
+      0.009,
+    )
   }
-  return b.finish()
-}
-
-function coat() {
-  const b = new Batch()
-  b.rod([0, 0.36, 0], [0, 0.605, 0.098], 0.098, rot)
-  b.rod([0, -0.074, 0], [0, 0.41, 0.025], 0.168, cloth, 8, 0.221)
-  b.box(0, 0.23, 0.188, 0.165, 0.387, 0.081, '#cfdbcb')
-  b.box(0, 0.345, 0.24, 0.044, 0.172, 0.021, hot)
-  for (const s of [-1, 1]) {
-    b.rod([s * 0.117, -0.148, -0.02], [s * 0.173, 0.403, 0.042], 0.11, cloth, 6, 0.135)
-    b.rod([s * 0.07, 0.158, 0.214], [s * 0.156, 0.467, 0.094], 0.035, '#6391ad', 4, 0.083)
-    b.rod([s * 0.142, 0.445, 0.154], [s * 0.255, 0.44, 0.079], 0.018, mint, 4)
+  // Hair and headgear set the kinds apart at a glance.
+  b.use(DARK, '#101426', WALKER).loft(
+    [
+      [0.057, -0.067, 0.099, 0.024, 0.077],
+      [0.122, -0.031, 0.109, 0.115, 0.115],
+      [0.174, -0.035, 0.081, 0.082, 0.07],
+      [0.198, -0.05, 0.035, 0.053, 0.047],
+    ],
+    9,
+  )
+  // An uneven swept fringe and a broken silhouette against the backlit signs.
+  for (let i = -2; i <= 2; i++) {
+    const x = i * 0.035
+    const y = 0.128 - Math.abs(x) * 0.24
+    b.use(DARK, i % 2 ? '#232b43' : '#111621', WALKER)
+    b.limb([x, y, 0.052], [x - 0.036, y - (i % 2 ? 0.049 : 0.068), 0.099], 0.029, 0.002, 4)
+    b.limb([x, y + 0.03, 0.004], [x * 1.6 + 0.029, y + 0.079 + 0.018 * Math.sin(i * 2), -0.045], 0.032, 0.001, 4)
   }
-  for (let i = 0; i < 4; i++) b.box(-0.026 + i * 0.018, 0.125 + i * 0.041, 0.236, 0.12, 0.018, 0.009, ink)
+  b.use(CLOTH, '#c4c4c4', RUNNER).loft(
+    [
+      [-0.07, -0.034, 0.116, 0.058, 0.1],
+      [0.05, -0.036, 0.13, 0.074, 0.13],
+      [0.16, -0.042, 0.11, 0.06, 0.122],
+      [0.228, -0.052, 0.03, 0.02, 0.04],
+    ],
+    9,
+  )
+  b.use(TRIM, '#ffffff', RUNNER)
+  for (const s of [-1, 1])
+    b.path(
+      [
+        [s * 0.104, -0.07, 0.03],
+        [s * 0.124, 0.06, 0.042],
+        [s * 0.07, 0.172, 0.03],
+        [0, 0.192, 0.026],
+      ],
+      0.007,
+    )
+  b.use(DARK, '#120f16', RUNNER)
+  for (let i = -2; i <= 2; i++) b.limb([i * 0.03, 0.14, 0.05], [i * 0.042, 0.068, 0.1], 0.011, 0.004, 3)
+  b.use(SHIRT, '#ffffff', BRUTE).loft(
+    [
+      [0.078, -0.012, 0.1, 0.1, 0.112],
+      [0.114, -0.018, 0.096, 0.09, 0.116],
+    ],
+    9,
+    0.006,
+    0,
+    false,
+  )
+  b.cube(0, 0.096, -0.136, 0.05, 0.04, 0.036)
+  for (const s of [-1, 1]) b.limb([s * 0.012, 0.096, -0.14], [s * 0.05, 0.03, -0.17], 0.012, 0.006, 3)
+  b.use(BONE, '#e0d4ae', BRUTE).cube(-0.036, 0.152, 0.012, 0.07, 0.02, 0.07, 0.3)
+  b.use(DARK, '#1a0c10', BRUTE)
+  for (let i = 0; i < 5; i++) b.cube(0.012 + i * 0.012, 0.158 - i * 0.004, 0.03 - i * 0.024, 0.004, 0.01, 0.022)
+  // Jaw bends open with the strike and chatters while walking.
+  b.joint = -0.03
+  b.use(SKIN, '#d2d2d2', 0, 1).loft(
+    [
+      [-0.03, 0.03, 0.074, 0.062, 0.045],
+      [-0.08, 0.045, 0.06, 0.052, 0.032],
+      [-0.12, 0.06, 0.028, 0.032, 0.02],
+    ],
+    8,
+  )
+  b.use(BONE, '#d9cca7', 0, 1).cube(-0.064, -0.076, 0.048, 0.012, 0.032, 0.054)
+  b.use(GORE, '#4a060d', 0, 1).cube(0.03, -0.07, 0.096, 0.04, 0.03, 0.01)
+  for (let i = -2; i <= 2; i++)
+    b.use(BONE, '#e2d6ae', 0, 1).cube(
+      i * 0.014,
+      -0.05,
+      0.101 - Math.abs(i) * 0.005,
+      0.01,
+      0.016 + (i & 1) * 0.006,
+      0.009,
+    )
   return b.finish()
 }
 
-// Limb origins are the shoulder, hip and knee pivots.
-function arm() {
-  const b = new Batch()
-  b.rod([0, 0.05, 0], [0, -0.31, 0], 0.114, cloth, 6, 0.073)
-  b.rod([0, -0.2, 0], [0, -0.237, 0], 0.1, mint, 6)
-  b.rod([0, -0.28, 0], [0, -0.55, 0.092], 0.073, skin, 6, 0.036)
-  b.box(0, -0.585, 0.091, 0.102, 0.116, 0.069, rot)
-  for (let i = 0; i < 4; i++) {
-    const x = 0.028 * (i - 1.5)
-    b.rod([x, -0.617, 0.093], [x * 1.7, -0.712 + Math.abs(x), 0.042], 0.015, skin, 4, 0.01)
+// Torso origin is the hip. Garment shells sit just outside the gaunt core.
+function torso() {
+  const b = new Flesh()
+  const core: Ring[] = [
+    [-0.12, 0, 0.145, 0.1, 0.11],
+    [0.04, 0.012, 0.128, 0.088, 0.092],
+    [0.24, 0.024, 0.158, 0.108, 0.104],
+    [0.42, 0.02, 0.188, 0.108, 0.112],
+    [0.525, 0, 0.212, 0.075, 0.1],
+    [0.585, -0.005, 0.085, 0.06, 0.07],
+  ]
+  b.use(SHIRT).loft(core, 8)
+  b.use(SKIN, '#c8c8c8').limb([0, 0.55, 0], [0, 0.7, 0.035], 0.05, 0.044, 6)
+  b.use(SKIN, '#9a9a9a').limb([0.02, 0.6, 0.04], [0.03, 0.68, 0.07], 0.012, 0.008, 3)
+  b.use(DARK, '#17151c').loft(
+    [
+      [-0.04, 0.004, 0.14, 0.096, 0.106],
+      [0.01, 0.008, 0.136, 0.093, 0.1],
+    ],
+    8,
+    0.012,
+    0,
+    false,
+  )
+
+  // Walker: a ruined office suit with a blood-soaked tie and ribs showing through a gash.
+  b.use(CLOTH, '#ffffff', WALKER).loft([[-0.2, 0, 0.152, 0.106, 0.118], ...core.slice(1)], 8, 0.014, 0, false)
+  b.use(SHIRT, '#ffffff', WALKER).limb([0, 0.3, 0.152], [0, 0.52, 0.098], 0.032, 0.026, 4)
+  b.use(GORE, '#ff3022', WALKER).limb([0, 0.516, 0.142], [0.02, 0.24, 0.201], 0.022, 0.038, 4, true)
+  b.use(CLOTH, '#8c8c8c', WALKER)
+  for (const s of [-1, 1]) b.limb([s * 0.026, 0.28, 0.156], [s * 0.104, 0.505, 0.098], 0.018, 0.014, 3)
+  for (let i = 0; i < 5; i++) {
+    const x = -0.12 + i * 0.06
+    b.cube(x, -0.235 - (i % 2) * 0.03, -0.12 + Math.abs(x) * 0.2, 0.05, 0.05 + (i % 3) * 0.02, 0.012)
   }
+  b.use(GORE, '#af1b23', WALKER)
+  for (let j = 0; j < 3; j++) {
+    const y = 0.17 + j * 0.035
+    b.limb([-0.12, y - 0.024, 0.115], [-0.045, y, 0.154], 0.012, 0.002, 3)
+  }
+  b.use(DARK, '#120408', WALKER).cube(0.15, 0.27, 0.085, 0.022, 0.17, 0.08, 0.75)
+  b.use(BONE, '#ded1a8', WALKER)
+  for (let i = 0; i < 3; i++) b.limb([0.172, 0.21 + i * 0.05, 0.05], [0.13, 0.22 + i * 0.05, 0.12], 0.009, 0.007, 3)
+
+  // Runner: a baggy track hoodie with a neon zip and dangling drawstrings.
+  b.use(CLOTH, '#ffffff', RUNNER).loft([[-0.17, 0, 0.152, 0.106, 0.118], ...core.slice(1)], 8, 0.022, 0, false)
+  b.use(CLOTH, '#a8a8a8', RUNNER).cube(0, 0.04, 0.134, 0.19, 0.1, 0.02)
+  b.cube(0, 0.555, -0.108, 0.2, 0.08, 0.08)
+  b.use(TRIM, '#ffffff', RUNNER).path(
+    [
+      [0, -0.15, 0.13],
+      [0, 0.24, 0.156],
+      [0, 0.45, 0.152],
+      [0, 0.56, 0.088],
+    ],
+    0.006,
+  )
+  b.use(SHIRT, '#d0d0d0', RUNNER)
+  for (const s of [-1, 1]) b.limb([s * 0.036, 0.52, 0.12], [s * 0.046, 0.35, 0.168], 0.006, 0.006, 3)
+  b.use(TRIM, '#ffffff', RUNNER)
+  for (let j = 0; j < 3; j++)
+    b.limb([0.066 + j * 0.018, 0.365, 0.151], [0.076 + j * 0.018, 0.402, 0.14], 0.005, 0.005, 3)
+
+  // Brute: an open festival happi over a scarred bare chest, belly band and rope belt.
+  b.use(CLOTH, '#ffffff', BRUTE).loft([[-0.26, -0.01, 0.16, 0.1, 0.13], ...core.slice(1)], 8, 0.016, 0, false)
+  b.use(SKIN, '#e4e4e4', BRUTE).cube(0, 0.33, 0.148, 0.11, 0.3, 0.02)
+  b.use(SKIN, '#bcbcbc', BRUTE)
+  for (const s of [-1, 1]) b.cube(s * 0.03, 0.4, 0.156, 0.05, 0.07, 0.012, s * 0.2)
+  b.use(DARK, '#14121c', BRUTE)
+  for (const s of [-1, 1])
+    b.path(
+      [
+        [s * 0.07, -0.25, 0.14],
+        [s * 0.07, 0.2, 0.16],
+        [s * 0.09, 0.45, 0.14],
+        [s * 0.11, 0.56, 0.05],
+      ],
+      0.024,
+      4,
+    )
+  b.use(TRIM, '#ffffff', BRUTE)
+  for (const s of [-1, 1]) b.limb([s * 0.07, -0.25, 0.164], [s * 0.07, 0.2, 0.184], 0.006, 0.006, 3)
+  b.cube(0, 0.33, -0.132, 0.12, 0.12, 0.01)
+  b.use(DARK, '#14121c', BRUTE).cube(0, 0.33, -0.128, 0.08, 0.08, 0.012)
+  b.use(SHIRT, '#ffffff', BRUTE).loft(
+    [
+      [0.0, 0.01, 0.135, 0.092, 0.1],
+      [0.15, 0.02, 0.146, 0.1, 0.1],
+    ],
+    8,
+    0.026,
+    0,
+    false,
+  )
+  b.use(SHIRT, '#c9b98e', BRUTE).loft(
+    [
+      [-0.06, 0.002, 0.14, 0.095, 0.104],
+      [-0.02, 0.005, 0.138, 0.094, 0.102],
+    ],
+    8,
+    0.04,
+    0,
+    false,
+  )
+  b.use(GORE, '#912625', BRUTE).limb([-0.014, 0.194, 0.161], [0.028, 0.334, 0.16], 0.012, 0.004, 4)
+  b.use(DARK, '#160a0e', BRUTE)
+  for (let i = 0; i < 5; i++) b.cube(-0.01 + i * 0.008, 0.2 + i * 0.028, 0.164, 0.03, 0.004, 0.006, 0.4)
   return b.finish()
 }
 
-function leg(lower: boolean) {
-  const b = new Batch()
-  b.rod([0, 0, 0], [0, -0.379, 0], lower ? 0.086 : 0.116, '#25283f', 7, 0.079)
-  if (lower) {
-    b.box(0, -0.342, 0.038, 0.164, 0.132, 0.266, ink)
-    b.box(0, -0.39, 0.038, 0.169, 0.025, 0.27, '#63869b')
-  } else b.box(0, -0.325, 0.06, 0.134, 0.088, 0.083, rot)
+// Arm origin is the shoulder; the forearm and hand bend at the elbow.
+function arm(side: number) {
+  const b = new Flesh()
+  b.use(CLOTH, '#ffffff', WALKER | RUNNER).limb([0, 0.05, 0], [0, -0.29, 0], 0.068, 0.054, 6, true)
+  b.use(CLOTH, '#ffffff', BRUTE).limb([0, 0.06, 0], [0, -0.2, 0.01], 0.084, 0.104, 6, true)
+  b.use(SKIN, '#d8d8d8', BRUTE).limb([0, -0.12, 0], [0, -0.29, 0], 0.074, 0.06, 6)
+  b.use(TRIM, '#ffffff', RUNNER).limb([side * 0.064, 0.02, 0], [side * 0.052, -0.29, 0], 0.007, 0.007, 3)
+  b.joint = -0.29
+  b.use(CLOTH, '#ffffff', WALKER | RUNNER, 0.5).ball(0, -0.29, 0, 0.056)
+  b.use(SKIN, '#d8d8d8', BRUTE, 0.5).ball(0, -0.29, 0, 0.062)
+  b.use(CLOTH, '#ffffff', WALKER | RUNNER, 1).limb([0, -0.29, 0], [0, -0.47, 0.004], 0.054, 0.046, 6)
+  b.use(SHIRT, '#ffffff', WALKER, 1).limb([0, -0.455, 0.004], [0, -0.49, 0.005], 0.047, 0.045, 6)
+  b.use(TRIM, '#ffffff', RUNNER, 1).limb([side * 0.052, -0.29, 0], [side * 0.044, -0.47, 0.004], 0.007, 0.007, 3)
+  b.use(SKIN, '#ffffff', BRUTE, 1).limb([0, -0.29, 0], [0, -0.5, 0.01], 0.064, 0.05, 6, true)
+  b.use(SKIN, '#a4a4a4', BRUTE, 1).limb([side * 0.04, -0.32, 0.03], [side * 0.03, -0.46, 0.04], 0.008, 0.006, 3)
+  b.use(SKIN, '#e2e2e2', 0, 1).limb([0, -0.46, 0.004], [0, -0.555, 0.012], 0.034, 0.03, 5)
+  if (side < 0) {
+    // A torn sleeve on the left exposes the forearm bone.
+    b.use(GORE, '#912625', WALKER | RUNNER, 1).cube(0, -0.39, 0.05, 0.06, 0.1, 0.012)
+    b.use(BONE, '#e0d3a9', WALKER | RUNNER, 1).limb([0.008, -0.34, 0.056], [0.004, -0.46, 0.06], 0.011, 0.009, 4)
+  }
+  // Long clawed fingers curl toward the player.
+  b.use(SKIN, '#ececec', 0, 1).cube(0, -0.592, 0.014, 0.074, 0.084, 0.032)
+  b.use(SKIN, '#c4c4c4', 0, 1)
+  for (let f = 0; f < 4; f++) {
+    const x = (f - 1.5) * 0.019
+    const length = f === 0 || f === 3 ? 0.05 : 0.064
+    b.limb([x, -0.628, 0.018], [x * 1.15, -0.628 - length, 0.046], 0.0105, 0.0085, 4)
+    b.use(BONE, '#cbbd90', 0, 1).limb(
+      [x * 1.15, -0.628 - length, 0.046],
+      [x * 1.2, -0.646 - length, 0.022],
+      0.008,
+      0.003,
+      3,
+    )
+    b.use(SKIN, '#c4c4c4', 0, 1)
+  }
+  b.limb([-side * 0.03, -0.57, 0.03], [-side * 0.03, -0.63, 0.07], 0.011, 0.008, 4)
   return b.finish()
 }
 
-// Per-instance channels carry the variant, attack flash and collapse progress.
+// Leg origin is the hip; the shin and foot bend at the knee.
+function leg(side: number) {
+  const b = new Flesh()
+  b.use(PANTS).limb([0, 0.04, 0], [0, -0.4, 0], 0.088, 0.066, 6)
+  b.joint = -0.4
+  b.use(PANTS, '#ffffff', 0, 0.5).ball(0, -0.4, 0.008, 0.066)
+  const torn = side < 0 ? WALKER : 0
+  b.use(PANTS, '#ffffff', (WALKER | RUNNER | BRUTE) & ~torn, 1).limb([0, -0.4, 0], [0, -0.72, -0.004], 0.062, 0.054, 6)
+  if (torn) {
+    // The walker drags a leg whose trousers are shredded to the shin bone.
+    b.use(PANTS, '#ffffff', WALKER, 1).limb([0, -0.4, 0], [0, -0.55, 0], 0.062, 0.06, 6)
+    b.use(PANTS, '#a0a0a0', WALKER, 1)
+    for (let i = 0; i < 4; i++) {
+      const t = (i / 4) * Math.PI * 2
+      b.cube(Math.sin(t) * 0.055, -0.575 - (i % 2) * 0.02, Math.cos(t) * 0.055, 0.03, 0.05, 0.01, t)
+    }
+    b.use(SKIN, '#b8b8b8', WALKER, 1).limb([0, -0.55, 0], [0, -0.72, -0.004], 0.034, 0.03, 5)
+    b.use(BONE, '#ddd0a6', WALKER, 1).limb([0, -0.56, 0.03], [0, -0.7, 0.026], 0.01, 0.008, 3)
+  }
+  b.use(DARK, '#2a1913', WALKER, 1).cube(0, -0.75, 0.04, 0.094, 0.064, 0.226)
+  b.use(DARK, '#16151d', RUNNER, 1).cube(0, -0.748, 0.042, 0.1, 0.07, 0.236)
+  b.use(TRIM, '#ffffff', RUNNER, 1).cube(0, -0.774, 0.042, 0.104, 0.012, 0.24)
+  b.use(DARK, '#1b1a25', BRUTE, 1).limb([0, -0.58, 0], [0, -0.72, 0], 0.064, 0.06, 6)
+  b.cube(0, -0.75, 0.048, 0.11, 0.064, 0.244)
+  b.use(SHIRT, '#9c8c6c', BRUTE, 1).cube(side * 0.012, -0.735, 0.17, 0.004, 0.04, 0.006)
+  return b.finish()
+}
+
+// Gait per kind: lean, stride, knee lift, arm reach, arm swing, elbow, splay.
+const gaits = {
+  walker: {
+    kind: 0,
+    lean: 0.06,
+    stride: 0.36,
+    knee: 0.55,
+    reach: -1.22,
+    swing: 0.14,
+    elbow: -0.4,
+    splay: 0.12,
+    arm: 1,
+  },
+  runner: { kind: 1, lean: 0.17, stride: 0.5, knee: 1.05, reach: -0.5, swing: 0.85, elbow: -1.2, splay: 0.16, arm: 1 },
+  brute: {
+    kind: 2,
+    lean: 0.12,
+    stride: 0.3,
+    knee: 0.42,
+    reach: -0.32,
+    swing: 0.32,
+    elbow: -0.28,
+    splay: 0.26,
+    arm: 1.12,
+  },
+}
+const hash = (id: number) => {
+  const x = Math.sin(id * 12.9898) * 43758.5453
+  return x - Math.floor(x)
+}
+
+// Per-instance channels carry the kind and a seed (r), the attack flash (g) and the collapse (b).
 function crowd() {
   const material = new ShaderMaterial({
     side: DoubleSide,
     vertexColors: true,
     toneMapped: false,
+    uniforms: { time: { value: 0 } },
     vertexShader: `
+      attribute vec4 part;
+      attribute float bend;
       varying vec3 rgb, pos, status;
+      varying float surface;
       void main(){
         status = instanceColor;
+        float kind = floor(status.x + .01);
+        float bit = kind < .5 ? 1. : kind < 1.5 ? 2. : 4.;
+        if(part.y > .5 && mod(floor(part.y / bit), 2.) < .5){
+          gl_Position = vec4(0., 0., 2., 1.);
+          return;
+        }
         rgb = color;
-        vec4 local = instanceMatrix * vec4(position,1.);
+        surface = part.x;
+        vec3 p = position;
+        float a = bend * part.z;
+        p.y -= part.w;
+        p.yz = mat2(cos(a), sin(a), -sin(a), cos(a)) * p.yz;
+        p.y += part.w;
+        vec4 local = instanceMatrix * vec4(p, 1.);
         pos = (modelMatrix * local).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * local;
       }`,
     fragmentShader: `
+      uniform float time;
       varying vec3 rgb, pos, status;
+      varying float surface;
+      // Office suit, track hoodie and festival happi: jacket, inner layer, trousers.
+      vec3 dress(float m, float k){
+        if(m < .5) return k < .5 ? vec3(.05,.06,.1) : k < 1.5 ? vec3(.36,.035,.07) : vec3(.03,.055,.2);
+        if(m < 1.5) return k < .5 ? vec3(.6,.58,.5) : k < 1.5 ? vec3(.05,.05,.06) : vec3(.66,.6,.46);
+        return k < .5 ? vec3(.045,.045,.06) : k < 1.5 ? vec3(.07,.07,.09) : vec3(.16,.13,.09);
+      }
       void main(){
-        float noise=fract(sin(dot(floor(pos*24.),vec3(19.1,77.9,16.2)))*3247.3);
-        if(noise<status.z) discard;
-        vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));
-        float rim=pow(1.-abs(dot(n,normalize(cameraPosition-pos))),2.);
-        vec3 tint=status.x<.5 ? vec3(.05,1.,.78) :
-                  status.x<1.5 ? vec3(1.,.17,.43) : vec3(1.,.57,.04);
-        vec3 c=rgb*(.83+.42*n.y);
-        if(rgb.b>rgb.r*1.4 && rgb.g>rgb.r) c=mix(c,tint,.08);
-        if(rgb.g>.76 && rgb.b>.55) c=tint*1.5;
-        c+=tint*(.025+.4*rim);
-        c+=vec3(1.,.018,.025)*status.y;
-        if(status.z>0.) c=mix(c,tint*2.,smoothstep(0.,.4,status.z));
-        gl_FragColor=vec4(c,1.);
+        float noise = fract(sin(dot(floor(pos * 24.), vec3(19.1, 77.9, 16.2))) * 3247.3);
+        if(noise < status.z) discard;
+        float kind = floor(status.x + .01), seed = fract(status.x) / .9;
+        vec3 tint = kind < .5 ? vec3(.05,1.,.78) : kind < 1.5 ? vec3(1.,.17,.43) : vec3(1.,.57,.04);
+        vec3 n = normalize(cross(dFdx(pos), dFdy(pos)));
+        vec3 v = normalize(cameraPosition - pos);
+        vec3 albedo = rgb;
+        if(surface < 1.5 || surface > 7.5) albedo *= dress(surface, kind);
+        else if(surface < 2.5) albedo *= mix(vec3(.22,.64,.41), vec3(.42,.51,.49), seed);
+        // Moonlit key from above, violet bounce from the street and sign light from behind.
+        vec3 key = normalize(vec3(-.35, .82, .45));
+        float diff = max(dot(n, key), 0.);
+        vec3 neon = mix(vec3(1.,.1,.45), vec3(.08,.75,1.), .5 + .5 * sin(pos.x * .31 + pos.z * .17));
+        vec3 light = mix(vec3(.2,.07,.16), vec3(.18,.24,.4), n.y * .5 + .5) + vec3(.8,.84,1.) * diff * .95;
+        light += neon * .55 * max(dot(n, normalize(vec3(-key.x, .1, -key.z))), 0.);
+        light *= mix(.45, 1., smoothstep(0., .55, pos.y));
+        vec3 c = albedo * light;
+        float wet = surface > 1.5 && surface < 2.5 ? .22 : surface > 6.5 && surface < 7.5 ? .7 : surface > 3.5 && surface < 4.5 ? .35 : 0.;
+        c += vec3(.75,.85,1.) * wet * pow(max(dot(n, normalize(key + v)), 0.), 20.);
+        float rim = pow(1. - abs(dot(n, v)), 3.);
+        c += (neon * .6 + tint * .35) * rim;
+        if(surface > 4.5 && surface < 5.5) c = vec3(2.2,.1,.06) * (.8 + .3 * sin(time * 6. + seed * 40.));
+        else if(surface > 5.5 && surface < 6.5) c = tint * (1.2 + .25 * sin(time * 3. + pos.y * 8.));
+        c += vec3(1.,.018,.025) * status.y;
+        if(status.z > 0.) c = mix(c, tint * 2., smoothstep(0., .4, status.z));
+        gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
       }`,
   })
-  const parts = [coat(), skull(), arm(), arm(), leg(false), leg(false), leg(true), leg(true)].map((geometry) => {
+  const parts = [torso(), head(), arm(-1), arm(1), leg(-1), leg(1)].map((geometry) => {
     const mesh = new InstancedMesh(geometry, material, capacity)
     mesh.frustumCulled = false
     mesh.count = 0
     mesh.setColorAt(0, new Color())
     return mesh
   })
+  const bends = parts.map((part) => part.geometry.getAttribute('bend') as InstancedBufferAttribute)
   const base = new Object3D(),
     joint = new Object3D(),
     status = new Color()
-  function pose(index: number, i: number, x: number, y: number, z: number, pitch: number, roll = 0) {
+  function pose(
+    index: number,
+    i: number,
+    x: number,
+    y: number,
+    z: number,
+    pitch: number,
+    roll = 0,
+    bend = 0,
+    scale = 1,
+  ) {
     joint.position.set(x, y, z)
     joint.rotation.set(pitch, 0, roll)
+    joint.scale.setScalar(scale)
     joint.updateMatrix()
     parts[index].setMatrixAt(i, joint.matrix.premultiply(base.matrix))
     parts[index].setColorAt(i, status)
+    bends[index].array[i] = bend
   }
-  function update({ zombies }: Night) {
-    zombies.forEach((z, i) => {
-      const fall = z.fall ? 1 - z.fall / dissolve : 0
-      const strike = z.attack / attackTime
-      const step = Math.sin(z.stride)
-      const lift = Math.abs(step) * 0.033
-      status.setRGB(z.kind === 'walker' ? 0 : z.kind === 'runner' ? 1 : 2, z.hit ? 1 : strike, fall)
-      base.position.set(z.x, (0.78 + lift - fall * 0.65) * z.size, z.z)
-      base.rotation.set(-fall * 1.3 - z.hit, z.yaw, step * 0.048, 'YXZ')
-      base.scale.set(z.size * (z.kind === 'brute' ? 1.26 : 1), z.size, z.size)
-      base.updateMatrix()
-      pose(0, i, 0, 0, 0, 0.08 + strike * 0.35)
-      pose(1, i, 0, 0.747 - 0.093 * strike, 0.14 + strike * 0.24, -0.04 + step * 0.12, 0.19 * Math.cos(z.id))
-      for (let j = 0; j < 2; j++) {
-        const s = 2 * j - 1
-        const thigh = step * s * 0.43
-        const knee = 0.38 * Math.max(0, s * Math.cos(z.stride))
-        pose(2 + j, i, s * 0.266, 0.418, 0.077 + strike * 0.15, -1.13 + thigh * 0.76 - strike * 0.64, s * 0.24)
-        pose(4 + j, i, s * 0.116, 0, 0, thigh)
-        pose(6 + j, i, s * 0.116, -0.374 * Math.cos(thigh), -0.374 * Math.sin(thigh), thigh + knee)
-      }
-    })
+  function animate(z: Zombie, i: number) {
+    const g = gaits[z.kind]
+    const fall = z.fall ? 1 - z.fall / dissolve : 0
+    const strike = z.attack / attackTime
+    const step = Math.sin(z.stride),
+      phase = Math.cos(z.stride)
+    const seed = hash(z.id)
+    status.setRGB(g.kind + seed * 0.9, z.hit ? 1 : strike, fall)
+    // The stance leg stays planted, so the hips dip as the stride opens.
+    const height = 0.78 * Math.cos(g.stride * step) - 0.006
+    base.position.set(z.x, (height - fall * 0.65) * z.size, z.z)
+    base.rotation.set(-fall * 1.3 - z.hit, z.yaw, step * 0.05 * (z.kind === 'runner' ? 0.6 : 1), 'YXZ')
+    base.scale.set(z.size * (z.kind === 'brute' ? 1.26 : 1), z.size, z.size)
+    base.updateMatrix()
+    const pitch = g.lean + 0.03 * Math.cos(z.stride * 2) + strike * 0.22 - fall * 0.2
+    const c = Math.cos(pitch),
+      s = Math.sin(pitch)
+    pose(0, i, 0, 0, 0, pitch, -step * 0.05)
+    // The head rides on the neck and stays inside the hit sphere.
+    const jaw = 0.08 + 0.1 * Math.max(0, Math.sin(z.stride * 0.5 + seed * 6)) + strike * 0.5 + fall * 0.4
+    const nod = 0.1 - g.lean * 0.5 + 0.05 * step - strike * 0.35 - z.hit * 2
+    pose(1, i, 0, 0.665 * c - 0.03 * s + 0.085, 0.665 * s + 0.03 * c + 0.02, nod, 0.19 * Math.cos(z.id), jaw, 1.14)
+    for (let j = 0; j < 2; j++) {
+      const side = 2 * j - 1
+      const swing = step * side * g.swing
+      const twitch = 0.08 * Math.sin(z.stride * 1.7 + seed * 9 + j * 2)
+      const reach = (g.reach + swing + twitch) * (1 - strike) + (-1.5 + side * 0.08) * strike - fall * 1.2
+      const elbow = (g.elbow + side * 0.08) * (1 - strike) - 0.12 * strike
+      pose(2 + j, i, side * 0.2, 0.5 * c - 0.03 * s, 0.5 * s + 0.03 * c, reach, side * g.splay, elbow, g.arm)
+      // The walker drags one leg with a short, stiff step.
+      const drag = z.kind === 'walker' && z.id % 2 === 0 && j === 0
+      const thigh = step * side * g.stride * (drag ? 0.6 : 1)
+      const knee = (0.1 + g.knee * Math.max(0, -side * phase)) * (drag ? 0.35 : 1) + fall * 1.1
+      pose(4 + j, i, side * 0.1, -0.02, 0, thigh - fall * 0.5, side * (drag ? 0.1 : 0.04), knee)
+    }
+  }
+  function update({ zombies }: Night, time: number) {
+    material.uniforms.time.value = time
+    zombies.forEach(animate)
     for (const mesh of parts) {
       mesh.count = zombies.length
       mesh.instanceMatrix.needsUpdate = true
       mesh.instanceColor!.needsUpdate = true
     }
+    for (const bend of bends) bend.needsUpdate = true
   }
   return {
     parts,
@@ -170,7 +593,7 @@ function crowd() {
 export function Horde({ state }: { state: Night }) {
   const models = useMemo(crowd, [])
   useEffect(() => () => models.dispose(), [models])
-  useFrame(() => models.update(state))
+  useFrame(({ clock }) => models.update(state, clock.elapsedTime))
   return (
     <>
       {models.parts.map((part) => (

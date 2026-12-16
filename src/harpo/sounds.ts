@@ -1,5 +1,6 @@
-import { useWorldAudio } from '@xrift/world-components'
-import { useEffect, useMemo } from 'react'
+import { useWorldAudio, useXRift } from '@xrift/world-components'
+import { useEffect, useMemo, useRef } from 'react'
+import { AudioLoader } from 'three'
 import type { Cue } from './night'
 
 // Frequency sweep, duration, gain, and optional start offset for each note.
@@ -37,29 +38,78 @@ const tones: Record<Cue, Note[]> = {
   ],
 }
 
+const levels: Partial<Record<Cue, number>> = {
+  shot: 0.38,
+  hurt: 0.18,
+  kill: 0.32,
+  ready: 0.45,
+  danger: 0.52,
+}
+
 export function useCues(enabled: boolean) {
   const { getContext, getDestination } = useWorldAudio()
-  const voices = useMemo(() => new Set<OscillatorNode>(), [])
-  useEffect(
-    () => () => {
-      for (const voice of voices) voice.stop()
+  const { baseUrl } = useXRift()
+  const voices = useMemo(() => new Set<AudioScheduledSourceNode>(), [])
+  const clips = useMemo(() => new Map<string, AudioBuffer>(), [])
+  const music = useRef<GainNode | null>(null)
+  const ended = useRef(false)
+
+  // Decode off the gameplay path. Until a sample is ready, its original synth cue still plays.
+  useEffect(() => {
+    if (!enabled) return
+    const loader = new AudioLoader()
+    let active = true
+    for (const name of [...Object.keys(levels), 'midnight']) {
+      loader.load(
+        baseUrl + 'harpo/' + name + '.mp3',
+        (buffer) => {
+          if (!active) return
+          if (name !== 'midnight') {
+            clips.set(name, buffer)
+            return
+          }
+          if (ended.current) return
+          const ctx = getContext()
+          const track = ctx.createBufferSource()
+          track.buffer = buffer
+          track.loop = true
+          const gain = ctx.createGain()
+          gain.gain.value = 0.23
+          music.current = gain
+          track.connect(gain).connect(getDestination())
+          voices.add(track)
+          track.start()
+        },
+        undefined,
+        () => console.warn('ハーポ・ドライブの音声を読み込めませんでした', name),
+      )
+    }
+    return () => {
+      active = false
+      for (const voice of voices) {
+        voice.stop()
+        voice.disconnect()
+      }
       voices.clear()
-    },
-    [voices],
-  )
+      clips.clear()
+      music.current?.disconnect()
+      music.current = null
+    }
+  }, [enabled, getContext, getDestination, baseUrl, voices, clips])
+
   return (event: Cue) => {
+    if (event === 'over') ended.current = true
     if (!enabled) return
     const ctx = getContext()
-    for (const [from, to, duration, level, delay = 0] of tones[event]) {
-      const voice = ctx.createOscillator()
-      const gain = ctx.createGain()
-      const t = ctx.currentTime + delay
-      voice.type = event === 'shot' || event === 'danger' ? 'sawtooth' : 'triangle'
-      voice.frequency.setValueAtTime(from, t)
-      voice.frequency.exponentialRampToValueAtTime(to, t + duration)
-      gain.gain.setValueAtTime(0, t)
-      gain.gain.linearRampToValueAtTime(level, t + 0.006)
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+    const t0 = ctx.currentTime
+    const volume = music.current?.gain
+    if (volume && (event === 'danger' || event === 'over')) {
+      volume.cancelScheduledValues(t0)
+      volume.setTargetAtTime(event === 'over' ? 0 : 0.085, t0, 0.06)
+      if (event === 'danger') volume.setTargetAtTime(0.23, t0 + 0.7, 0.17)
+    }
+
+    function play(voice: AudioScheduledSourceNode, gain: GainNode, start: number) {
       voice.connect(gain).connect(getDestination())
       voices.add(voice)
       voice.onended = () => {
@@ -67,7 +117,29 @@ export function useCues(enabled: boolean) {
         voice.disconnect()
         gain.disconnect()
       }
-      voice.start(t)
+      voice.start(start)
+    }
+    const clip = clips.get(event)
+    if (clip) {
+      const voice = ctx.createBufferSource()
+      voice.buffer = clip
+      if (event === 'hurt' || event === 'danger') voice.playbackRate.value = 0.86 + Math.random() * 0.21
+      const gain = ctx.createGain()
+      gain.gain.value = levels[event]!
+      play(voice, gain, t0)
+      return
+    }
+    for (const [from, to, duration, level, delay = 0] of tones[event]) {
+      const voice = ctx.createOscillator()
+      const gain = ctx.createGain()
+      const t = t0 + delay
+      voice.type = event === 'shot' || event === 'danger' ? 'sawtooth' : 'triangle'
+      voice.frequency.setValueAtTime(from, t)
+      voice.frequency.exponentialRampToValueAtTime(to, t + duration)
+      gain.gain.setValueAtTime(0, t)
+      gain.gain.linearRampToValueAtTime(level, t + 0.006)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+      play(voice, gain, t)
       voice.stop(t + duration)
     }
   }

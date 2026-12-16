@@ -169,8 +169,8 @@ function Rokku({ position, scale }: Required<WorldProps>) {
     [sound, setSound] = useState(true),
     [order, setOrder] = useState(0)
   const [chime, setChime] = useState(0)
-  const { live, face, hud } = useStreamPlayer(sound, () => setSound(true))
   const { playing, arcade } = useHarpo(sound, position, scale)
+  const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
   const beep = () => setChime((i) => i + 1)
   const ad = {
     map: atlas,
@@ -289,7 +289,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <AdDrone atlas={atlas} online={online} />
       <Motion online={online} />
       <Suspense fallback={null}>
-        <Sound enabled={sound} live={live} chime={chime} online={online} />
+        <Sound enabled={sound} live={live || playing} chime={chime} online={online} />
       </Suspense>
     </>
   )
