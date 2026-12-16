@@ -2,14 +2,15 @@
 import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, useUsers, useWorldAudio, useXRift } from '@xrift/world-components'
-import { CanvasTexture, SRGBColorSpace } from 'three'
+import { CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from 'three'
 import { kiosks, type Point } from '../layout'
 import { tracks } from './tracks'
-import { createDeck } from './deck'
+import { createDeck, type Deck } from './deck'
+import { createSongFade } from './fade'
 import { layoutLyrics } from './lyrics'
 import { LyricHud } from './LyricHud'
 import { direction, surface } from './art'
-import { drawMeter, drawPanel, height, meter, width, type Key } from './panel'
+import { copySongInfo, drawMeter, drawPanel, height, meter, songInfo, width, type Key } from './panel'
 
 function useMap(image: HTMLCanvasElement) {
   const map = useMemo(() => {
@@ -55,7 +56,13 @@ export function Directions() {
   )
 }
 
-type Face = { map: CanvasTexture; levels: CanvasTexture; keys: Key[]; press: (key: Key) => void }
+type Face = {
+  map: CanvasTexture
+  levels: CanvasTexture
+  outgoing: MeshBasicMaterial
+  keys: Key[]
+  press: (key: Key) => void
+}
 
 function Console({
   id,
@@ -79,6 +86,13 @@ function Console({
       <mesh>
         <planeGeometry args={[width, height]} />
         <meshBasicMaterial map={face.map} toneMapped={false} fog={false} />
+      </mesh>
+      <mesh
+        position={[songInfo.x + (songInfo.w - width) / 2, (height - songInfo.h) / 2 - songInfo.y, 1]}
+        material={face.outgoing}
+        raycast={() => {}}
+      >
+        <planeGeometry args={[songInfo.w, songInfo.h]} />
       </mesh>
       <mesh position={[0, height / 2 - meter.y - meter.h / 2, 2]}>
         <planeGeometry args={[meter.w, meter.h]} />
@@ -122,6 +136,42 @@ function connect(audio: HTMLAudioElement, world: ReturnType<typeof useWorldAudio
   }
 }
 
+function useSongDisplay(deck: Deck, audio: HTMLAudioElement, panel: HTMLCanvasElement) {
+  const state = deck.state
+  const fade = useMemo(() => createSongFade(), [deck])
+  const cover = useMemo(() => surface(songInfo.w, songInfo.h), [])
+  const coverMap = useMap(cover.canvas)
+  const outgoing = useMemo(
+    () => new MeshBasicMaterial({ map: coverMap, transparent: true, depthWrite: false, toneMapped: false, fog: false }),
+    [coverMap],
+  )
+  useEffect(() => () => outgoing.dispose(), [outgoing])
+  const cached = useRef<{ panel: HTMLCanvasElement; story: boolean } | null>(null)
+  // Snapshot once per frame before either HUD layer reads the playback clock.
+  useFrame(({ clock }) => {
+    if (state !== deck.state) return
+    const old = fade.update(state, audio.currentTime, panel, clock.elapsedTime)
+    if (!old?.panel || !old.state || old.state.current === state.current) {
+      outgoing.visible = false
+      cached.current = null
+      return
+    }
+    const story =
+      old.state.view === 'about' &&
+      old.state.selected === old.state.current &&
+      state.view === 'about' &&
+      state.selected === state.current
+    if (old.panel !== cached.current?.panel || story !== cached.current.story) {
+      copySongInfo(cover, old.panel, story)
+      coverMap.needsUpdate = true
+      cached.current = { panel: old.panel, story }
+    }
+    outgoing.visible = true
+    outgoing.opacity = old.opacity
+  }, -1)
+  return { layers: fade.layers, outgoing }
+}
+
 export function useStreamPlayer(enabled: boolean, unmute: () => void) {
   const world = useWorldAudio()
   const { baseUrl } = useXRift()
@@ -159,18 +209,19 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     if (graph.current) graph.current.gain.gain.value = enabled ? volume / 10 : 0
   }, [allowed, deck, volume, enabled])
 
-  const { current, manualLine, lyricsVisible } = deck.state
-  const track = current === null ? null : tracks[current]
+  const state = deck.state
+  const showHud = state.current !== null && state.lyricsVisible && tracks[state.current].lyrics.length > 0
   const size = useThree((state) => state.size)
   const layout = useMemo(
     () =>
-      track?.lyrics.length && lyricsVisible && size.width >= 200 && size.height >= 180
+      showHud && size.width >= 200 && size.height >= 180
         ? layoutLyrics(size.width, size.height)
         : undefined,
-    [track, lyricsVisible, size.width, size.height],
+    [showHud, size.width, size.height],
   )
   const panel = useMemo(() => drawPanel(tracks, deck, enabled, allowed), [deck, deck.state, enabled, allowed])
   const map = useMap(panel.canvas)
+  const { layers, outgoing } = useSongDisplay(deck, audio, panel.canvas)
   const strip = useMemo(() => surface(meter.w, meter.h), [])
   const levels = useMap(strip.canvas)
   const last = useRef(-1)
@@ -201,11 +252,10 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     }
     key.press()
   }
-  const hud =
-    track && layout && status !== 'loading' ? (
-      <LyricHud track={track} audio={audio} layout={layout} manualLine={manualLine} />
-    ) : null
-  return { live, face: { map, levels, keys: panel.keys, press }, hud }
+  const hud = layout
+    ? layers.map((song, i) => <LyricHud key={i} tracks={tracks} song={song} layout={layout} />)
+    : null
+  return { live, face: { map, levels, outgoing, keys: panel.keys, press }, hud }
 }
 
 export function Stream({ face }: { face: Face }) {

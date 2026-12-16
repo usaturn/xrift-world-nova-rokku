@@ -36,13 +36,33 @@ export function readLyrics(lrc: string, markdown: string): Lyric[] {
 
 // Only limit the highlight for plain LRC without an explicit end.
 const maxHighlightSeconds = 7.5
+function cueEnd(cue: Lyric) {
+  return cue.end ?? cue.time! + maxHighlightSeconds
+}
+
+const previewSeconds = 3
+export const fadeSeconds = 0.8
+
+// Reconstruct both fades from the media clock, including after a seek or repeat.
+export function songOverlay(lyrics: Lyric[], seconds: number) {
+  const first = lyrics[0]?.time
+  if (first == null) return null
+  const untilPreview = first - previewSeconds + fadeSeconds - seconds
+  if (first >= previewSeconds && untilPreview > 0) {
+    return { kind: 'intro', opacity: Math.min(1, untilPreview / fadeSeconds) } as const
+  }
+  const elapsed = seconds - cueEnd(lyrics[lyrics.length - 1])
+  if (elapsed <= 0) return null
+  return { kind: 'credits', opacity: Math.min(1, elapsed / fadeSeconds) } as const
+}
+
 export function lyricPosition(lyrics: Lyric[], seconds: number, manualLine: number) {
   if (lyrics[0]?.time == null) return { line: manualLine, active: -1, finished: manualLine }
   const next = lyrics.findIndex((cue) => cue.time! > seconds)
   const i = (next < 0 ? lyrics.length : next) - 1
   if (i < 0) return { line: 0, active: -1, finished: 0 }
   const cue = lyrics[i]
-  const end = cue.end ?? cue.time! + maxHighlightSeconds
+  const end = cueEnd(cue)
   const active = seconds < end ? i : -1
   // A cue can finish while it is still centered, including the last line.
   const finished = active < 0 ? i + 1 : i

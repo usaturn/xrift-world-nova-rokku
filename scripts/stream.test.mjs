@@ -2,8 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCanvas } from '@napi-rs/canvas'
 import { createDeck } from '../src/stream/deck.ts'
-import { readLyrics, layoutLyrics, lyricPosition, lyricRows } from '../src/stream/lyrics.ts'
+import { readLyrics, layoutLyrics, lyricPosition, lyricRows, songOverlay } from '../src/stream/lyrics.ts'
 import { drawPanel, width, height } from '../src/stream/panel.ts'
+import { drawNotes } from '../src/stream/notes.ts'
+import { createSongFade } from '../src/stream/fade.ts'
+import catalog from '../src/stream/catalog.json' with { type: 'json' }
 
 function setup(artistCount = 1) {
   const tracks = Array.from({ length: 16 }, (_, i) => ({
@@ -208,6 +211,105 @@ test('Markdown fallback preserves all lines and stays on the manually selected l
   const rows = lyricRows(lyrics, lyricPosition(lyrics, 120, 7))
   assert.equal(rows[2].state, 'past')
   assert.equal(rows[3].state, 'upcoming')
+  assert.equal(songOverlay(lyrics, 120), null)
+})
+
+test('the intro and credits crossfade around the vocals, not during breaks or a long final note', () => {
+  const song = readLyrics('[00:15]first<00:16>\n[00:30]last<00:43>', '')
+  const at = (time) => songOverlay(song, time)
+  assert.equal(at(0).kind, 'intro')
+  assert.equal(at(10).opacity, 1)
+  assert.ok(at(12.2).opacity > at(12.6).opacity && at(12.6).opacity > 0)
+  assert.equal(at(14), null)
+  assert.equal(at(24), null)
+  assert.equal(at(42.99), null)
+  assert.equal(at(43.2).kind, 'credits')
+  assert.ok(at(43.2).opacity > 0 && at(43.2).opacity < at(43.6).opacity)
+  assert.equal(at(45).opacity, 1)
+  assert.equal(at(30), null)
+  assert.equal(at(0).kind, 'intro')
+})
+
+test('immediate vocals skip the intro and untagged credits follow the end of the highlight', () => {
+  const song = readLyrics('[00:00]last', '')
+  assert.equal(songOverlay(song, 0), null)
+  for (const t of [1, 7, 9]) {
+    const done = lyricPosition(song, t, 0).finished === song.length
+    assert.equal(songOverlay(song, t)?.kind === 'credits', done)
+  }
+})
+
+test('the credits stay on screen through loading and blend into the new song on the display clock', async () => {
+  const { audio, deck } = setup()
+  const fade = createSongFade()
+  const song = readLyrics('[00:10]line<00:12>', '')
+  const panel = createCanvas(1, 1)
+  const frame = (now) => fade.update(deck.state, audio.currentTime, panel, now)
+  const visible = () => fade.layers.filter((layer) => layer.opacity > 0)
+  await deck.play(0)
+  audio.currentTime = 18
+  frame(1)
+  const [old] = visible()
+  assert.equal(old.state.current, 0)
+  assert.equal(old.opacity, 1)
+
+  let ready
+  audio.play = () => new Promise((resolve) => (ready = resolve))
+  const starting = deck.ended()
+  audio.currentTime = 0
+  assert.equal(frame(4), old)
+  assert.equal(old.opacity, 1)
+  ready()
+  await starting
+  frame(6)
+  frame(6.2)
+  assert.equal(visible().length, 2)
+  const incoming = visible().find((layer) => layer !== old)
+  assert.equal(incoming.state.current, deck.state.current)
+  assert.equal(songOverlay(song, old.seconds).kind, 'credits')
+  assert.equal(songOverlay(song, incoming.seconds).kind, 'intro')
+  assert.equal(old.opacity + incoming.opacity, 1)
+  const partial = incoming.opacity
+  deck.pause()
+  frame(6.4)
+  assert.ok(incoming.opacity > partial && incoming.opacity < 1)
+  assert.equal(frame(8), null)
+  assert.deepEqual(visible(), [incoming])
+  assert.equal(incoming.opacity, 1)
+})
+
+test('repeat fades the last frame into the same song, but pause, resume and browsing keep one layer', async () => {
+  const { deck, audio } = setup()
+  const fade = createSongFade()
+  const panel = createCanvas(1, 1)
+  const frame = (now) => fade.update(deck.state, audio.currentTime, panel, now)
+  deck.setMode('one')
+  await deck.play(0)
+  audio.currentTime = 42
+  frame(1)
+  deck.pause()
+  frame(2)
+  deck.select(1)
+  await deck.play(0)
+  assert.equal(frame(3), null)
+  await deck.ended()
+  frame(4)
+  assert.equal(frame(4.3).seconds, 42)
+  assert.equal(audio.currentTime, 0)
+  let ready
+  audio.play = () => new Promise((resolve) => (ready = resolve))
+  const skipping = deck.skip(1)
+  const held = frame(4.4)
+  assert.equal(held.seconds, 42)
+  assert.equal(held.opacity, 1)
+  ready()
+  await skipping
+  frame(4.5)
+  frame(6)
+  assert.deepEqual(fade.layers.filter((l) => l.opacity > 0).map((l) => l.state.current), [1])
+  deck.stop()
+  frame(7)
+  assert.ok(fade.layers.every((l) => l.opacity === 0))
 })
 
 test('lyric colors follow cue boundaries even when the drum has not moved or the listener seeks', () => {
@@ -322,6 +424,32 @@ test('single repeat rewinds without a reload and a late end cannot restart a sto
   assert.equal(starts, 2)
 })
 
+test('playing a listed song from either browser starts the loop at that song and respects later mode changes', async () => {
+  const { deck } = setup()
+  for (const i of [2, 7, 3]) {
+    deck.select(i)
+    deck.toggleTrack()
+  }
+  await deck.play(4)
+  assert.equal(deck.state.mode, 'random')
+  deck.select(7)
+  assert.equal(deck.state.mode, 'random')
+  await deck.play(deck.state.selected)
+  assert.equal(deck.state.mode, 'playlist')
+  await deck.ended()
+  assert.equal(deck.state.current, 3)
+  deck.setMode('one')
+  deck.pause()
+  await deck.play(deck.state.current)
+  await deck.ended()
+  assert.equal(deck.state.current, 3)
+  deck.browse(true)
+  deck.select(2)
+  await deck.play(deck.state.selected)
+  await deck.ended()
+  assert.equal(deck.state.current, 7)
+})
+
 test('playlist edits are personal, silent, reorderable, and control the next song across wraparound', async () => {
   const { deck, requests } = setup()
   for (const i of [3, 10, 1]) {
@@ -388,6 +516,44 @@ test('short cues and seeks keep rotation bounded and settle exactly on each star
   assert.equal(pos(1.15), 1)
   assert.equal(pos(2), 2)
   assert.equal(pos(0), 0)
+})
+
+test('the HUD leaves the area above short notes and credits transparent', () => {
+  const layout = layoutLyrics(1280, 720)
+  const { width, height, header, drum } = layout
+  const c = createCanvas(width, height).getContext('2d')
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  const track = { story: 'Prelude', credit: { year: '21', source: 'Album' } }
+  for (const kind of ['intro', 'credits']) {
+    drawNotes(c, track, layout, kind)
+    const pixels = c.getImageData(0, header, width, drum).data
+    const alpha = pixels.filter((_, i) => i % 4 === 3)
+    assert.ok(alpha.some((a) => a > 0))
+    assert.ok(alpha.slice(0, width * Math.floor(drum / 4)).every((a) => a === 0))
+  }
+})
+
+test('the full story and credits fit below the heading in a shallow viewport', () => {
+  const layout = layoutLyrics(375, 450)
+  const c = createCanvas(layout.width, layout.height).getContext('2d')
+  const draw = c.fillText.bind(c)
+  let rendered = ''
+  c.fillText = (text, x, y, width) => {
+    rendered += text
+    const bounds = c.measureText(text)
+    assert.ok(y >= bounds.actualBoundingBoxAscent)
+    assert.ok(y + bounds.actualBoundingBoxDescent <= layout.drum)
+    draw(text, x, y, width)
+  }
+  for (const track of catalog.tracks) {
+    const credit = catalog.credits[track.credit]
+    assert.ok(credit?.source && credit.year, track.id)
+    rendered = ''
+    drawNotes(c, { ...track, credit }, layout, 'intro')
+    assert.equal(rendered.replace(/\s/g, ''), track.story.replace(/\s/g, ''))
+    drawNotes(c, { ...track, credit }, layout, 'credits')
+  }
 })
 
 test('console adds tracks, opens the playlist and reorders it before starting audio', async () => {

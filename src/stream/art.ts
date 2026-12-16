@@ -59,6 +59,7 @@ const sleeveColors: Record<string, [string, string, string]> = {
   'sora-ni-sasagu-live': ['#82246d', '#f68440', '#ffefba'],
   'cucumber-pudding-aya': ['#ca1967', '#fba899', '#fff9a6'],
   'move-on': ['#280606', '#ab3c00', '#fff2b7'],
+  'rain-song': ['#122c64', '#5899cb', '#9afff4'],
   rip: ['#1a234b', '#736482', '#f1eaff'],
   'sora-ni-sasagu': ['#225a91', '#f99591', '#fff3d3'],
   'towa-no-uta': ['#28259a', '#af82ff', '#fff0c8'],
@@ -90,6 +91,19 @@ export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
     }
     plate(c, -45, -26, 3, 64, ink)
     plate(c, -51, 0, 15, 9, ink)
+  } else if (id === 'rain-song') {
+    c.strokeStyle = accent
+    c.lineWidth = 3
+    for (const r of [19, 36, 51]) {
+      c.beginPath()
+      c.ellipse(0, 29, r, r / 4, 0, 0, Math.PI * 2)
+      c.stroke()
+    }
+    c.fillStyle = accent
+    c.beginPath()
+    c.moveTo(0, -52)
+    c.bezierCurveTo(-63, 30, 63, 30, 0, -52)
+    c.fill()
   } else if (['blakk-blade', 'cross-the-line', 'wake-up-the-dead'].includes(id)) {
     c.rotate(0.49)
     for (let i = -1; i <= 1; i++) {

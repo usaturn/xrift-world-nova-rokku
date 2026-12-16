@@ -6,6 +6,7 @@ export type Track = {
   artist: string
   bio: string
   story: string
+  credit?: { year: string; source: string }
   path: string
   lyrics: Lyric[]
 }
@@ -13,6 +14,7 @@ export type Track = {
 export type DeckState = {
   selected: number
   current: number | null
+  playback: number
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'error'
   view: 'guide' | 'profile' | 'about'
   mode: 'random' | 'one' | 'playlist'
@@ -27,6 +29,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
   let state: DeckState = {
     selected: 0,
     current: null,
+    playback: 0,
     status: 'idle',
     view: 'guide',
     mode: 'random',
@@ -101,7 +104,11 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     const change = index !== state.current
     const restart = action !== 'play'
     const { selected, current, screen, playlist } = state
-    const inList = screen === 'playlist' && playlist.includes(index)
+    const listed = playlist.includes(index)
+    const inList = screen === 'playlist' && listed
+    // A deliberate song choice starts the loop. Keep the user's mode on
+    // resume, skip and shuffle, even when they land on a listed song.
+    const startLoop = action === 'list' || (action === 'play' && change && listed)
     // Resume and unattended track changes should not interrupt browsing.
     const readingCurrent = state.view === 'about' && selected === current && (screen === 'track' || inList)
     const follow = action === 'automatic' ? readingCurrent : restart || change
@@ -112,8 +119,10 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     } else if (restart) audio.currentTime = 0
     update({
       current: index,
+      // Repeating the same track starts a new display. Resuming keeps it.
+      playback: change || restart ? request : state.playback,
       selected: follow ? index : state.selected,
-      mode: action === 'list' ? 'playlist' : state.mode,
+      mode: startLoop ? 'playlist' : state.mode,
       screen: follow ? nextScreen : screen,
       manualLine: change || restart ? 0 : state.manualLine,
       view: follow ? 'about' : state.view,
