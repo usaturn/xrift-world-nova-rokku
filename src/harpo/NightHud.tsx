@@ -3,9 +3,10 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, LinearFilter, SRGBColorSpace, Vector3 } from 'three'
 import { plate, surface, text, type Pen } from '../stream/art'
 import { coins } from './wallet'
-import { exitDelay, magazine, type Night } from './night'
-import { pointsPerGrade } from './grades'
+import { blastTime, exitDelay, grenadeCapacity, grenadeGrade, magazine, switchLook, type Night } from './night'
+import { hitScale, pointsPerGrade } from './grades'
 import { Pistol } from './Pistol'
+import { Orb } from './Orb'
 import type { Ground } from './streets'
 
 const mint = '#6bffdf',
@@ -63,6 +64,50 @@ function radar(c: Pen, state: Night, player: Ground, look: Vector3, x: number, y
   c.restore()
 }
 
+function loadout(c: Pen, state: Night, mid: number, y: number) {
+  const grenade = state.weapon === 'grenade'
+  const accent = grenade || state.upgraded ? gold : mint
+  const progress = state.bank % pointsPerGrade
+  const bonus = Math.round(100 * (hitScale(state.grade) - 1))
+  plate(c, mid - 147, y - 59, 294, 127, dark, 9)
+  text(c, 'Lv.' + state.grade, mid - 101, y - 40, 22, accent, 69, true)
+  plate(c, mid - 61, y - 44, 90, 7, '#364459')
+  plate(c, mid - 61, y - 44, (90 * progress) / pointsPerGrade, 7, accent)
+  text(c, bonus ? '判定 +' + bonus + '%' : '判定 標準', mid + 84, y - 40, 19, accent, 96, true)
+  const label = grenade
+    ? 'グレネード    ' + state.grenades + ' / ' + grenadeCapacity
+    : state.reload
+      ? 'RELOAD'
+      : state.boost
+        ? '貫通   ×   ' + state.boost.toFixed(1)
+        : 'PISTOL     ' + state.ammo + ' / ' + magazine
+  const color = grenade || state.boost ? gold : mint
+  text(c, label, mid, y - 8, 25, grenade || state.boost ? gold : white, 247, true)
+  const count = grenade ? grenadeCapacity : magazine
+  const remaining = grenade
+    ? state.grenades
+    : state.reload
+      ? magazine * (1 - state.reload / state.reloadTime)
+      : state.ammo
+  const step = 264 / count
+  for (let i = 0; i < count; i++) {
+    const x = mid - 130 + step * i
+    plate(c, x, y + 12, step - 4, 10, i < remaining ? color : '#364459', 2)
+    if (grenade && state.blast.time && i < remaining) {
+      plate(c, x, y + 12, ((step - 4) * state.blast.time) / blastTime, 10, '#773d25', 2)
+    }
+  }
+  const hint =
+    state.grade < grenadeGrade
+      ? 'Lv.' + grenadeGrade + ' でグレネード解禁'
+      : !state.grenades
+        ? 'グレネード 0   /   次のLvで補充'
+        : (grenade ? 'PISTOL' : 'グレネード ' + state.grenades) + '   /   上を向き発射で切替'
+  plate(c, mid - 143, y + 30, 286, 34, grenade ? '#193b43' : '#482a24', 6)
+  text(c, hint, mid, y + 47, 18, grenade ? mint : gold, 271, true)
+  if (state.chain) text(c, 'CHAIN   ' + state.chain + ' / 5', mid, y - 79, 22, gold, 214, true)
+}
+
 function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   const { width: w, height: h } = c.canvas
   c.clearRect(0, 0, w, h)
@@ -95,30 +140,12 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     plate(c, mid - 171, walletY + 65, 342, 33, '#3d103bef', 5)
     text(c, '∞ 無敵モード  /  下を向き発射で終了', mid, walletY + 82, 20, '#ffabd9', 321, true)
   }
-  const y = h - (compact ? 155 : 91)
-  plate(c, mid - 127, y, 254, 68, dark, 8)
-  const progress = state.bank % pointsPerGrade
-  const accent = state.upgraded ? gold : mint
+  loadout(c, state, mid, h - (compact ? 155 : 91))
   const grade = 'Lv.' + state.grade
-  plate(c, mid - 127, y - 29, 254, 34, dark, 8)
-  text(c, grade, mid - 80, y - 12, 22, accent, 78, true)
-  plate(c, mid - 30, y - 15, 132, 7, '#364459')
-  plate(c, mid - 30, y - 15, (132 * progress) / pointsPerGrade, 7, accent)
-  const label = state.reload
-    ? 'RELOAD'
-    : state.boost
-      ? '貫通  ×  ' + state.boost.toFixed(1)
-      : 'PISTOL     ' + state.ammo + ' / ' + magazine
-  text(c, label, mid, y + 22, 24, state.boost ? gold : white, 232, true)
-  for (let i = 0; i < magazine; i++) {
-    const on = state.reload ? i < magazine * (1 - state.reload / state.reloadTime) : i < state.ammo
-    plate(c, mid - 112 + 19 * i, y + 44, 15, 13, !on ? '#364459' : state.boost ? gold : mint)
-  }
-  if (state.chain) text(c, 'CHAIN   ' + state.chain + ' / 5', mid, y - 49, 22, gold, 214, true)
   const message = danger
     ? '危険 ！'
     : state.upgraded
-      ? '強化！  ' + grade
+      ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  グレネード補充')
       : state.intermission
         ? 'WAVE CLEAR'
         : state.intro
@@ -139,6 +166,17 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     plate(c, mid - 174, h / 2 + 23, (348 * state.exitHold) / exitDelay, 6, mint)
     return
   }
+  if (look.y >= switchLook) {
+    const prompt =
+      state.grade < grenadeGrade
+        ? 'Lv.' + grenadeGrade + ' でグレネード解禁'
+        : !state.grenades
+          ? '次のレベルで弾を補充'
+          : '発射操作で' + (state.weapon === 'grenade' ? 'ピストル' : 'グレネード') + 'に切替'
+    plate(c, mid - 193, h / 2 - 29, 386, 58, dark, 8)
+    text(c, prompt, mid, h / 2, 27, gold, 360, true)
+    return
+  }
   if (message) {
     const messageY = Math.max(walletY + (state.invincible ? 130 : 95), h * 0.32)
     plate(c, mid - 136, messageY - 25, 272, 50, danger ? red : dark, 6)
@@ -148,9 +186,9 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   c.translate(mid, h / 2)
   for (let i = 0; i < 4; i++) {
     c.rotate(Math.PI / 2)
-    const distance = 10 + state.flash * 60
+    const distance = 10 * hitScale(state.grade) + state.flash * 60
     plate(c, distance - 1, -2.4, 12, 4.8, '#081020')
-    plate(c, distance, -1.3, 10, 2.6, mint)
+    plate(c, distance, -1.3, 10, 2.6, state.weapon === 'grenade' ? gold : mint)
   }
   c.restore()
   if (state.hit) {
@@ -190,6 +228,7 @@ export function NightHud({ state, player }: { state: Night; player: Ground }) {
   return (
     <>
       <Pistol state={state} />
+      <Orb state={state} />
       <group renderOrder={1100}>
         <mesh frustumCulled={false} raycast={() => {}} renderOrder={1100}>
           <planeGeometry args={[2, 2]} />

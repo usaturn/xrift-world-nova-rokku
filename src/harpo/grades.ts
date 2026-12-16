@@ -6,3 +6,8 @@ export const pistolGrade = (points: number) => 1 + Math.floor(points / pointsPer
 export function interval(base: number, grade: number) {
   return base * (0.38 + 0.62 / (1 + 0.35 * (grade - 1)))
 }
+
+// The first upgrade widens a near miss by 1/6. Even long visits stay below twice the initial radius.
+export function hitScale(grade: number) {
+  return 1 + (grade - 1) / (grade + 4)
+}

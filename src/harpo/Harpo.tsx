@@ -13,7 +13,8 @@ export type PlayProps = {
   bank: number
   sound: boolean
   invincible: boolean
-  finish: (earned: number) => void
+  stock?: number
+  finish: (earned: number, stock?: number) => void
 }
 
 export type Game = {
@@ -42,6 +43,8 @@ const games: Game[] = [
 export function useHarpo(sound: boolean, position: Point, scale: number, aya: number) {
   const { teleport } = useTeleport()
   const [bank, setBank] = useState(0)
+  // A new run restores the last remaining special charges for the selected game.
+  const [stock, setStock] = useState<Record<string, number>>({})
   const [selected, select] = useState(0)
   // Capture the unlock at the start. Finishing the collection mid-run affects the next game.
   const [run, play] = useState<{ invincible: boolean } | null>(null)
@@ -54,7 +57,8 @@ export function useHarpo(sound: boolean, position: Point, scale: number, aya: nu
     move(game.start)
     play({ invincible: ayaTotal > 0 && aya === ayaTotal })
   }
-  function finish(earned: number) {
+  function finish(earned: number, remaining?: number) {
+    if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
     setBank((value) => value + earned)
     move(lobby)
     play(null)
@@ -63,7 +67,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, aya: nu
   return {
     playing: !!run,
     arcade: run ? (
-      <game.Play invincible={run.invincible} sound={sound} bank={bank} finish={finish} />
+      <game.Play invincible={run.invincible} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
     ) : (
       <Launcher
         game={game}

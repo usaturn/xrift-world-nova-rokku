@@ -1,5 +1,6 @@
 import { interval, pistolGrade } from './grades.ts'
-import { Ray, Sphere, Vector3 } from 'three'
+import { Ray, Vector3 } from 'three'
+import { trace, withinBlast } from './hits.ts'
 import { rangeToWall, streets, type Ground } from './streets.ts'
 
 export const capacity = 36
@@ -9,6 +10,11 @@ export const attackTime = 0.78
 export const gameOverTime = 2.4
 export const shotTime = 0.14
 const boostTime = 5
+export const grenadeGrade = 2
+export const grenadeCapacity = 3
+export const blastTime = 0.72
+export const blastRadius = 4.2
+export const switchLook = 0.5
 export const exitDelay = 0.7
 const exitLook = -0.84
 export const dissolve = 0.38
@@ -31,15 +37,25 @@ export interface Zombie extends Ground {
   fall: number
 }
 type Player = Ground & { y: number }
-export type Cue = 'wave' | 'shot' | 'kill' | 'boost' | 'hurt' | 'ready' | 'danger' | 'over' | 'grade' | 'shield'
+export type Cue =
+  'wave' | 'shot' | 'kill' | 'boost' | 'hurt' | 'ready' | 'danger' | 'over' | 'grade' | 'shield' | 'switch' | 'blast'
 export type Night = ReturnType<typeof createNight>['state']
 
 // All timers run on simulation time. Paused tabs cannot advance a whole attack in one frame.
-export function createNight(bank: number, cue: (event: Cue) => void, random = Math.random, invincible = false) {
+export function createNight(
+  bank: number,
+  cue: (event: Cue) => void,
+  random = Math.random,
+  invincible = false,
+  stock?: number,
+) {
   const map = streets()
   const state = {
     zombies: [] as Zombie[],
     wave: 0,
+    weapon: 'pistol' as 'pistol' | 'grenade',
+    grenades: pistolGrade(bank) >= grenadeGrade ? (stock ?? grenadeCapacity) : 0,
+    blast: { center: new Vector3(), time: 0 },
     kills: 0,
     bank,
     invincible,
@@ -120,12 +136,14 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
   }
 
   function kill(z: Zombie) {
+    z.attack = 0
     z.fall = dissolve
     state.kills++
     const previous = state.grade
     state.bank++
     if (state.grade !== previous) {
       state.upgraded = 1.7
+      if (state.grade >= grenadeGrade) state.grenades = grenadeCapacity
       cue('grade')
     }
     state.reward++
@@ -134,6 +152,7 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
       if (++state.chain === 5) {
         state.chain = 0
         state.boost = boostTime
+        state.reload = 0
         state.ammo = magazine
         cue('boost')
         return
@@ -148,33 +167,40 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
       if (state.exitHold >= exitDelay) leaving = true
       return
     }
-    if (!state.wave || state.reload || state.intermission || state.flash > 0) return
+    if (ray.direction.y >= switchLook) {
+      if (state.grenades) {
+        state.weapon = state.weapon === 'grenade' ? 'pistol' : 'grenade'
+        cue('switch')
+      }
+      return
+    }
+    if (!state.wave || state.intermission || state.flash > 0) return
+    const grenade = state.weapon === 'grenade'
+    if (grenade ? state.blast.time > 0 || !state.grenades : state.reload > 0) return
+
+    // Resolve the whole shot at its starting grade, even when a kill earns an upgrade.
+    const { hits, surface } = trace(ray, zombies, state.grade)
     state.hit = 0
     state.reward = 0
+    if (grenade) {
+      const distance = hits[0]?.distance ?? surface
+      if (!Number.isFinite(distance)) return
+      // Keep the centre just outside the wall, so only the exposed side is affected.
+      ray.at(Math.max(0, distance - 0.01), state.blast.center)
+      state.blast.time = blastTime
+      cue('blast')
+      // Spend first. A level earned by this same burst must still give a full refill.
+      state.grenades--
+      for (const z of zombies) {
+        if (withinBlast(state.blast.center, blastRadius, z)) kill(z)
+      }
+      if (state.reward) state.hit = 0.45
+      if (!state.grenades) state.weapon = 'pistol'
+      return
+    }
+
     cue('shot')
     if (!state.boost) state.ammo--
-    // Resolve the whole shot at its starting grade, even when a kill earns an upgrade.
-    const range = rangeToWall(ray)
-    const sphere = new Sphere(),
-      impact = new Vector3()
-    const hits: { z: Zombie; distance: number; head: boolean }[] = []
-    for (const z of zombies) {
-      if (z.fall) continue
-      for (const [y, radius] of [
-        [1.53, 0.28],
-        [1.03, 0.39],
-        [0.52, 0.32],
-        [0.21, 0.2],
-      ]) {
-        sphere.center.set(z.x, y * z.size, z.z)
-        sphere.radius = radius * z.size
-        if (!ray.intersectSphere(sphere, impact)) continue
-        const distance = ray.origin.distanceTo(impact)
-        if (distance < range) hits.push({ z, distance, head: y > 1.4 })
-        break
-      }
-    }
-    hits.sort((a, b) => a.distance - b.distance)
     const piercing = state.boost > 0
     const damage = state.grade >= 3 ? 2 : 1
     let remaining = piercing ? Infinity : state.grade >= 4 ? 2 : 1
@@ -255,6 +281,7 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
 
   function advance(player: Player, dt: number) {
     map.follow(player)
+    state.blast.time = Math.max(0, state.blast.time - dt)
     state.upgraded = Math.max(0, state.upgraded - dt)
     state.shield = Math.max(0, state.shield - dt)
     state.boost = Math.max(0, state.boost - dt)

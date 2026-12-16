@@ -17,13 +17,14 @@ function step(game, seconds, at = player) {
   return returns
 }
 
-function launch(bank = 0, invincible = false) {
+function launch(bank = 0, invincible = false, stock) {
   let seed = 17
   const game = createNight(
     bank,
     () => {},
     () => (seed = (seed * 16807) % 2147483647) / 2147483647,
     invincible,
+    stock,
   )
   game.tick(player, 1 / 60)
   return game
@@ -292,4 +293,124 @@ test('higher grades hit tougher enemies and penetrate a second target without un
   game.fire(aim(player.x, player.z, 1))
   assert.ok(targets[0].health < 2 && targets[1].health < 2)
   assert.equal(targets[2].health, 3)
+})
+
+const sky = new Ray(new Vector3(player.x, 1.5, player.z), new Vector3(0, 1, 0))
+const crowd = (game, ...places) => {
+  const { zombies } = game.state
+  zombies.length = places.length
+  places.forEach(([x, z], i) => Object.assign(zombies[i], { x, z, size: 1, speed: 0, health: 1 }))
+  return zombies
+}
+
+test('leveling widens a near miss without reaching a zombie behind a sign', () => {
+  const shot = aim(player.x, player.z, 1.03)
+  const base = launch()
+  const improved = launch(pointsPerGrade)
+  for (const game of [base, improved]) {
+    crowd(game, [player.x + 0.43, player.z + 3])
+    game.fire(shot)
+  }
+  assert.equal(base.state.kills, 0)
+  assert.equal(improved.state.kills, 1)
+  const [x, , z] = kiosks.adNorth
+  const high = launch(10 * pointsPerGrade)
+  crowd(high, [x, z + 0.49])
+  high.fire(aim(x, z - 2, 1))
+  assert.equal(high.state.kills, 0)
+})
+
+test('switching needs an unlock, consumes no rounds and keeps the pistol magazine intact', () => {
+  const game = launch(pointsPerGrade - 1)
+  const { state } = game
+  const initial = state.weapon
+  const before = state.ammo
+  game.fire(sky)
+  assert.equal(state.weapon, initial)
+  assert.equal(state.ammo, before)
+  crowd(game, [player.x, player.z + 3], [player.x, player.z + 11])
+  game.fire(aim(player.x, player.z))
+  assert.ok(state.grenades > 0)
+  game.fire(sky)
+  assert.notEqual(state.weapon, initial)
+  game.fire(sky)
+  assert.equal(state.weapon, initial)
+  assert.equal(state.ammo, before - 1)
+})
+
+test('a grenade bursts on the first contact, scores the group once and refills on an upgrade', () => {
+  const game = launch(2 * pointsPerGrade - 2, false, 1)
+  const { state } = game
+  const [target, near, far] = crowd(game, [1, -17], [-1, -17], [1, -10])
+  near.health = 3
+  const ammo = state.ammo
+  game.fire(sky)
+  const shot = aim(player.x, player.z)
+  game.fire(shot)
+  assert.ok(state.blast.time > 0 && target.fall && near.fall && !far.fall)
+  assert.equal(state.kills, 2)
+  assert.equal(state.reward, 2)
+  assert.ok(state.grenades > 1)
+  const remaining = state.grenades
+  game.fire(shot)
+  assert.equal(state.kills, 2)
+  assert.equal(state.grenades, remaining)
+  assert.equal(state.ammo, ammo)
+  step(game, 1)
+  assert.equal(state.blast.time, 0)
+  assert.equal(state.grenades, remaining)
+})
+
+test('a wall impact only reaches enemies on the near side, even during boost', () => {
+  const game = launch(pointsPerGrade)
+  const { state } = game
+  const [x, , z] = kiosks.adNorth
+  const [near, behind] = crowd(game, [x + 1.4, z - 1], [x, z + 1])
+  state.boost = 2
+  const before = state.grenades
+  game.fire(sky)
+  game.fire(aim(x, z - 3, 1))
+  assert.ok(near.fall && !behind.fall)
+  assert.equal(state.grenades, before - 1)
+  assert.equal(launch(state.bank, false, state.grenades).state.grenades, before - 1)
+})
+
+test('floor impacts use the last charge and leave a usable pistol across retries', () => {
+  const game = launch(pointsPerGrade, false, 1)
+  const { state } = game
+  const initial = state.weapon
+  const [near, far] = crowd(game, [-1, -17], [1, -9])
+  game.fire(sky)
+  game.fire(new Ray(sky.origin.clone(), new Vector3(0, -0.5, 1).normalize()))
+  assert.ok(near.fall && !far.fall)
+  assert.equal(state.grenades, 0)
+  assert.equal(state.weapon, initial)
+  const replay = launch(state.bank, false, state.grenades)
+  replay.fire(sky)
+  assert.equal(replay.state.weapon, initial)
+  assert.equal(replay.state.grenades, 0)
+  crowd(replay, [player.x, player.z + 3])
+  replay.fire(aim(player.x, player.z))
+  assert.equal(replay.state.kills, 1)
+})
+
+test('a blast interrupts attackers and a new streak bonus makes a reloading pistol immediately usable', () => {
+  const game = launch(pointsPerGrade)
+  const { state } = game
+  const empty = state.ammo
+  for (let i = 0; i < empty; ++i) {
+    game.fire(aim(player.x, player.z, 4))
+    step(game, state.shotTime + 0.01)
+  }
+  assert.ok(state.reload)
+  const [attacker] = crowd(game, [1, -19], [2, -18], [0, -18], [-1, -18], [1, -17], [1, -10])
+  attacker.attack = attackTime / 2
+  game.fire(sky)
+  game.fire(aim(player.x, player.z))
+  assert.equal(attacker.attack, 0)
+  assert.ok(state.boost > 0)
+  const before = state.kills
+  game.fire(sky)
+  game.fire(aim(player.x, player.z))
+  assert.equal(state.kills, before + 1)
 })
