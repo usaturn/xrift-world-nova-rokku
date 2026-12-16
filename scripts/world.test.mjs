@@ -112,14 +112,30 @@ test('the federated entry can actually resolve the world with host-provided modu
   assert.equal(typeof factory().World, 'function')
 })
 
-test('all district meshes have finite coordinates and valid surface indices', async (t) => {
+async function worldServer(local = {}) {
   const { createServer } = await import('vite')
-  const vite = await createServer({
+  return createServer({
     configFile: false,
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
-    define: { __ROKKU_MEDIA__: '{}' },
+    define: { __ROKKU_MEDIA__: JSON.stringify(local) },
   })
+}
+
+test('a single replacement loop plays at the arcade without the house band', async () => {
+  const vite = await worldServer({ street: 'loop.mp3' })
+  try {
+    const { media } = await vite.ssrLoadModule('/src/assets.ts')
+    assert.ok(media.street)
+    assert.equal(media.arcade, media.street)
+    assert.ok(!media.lead)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('all district meshes have finite coordinates and valid surface indices', async (t) => {
+  const vite = await worldServer()
   try {
     const { district } = await vite.ssrLoadModule('/src/street.ts')
     const batches = district()
