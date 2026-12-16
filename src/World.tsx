@@ -4,6 +4,7 @@ import { Sensoji } from './Sensoji'
 import { VendingGlass } from './VendingMachine'
 import { visibility } from './visibility'
 import { Beams } from './venue'
+import { Directions, Stream, useStreamPlayer } from './stream/Stream'
 import { media } from './assets'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -160,10 +161,10 @@ function Rokku() {
     clip(camera.matrixWorldInverse, camera.projectionMatrix, source.current.matrixWorld, gl.xr.isPresenting)
   })
   const [online, setOnline] = useState(true),
-    [live, setLive] = useState(false),
     [sound, setSound] = useState(true),
     [order, setOrder] = useState(0)
   const [chime, setChime] = useState(0)
+  const { live, face, hud } = useStreamPlayer(sound, () => setSound(true))
   const beep = () => setChime((i) => i + 1)
   const ad = {
     map: atlas,
@@ -173,16 +174,6 @@ function Rokku() {
       beep()
     },
     hint: online ? '電脳広告を切る' : '電脳広告をつなぐ',
-  }
-  const music = {
-    map: atlas,
-    tile: live ? ('stop' as const) : ('play' as const),
-    action: () => {
-      setLive((v) => !v)
-      setSound(true)
-      beep()
-    },
-    hint: live ? '試聴を止める' : 'REVERB を試聴',
   }
   const material = { toneMapped: false, vertexColors: true, side: T.DoubleSide }
   return (
@@ -283,8 +274,9 @@ function Rokku() {
           beep()
         }}
       />
-      <Pad id="band" yaw={-side} {...music} />
-      <Pad id="mix" yaw={-side} {...music} />
+      <Directions />
+      <Stream face={face} />
+      {hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Motion online={online} />
@@ -294,6 +286,16 @@ function Rokku() {
     </>
   )
 }
+
+function Entrance() {
+  if (import.meta.env.DEV) {
+    const preview = new URLSearchParams(window.location.search).get('stream')
+    if (preview === 'stage') return <SpawnPoint position={[9.02, 0.01, -1.46]} yaw={-40} />
+    if (preview === '') return <SpawnPoint position={[3.13, 0.01, kiosks.band[2]]} yaw={-90} />
+  }
+  return <SpawnPoint position={arrival} yaw={0} />
+}
+
 export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
   return (
     <>
@@ -309,7 +311,7 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
           ))}
         </RigidBody>
         <group visible={false}>
-          <SpawnPoint position={arrival} yaw={0} />
+          <Entrance />
         </group>
         <Suspense fallback={null}>
           <Rokku />

@@ -3,7 +3,7 @@ import { parkEntrance } from './park'
 import { stall } from './stall'
 import { subway } from './workshop'
 import { media } from './assets'
-import { machines } from './layout'
+import { kiosks, machines } from './layout'
 
 import { City, side, type Tile } from './build'
 
@@ -135,6 +135,15 @@ export function market(c: City) {
 }
 export function venue(c: City) {
   const { solid: b } = c
+  // Legs of the listening station, and the brackets of its two wayfinding signs.
+  for (const s of [-1, 1]) {
+    const z = kiosks.band[2] + s * 0.71
+    b.box(5.12, 0.63, z, 0.15, 1.26, 0.12, steel)
+    b.box(5.12, 0.07, z, 0.57, 0.14, 0.24, black)
+    b.box(5.035, 0.41, z, 0.03, 0.49, 0.034, s === 1 ? cyan : red)
+    b.box(s * 1.26, 3.79, -4.71, 0.08, 0.6, 0.09, steel)
+  }
+  b.box(-1.93, 1.96, 4.46, 0.16, 0.92, 0.13, steel)
   for (const s of [-1, 1]) {
     b.box(10, 2, -2 + s * 2.8, 9.2, 4.1, 0.34, black)
     for (let x = 6; x <= 14; x++) {
@@ -151,7 +160,7 @@ export function venue(c: City) {
   b.box(13.22, 0.27, -2, 1.98, 0.54, 5.38, steel)
   b.box(12.19, 0.37, -2, 0.082, 0.15, 5.41, '#ff196a')
   c.panel('stream', 5.34, 3.52, -2.38, 4.02, 0.88, -side, cyan)
-  c.panel('web', 5.02, 2.29, 0.13, 1.24, 0.45, -side)
+  c.panel('web', 5.02, 2.71, 0.13, 1.24, 0.45, -side)
   c.ads.card(11.81, 3.43, -2, 3.17, 0.67, -side, 'ghost')
   c.panel('walk', -3.47, 2.65, -4.6, 1.85, 0.49)
   c.panel('line', 3.47, 2.65, -4.6, 1.85, 0.49)

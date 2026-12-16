@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import catalog from './src/stream/catalog.json' with { type: 'json' }
+import { readLyrics } from './src/stream/lyrics.ts'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { defineConfig } from 'vite'
@@ -114,10 +116,26 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '~': path.resolve(__dirname, './src'),
+      '~': path.resolve(import.meta.dirname, './src'),
     },
   },
   define: {
+    __STREAM_MUSIC__: JSON.stringify(
+      Object.fromEntries(
+        catalog.tracks.flatMap(({ id }) => {
+          const prefix = 'local/music/' + id
+          const audio = ['.ogg', '.mp3']
+            .map((ext) => prefix + ext)
+            .find((file) => existsSync(path.join(import.meta.dirname, 'public', file)))
+          if (!audio) return []
+          const read = (extension: string) => {
+            const file = path.join(import.meta.dirname, 'public', prefix + extension)
+            return existsSync(file) ? readFileSync(file, 'utf8') : ''
+          }
+          return [[id, { path: audio, lyrics: readLyrics(read('.lrc'), read('.md')) }]]
+        }),
+      ),
+    ),
     __ROKKU_MEDIA__: JSON.stringify(
       Object.fromEntries(
         [
@@ -130,7 +148,7 @@ export default defineConfig({
           'river.mp3',
           'arcade.mp3',
         ]
-          .filter((name) => existsSync(path.join(__dirname, 'public/local', name)))
+          .filter((name) => existsSync(path.join(import.meta.dirname, 'public/local', name)))
           .map((name) => [name.split('.')[0], 'local/' + name]),
       ),
     ),
