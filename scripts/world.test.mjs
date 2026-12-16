@@ -124,9 +124,9 @@ async function worldServer(local = {}) {
   })
 }
 
-test('the walk cursor lets the center ray through and hides only while in VR', async () => {
-  const { createElement: h } = await import('react')
-  const { createRoot, extend } = await import('@react-three/fiber')
+test('the walk cursor lets the center ray through and hides in VR', async (t) => {
+  const { createElement: h, Fragment } = await import('react')
+  const { createRoot, extend, useFrame } = await import('@react-three/fiber')
   const three = await import('three')
   extend(three)
   const vite = await worldServer()
@@ -134,22 +134,46 @@ test('the walk cursor lets the center ray through and hides only while in VR', a
   const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
   try {
     const { WalkCursor } = await vite.ssrLoadModule('/src/WalkCursor.tsx')
+    const ray = new three.Raycaster()
+    const center = new three.Vector2()
+    // XRift mounts its center ray before the world and checks it at default priority.
+    function CenterRay() {
+      useFrame(({ camera }) => ray.setFromCamera(center, camera))
+      return null
+    }
     await root.configure({
       size: { width: 800, height: 600, top: 0, left: 0 },
       frameloop: 'never',
       gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
     })
-    const { scene, advance } = root.render(h(WalkCursor)).getState()
+    const { scene, camera, advance } = root.render(h(Fragment, null, h(CenterRay), h(WalkCursor))).getState()
     const cursor = scene.getObjectByProperty('isMesh', true)
+    camera.updateMatrixWorld()
     advance(0)
     assert.ok(cursor.visible)
-    const ray = new three.Raycaster(new three.Vector3(0, 0, 1), new three.Vector3(0, 0, -1))
     assert.equal(ray.intersectObject(scene).length, 0)
+
+    await t.test('the center ray picks the new button on the first frame after turning', () => {
+      const front = new three.Mesh(new three.BoxGeometry())
+      const right = new three.Mesh(front.geometry, front.material)
+      front.position.copy(camera.position)
+      front.position.z -= 2
+      right.position.copy(camera.position)
+      right.position.x += 2
+      front.updateMatrixWorld()
+      right.updateMatrixWorld()
+      const target = () => ray.intersectObjects([front, right])[0]?.object
+      assert.ok(target() === front)
+      camera.rotation.y = -Math.PI / 2
+      advance(1)
+      assert.ok(target() === right)
+    })
+
     xr.isPresenting = true
-    advance(1)
+    advance(2)
     assert.ok(!cursor.visible)
     xr.isPresenting = false
-    advance(2)
+    advance(3)
     assert.ok(cursor.visible)
   } finally {
     root.unmount()
