@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { loadImage } from '@napi-rs/canvas'
+import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { arrival, clothingShop, kiosks, machines, poles, shopCenter, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
@@ -114,15 +114,97 @@ test('the federated entry can actually resolve the world with host-provided modu
   assert.equal(typeof factory().World, 'function')
 })
 
-async function worldServer(local = {}) {
+async function worldServer(local = {}, options = {}) {
   const { createServer } = await import('vite')
   return createServer({
     configFile: false,
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
-    define: { __ROKKU_MEDIA__: JSON.stringify(local) },
+    define: { __ROKKU_MEDIA__: JSON.stringify(local), __STREAM_MUSIC__: '{}' },
+    ...options,
   })
 }
+
+test('street and STREAM buttons are reachable past their own housing but not through walls', async () => {
+  const { createElement: h, Suspense, useEffect } = await import('react')
+  const { createRoot, extend } = await import('@react-three/fiber')
+  const { Physics, useRapier } = await import('@react-three/rapier')
+  const { createDeck } = await import('../src/stream/deck.ts')
+  const { drawPanel, width, height } = await import('../src/stream/panel.ts')
+  const three = await import('three')
+  extend(three)
+  const vite = await worldServer(
+    {},
+    {
+      ssr: { noExternal: ['@xrift/world-components'] },
+      logLevel: 'error', // The SDK ships sourcemaps without the original TypeScript files.
+    },
+  )
+  const root = createRoot({})
+  try {
+    const { XRiftContext, LAYERS } = await vite.ssrLoadModule('@xrift/world-components')
+    const { StreetPhysics } = await vite.ssrLoadModule('/src/Colliders.tsx')
+    const { StreetTerminals } = await vite.ssrLoadModule('/src/World.tsx')
+    const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
+    const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
+    const deck = createDeck(tracks, '/', {}, () => {})
+    const { keys } = drawPanel(tracks, deck, true, true, createCanvas(width, height).getContext('2d'))
+    const map = new three.Texture()
+    const face = { map, levels: map, outgoing: new three.MeshBasicMaterial(), keys, press: (key) => key.press() }
+    const targets = new Set()
+    const context = {
+      registerInteractable: (o) => targets.add(o),
+      unregisterInteractable: (o) => targets.delete(o),
+    }
+    const ready = Promise.withResolvers()
+    function Probe() {
+      const physics = useRapier()
+      useEffect(() => ready.resolve(physics), [physics])
+      return null
+    }
+    await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
+    const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
+    const physics = h(Physics, null, h(StreetPhysics, null, terminals, h(Stream, { face }), h(Probe)))
+    const { scene } = root.render(h(XRiftContext.Provider, { value: context }, h(Suspense, null, physics))).getState()
+    const { world, rapier, rigidBodyStates } = await ready.promise
+    world.step()
+    scene.updateMatrixWorld()
+
+    // The published XRift client ignores the target's own fixed body when testing for obstructions.
+    function click(id, x, z) {
+      const target = [...targets].find((o) => o.userData.id === id)
+      assert.ok(target?.userData.onInteract, id)
+      const eye = new three.Vector3(x, 1.44, z)
+      const center = new three.Box3().setFromObject(target).getCenter(new three.Vector3())
+      const direction = center.sub(eye).normalize()
+      const ray = new three.Raycaster(eye, direction, 0, 3.5)
+      ray.layers.set(LAYERS.INTERACTABLE)
+      const hit = ray.intersectObjects([...targets])[0]
+      assert.ok(hit && target.getObjectById(hit.object.id), id)
+      const sight = new rapier.Ray(eye, direction)
+      const flags = rapier.QueryFilterFlags.EXCLUDE_SENSORS
+      assert.ok(world.castRay(sight, hit.distance, false, flags), 'missing physical obstacle at ' + id)
+      const otherBody = (c) => !rigidBodyStates.get(c.parent().handle).object.getObjectById(target.id)
+      const wall = world.castRay(sight, hit.distance, false, flags, undefined, undefined, undefined, otherBody)
+      if (wall && wall.timeOfImpact < hit.distance - 0.1) return false
+      target.userData.onInteract()
+      return true
+    }
+
+    assert.ok(click('rokku-ad', -0.6, 6.4))
+    assert.ok(click('rokku-audio', -0.6, 6.4))
+    assert.ok(click('rokku-adWest', -2.55, -5.75))
+    assert.ok(click('rokku-adNorth', -2.05, -21))
+    const volume = deck.state.volume
+    assert.ok(click('stream-door-quieter', 4.43, -2))
+    assert.ok(click('stream-stage-quieter', 9.02, -1.46))
+    assert.ok(deck.state.volume < volume)
+    assert.ok(!click('rokku-ad', -4, 6.8), 'the station entrance must still block the ray')
+  } finally {
+    root.unmount()
+    await vite.close()
+  }
+})
 
 test('the walk cursor lets the center ray through and hides only while in VR', async () => {
   const { createElement: h } = await import('react')
