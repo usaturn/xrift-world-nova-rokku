@@ -8,13 +8,9 @@ const size = 32
 export function WalkCursor() {
   const { width, height } = useThree((state) => state.size)
   const cursor = useRef<Mesh>(null)
-  useFrame(({ camera, gl }) => {
-    const visible = !gl.xr.isPresenting
-    if (cursor.current) cursor.current.visible = visible
-    // Mouse and touch change the camera rotation between frames. Refresh the
-    // matrix before XRift casts its center ray at the default frame priority.
-    if (visible) camera.updateWorldMatrix(true, false)
-  }, -1)
+  useFrame(({ gl }) => {
+    if (cursor.current) cursor.current.visible = !gl.xr.isPresenting
+  })
 
   if (!width || !height) return null
   return (
@@ -33,10 +29,8 @@ export function WalkCursor() {
         fragmentShader={`varying vec2 offset;
           void main() {
             float radius = length(offset);
-            float dotEdge = radius - 1.5;
-            // Leave the axes clear for XRift's crosshair and its hover glow.
-            float gap = 4.5 - min(abs(offset.x), abs(offset.y));
-            float ringEdge = max(abs(radius - 12.5) - 1.0, gap);
+            float dotEdge = radius - 2.0;
+            float ringEdge = abs(radius - 12.5) - 1.0;
             float edge = min(dotEdge, ringEdge);
             float aa = max(0.5 * fwidth(radius), 0.01);
             vec3 ink = dotEdge < ringEdge ? vec3(1.0) : vec3(0.03, 0.88, 1.0);

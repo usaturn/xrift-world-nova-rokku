@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, useUsers, useWorldAudio, useXRift } from '@xrift/world-components'
 import { CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from 'three'
+import { KioskBody } from '../Colliders'
 import { kiosks, type Point } from '../layout'
 import { tracks } from './tracks'
 import { createDeck, type Deck } from './deck'
@@ -261,20 +262,24 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
 export function Stream({ face }: { face: Face }) {
   return (
     <>
-      <Console
-        id="door"
-        position={[kiosks.band[0] - 0.29, 1.49, kiosks.band[2]]}
-        yaw={-Math.PI / 2}
-        size={2.16}
-        face={face}
-      />
-      <Console
-        id="stage"
-        position={[kiosks.mix[0] - 0.27, 1.91, kiosks.mix[2] + 0.28]}
-        yaw={-0.7}
-        size={2.42}
-        face={face}
-      />
+      <KioskBody id="door">
+        <Console
+          id="door"
+          position={[kiosks.band[0] - 0.29, 1.49, kiosks.band[2]]}
+          yaw={-Math.PI / 2}
+          size={2.16}
+          face={face}
+        />
+      </KioskBody>
+      <KioskBody id="stage">
+        <Console
+          id="stage"
+          position={[kiosks.mix[0] - 0.27, 1.91, kiosks.mix[2] + 0.28]}
+          yaw={-0.7}
+          size={2.42}
+          face={face}
+        />
+      </KioskBody>
     </>
   )
 }

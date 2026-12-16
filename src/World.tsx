@@ -13,13 +13,13 @@ import { media } from './assets'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 import { Interactable, SpawnPoint, useUsers, useXRift } from '@xrift/world-components'
-import { RigidBody, CuboidCollider } from '@react-three/rapier'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import * as T from 'three'
 import { district } from './street'
 import { Batch, side, type Tile } from './build'
-import { kiosks, arrival, machines, walls, type Point } from './layout'
+import { KioskBody, StreetPhysics } from './Colliders'
+import { kiosks, arrival, machines, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
@@ -106,6 +106,43 @@ function Pad({ id, tile, map, action, hint, yaw = 0 }: PadProps) {
   )
 }
 
+type StreetTerminalProps = {
+  atlas: T.Texture
+  online: boolean
+  sound: boolean
+  toggleAds: () => void
+  toggleSound: () => void
+}
+
+export function StreetTerminals({ atlas, online, sound, toggleAds, toggleSound }: StreetTerminalProps) {
+  const ad = {
+    map: atlas,
+    tile: online ? ('on' as const) : ('off' as const),
+    action: toggleAds,
+    hint: online ? '電脳広告を切る' : '電脳広告をつなぐ',
+  }
+  return (
+    <>
+      <KioskBody id="ad">
+        <Pad id="ad" {...ad} />
+        <Pad
+          id="audio"
+          map={atlas}
+          tile={sound ? 'audio' : 'silent'}
+          hint={sound ? '音を消す' : '音を出す'}
+          action={toggleSound}
+        />
+      </KioskBody>
+      <KioskBody id="adWest">
+        <Pad id="adWest" yaw={side} {...ad} />
+      </KioskBody>
+      <KioskBody id="adNorth">
+        <Pad id="adNorth" {...ad} />
+      </KioskBody>
+    </>
+  )
+}
+
 function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
   const outfits = useLoader(GLTFLoader, baseUrl + 'outfits.glb')
@@ -167,15 +204,6 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   })
   const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
   const beep = () => setChime((i) => i + 1)
-  const ad = {
-    map: atlas,
-    tile: online ? ('on' as const) : ('off' as const),
-    action: () => {
-      setOnline((v) => !v)
-      beep()
-    },
-    hint: online ? '電脳広告を切る' : '電脳広告をつなぐ',
-  }
   const material = { toneMapped: false, vertexColors: true, side: T.DoubleSide }
   return (
     <>
@@ -270,15 +298,15 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       </mesh>
       {online && !playing && <Passersby rain={rain} />}
       <Pavement rain={rain} asphalt={asphalt} source={source} online={online} playing={playing} />
-      <Pad id="ad" {...ad} />
-      <Pad id="adWest" yaw={side} {...ad} />
-      <Pad id="adNorth" {...ad} />
-      <Pad
-        id="audio"
-        map={atlas}
-        tile={sound ? 'audio' : 'silent'}
-        hint={sound ? '音を消す' : '音を出す'}
-        action={() => {
+      <StreetTerminals
+        atlas={atlas}
+        online={online}
+        sound={sound}
+        toggleAds={() => {
+          setOnline((v) => !v)
+          beep()
+        }}
+        toggleSound={() => {
           setSound((v) => !v)
           beep()
         }}
@@ -327,18 +355,13 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
       <directionalLight position={[3, 10, -8]} intensity={2.2} color="#ffd8cc" />
       <group position={position} scale={scale}>
         <Weather />
-        <RigidBody type="fixed" colliders={false}>
-          {walls.map(([x, y, z, w, h, d], i) => (
-            <CuboidCollider key={i} position={[x, y, z]} args={[w / 2, h / 2, d / 2]} />
-          ))}
-        </RigidBody>
         <group visible={false}>
           <Entrance />
         </group>
         <PauseKey>
-          <Suspense fallback={null}>
+          <StreetPhysics>
             <Rokku position={position} scale={scale} />
-          </Suspense>
+          </StreetPhysics>
         </PauseKey>
       </group>
     </>
