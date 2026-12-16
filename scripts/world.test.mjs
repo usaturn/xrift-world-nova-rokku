@@ -616,7 +616,8 @@ test('all district meshes have finite coordinates and valid surface indices', as
           runs.push(names)
           const plates = shown.filter((m) => m.material.map === atlas)
           assert.equal(plates.length, 1)
-          const uv = plates[0].geometry.attributes.uv
+          const { uv, position } = plates[0].geometry.attributes
+          const street = new Vector3(-1.4, 1.44, eye.z)
           const items = shown.filter((m) => m !== plates[0]).sort((a, b) => a.position.x - b.position.x)
           assert.equal(items.length, 3)
           for (const [i, item] of items.entries()) {
@@ -624,6 +625,15 @@ test('all district meshes have finite coordinates and valid surface indices', as
             const ray = new Raycaster(eye, target.sub(eye).normalize())
             const hit = ray.intersectObjects([...objects, ...shown])[0]
             assert.ok(hit?.object === item, 'blocked outfit ' + item.name)
+            // Sight the lower line of the plate from far enough back to see the whole shop.
+            const point = new Vector3().fromBufferAttribute(position, i * 4)
+            const opposite = new Vector3().fromBufferAttribute(position, i * 4 + 2)
+            point.lerp(opposite, 0.5)
+            point.y -= 0.06
+            plates[0].localToWorld(point)
+            const plateRay = new Raycaster(street, point.sub(street).normalize())
+            const label = plateRay.intersectObjects([...objects, ...shown])[0]
+            assert.ok(label?.object === plates[0], 'blocked nameplate ' + item.name)
             const [u, v, w, h] = sheet.rects[item.name]
             const x = uv.getX(i * 4) * sheet.width
             const y = (1 - uv.getY(i * 4)) * sheet.height

@@ -21,6 +21,8 @@ export const shelves = [
   [1, 3],
 ] as const
 export const clothingShop = { bay: 3, railX: -6.02, spacing: 1.5 }
+// Keep the amplifier beside the guitarist, clear of the boutique nameplates.
+export const streetAmp: Wall = [-3.53, 0.32, -10.3, 0.67, 0.64, 0.57]
 export function isVirtualShop(side: number, bay: number) {
   return side === -1 && bay === clothingShop.bay
 }
@@ -78,7 +80,7 @@ export const walls: Wall[] = [
   [12.19, 4, -2, 0.16, 8, 5.75],
   stationEntrance,
   [4.32, 1.4, 3.67, 2.47, 2.8, 4.23],
-  [-3.53, 0.32, -8.86, 0.67, 0.64, 0.57],
+  streetAmp,
   ...machines.map(([x, z]): Wall => [x, 1.05, z, 1, 2.1, 1.65]),
   // Deliveries, refuse and switch cabinets along the street and promenade.
   [4.18, 0.45, 6.08, 1.65, 0.9, 0.92],

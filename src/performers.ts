@@ -1,5 +1,6 @@
 import { Color } from 'three'
 import { type Batch, City, type XYZ } from './build'
+import { streetAmp } from './layout'
 
 // A street set and a scattered audience of virtual visitors. The physical
 // amplifier and chalk marks remain after the IANUS feed is disconnected.
@@ -109,10 +110,11 @@ export function crowd(c: City) {
     }
     c.aura.card(x, 1.4, z + 0.16, 0.78, 1.72, 0, undefined, hue)
   }
-  c.solid.box(-3.53, 0.32, -8.86, 0.67, 0.64, 0.57, '#121628')
-  c.solid.rod([-3.53, 0.31, -8.6], [-3.53, 0.31, -8.54], 0.21, '#546275', 12)
-  c.rain.panel('grille', -3.53, 0.302, -8.53, 0.61, 0.567, 0, '#6b6f78')
-  c.signs.card(-3.52, 0.48, -8.52, 0.46, 0.14, 0, 'cme')
+  const [ampX, , ampZ] = streetAmp
+  c.solid.box(...streetAmp, '#121628')
+  c.solid.rod([ampX, 0.31, ampZ + 0.26], [ampX, 0.31, ampZ + 0.32], 0.21, '#546275', 12)
+  c.rain.panel('grille', ampX, 0.302, ampZ + 0.33, 0.61, 0.567, 0, '#6b6f78')
+  c.signs.card(ampX + 0.01, 0.48, ampZ + 0.34, 0.46, 0.14, 0, 'cme')
   for (let i = 0; i < 8; i++) {
     const x = (i % 2 ? 1 : -1) * 2.9,
       z = -9 - i * 2.3
