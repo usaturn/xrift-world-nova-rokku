@@ -122,6 +122,43 @@ async function worldServer(local = {}) {
   })
 }
 
+test('rain and plant shaders keep moving between frames without a React re-render', async () => {
+  const { createElement: h, Fragment } = await import('react')
+  const { createRoot, extend } = await import('@react-three/fiber')
+  const three = await import('three')
+  extend(three)
+  const vite = await worldServer()
+  const root = createRoot({})
+  const texture = new three.Texture()
+  try {
+    const { Weather } = await vite.ssrLoadModule('/src/Weather.tsx')
+    const { Surface } = await vite.ssrLoadModule('/src/Surfaces.tsx')
+    // Mount real R3F materials and run useFrame, skipping only the GPU draw.
+    await root.configure({
+      frameloop: 'never',
+      gl: { render() {}, setSize() {}, setPixelRatio() {} },
+    })
+    const store = root.render(
+      h(Fragment, null, h(Weather), h('mesh', { name: 'grove' }, h(Surface, { textures: texture, kind: 'leaves' }))),
+    )
+    const { scene, advance } = store.getState()
+    const rain = scene.getObjectByProperty('isLineSegments', true).material
+    const grove = scene.getObjectByName('grove').material
+    const sample = (seconds) => {
+      advance(seconds)
+      return { rain: rain.uniforms.t.value, grove: grove.uniforms.gust.value }
+    }
+    const start = sample(0.2)
+    const end = sample(1.6)
+    assert.ok(end.rain > start.rain, 'rain stopped')
+    assert.ok(end.grove > start.grove, 'plant sway stopped')
+  } finally {
+    root.unmount()
+    texture.dispose()
+    await vite.close()
+  }
+})
+
 test('a single replacement loop plays at the arcade without the house band', async () => {
   const vite = await worldServer({ street: 'loop.mp3' })
   try {

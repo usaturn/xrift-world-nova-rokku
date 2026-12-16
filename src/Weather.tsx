@@ -98,18 +98,20 @@ export function Pavement({
   const target = useMemo(() => new T.WebGLRenderTarget(576, 324, { type: T.UnsignedByteType }), [])
   const view = useMemo(() => new T.Scene(), [])
   const mirror = useMemo(() => new T.Group(), [])
-  const uniforms = useMemo(
-    () => ({
+  const { street, water } = useMemo(() => {
+    // Both materials share the clock and reflection, even between mirror passes.
+    const shared = {
       mirror: { value: target.texture },
       rain: { value: rain },
       asphalt: { value: asphalt },
       projection: { value: new T.Matrix4() },
       clock: { value: 0 },
-      river: { value: false },
-    }),
-    [target, rain, asphalt],
-  )
-  const water = useMemo(() => ({ ...uniforms, river: { value: true } }), [uniforms])
+    }
+    return {
+      street: { uniforms: { ...shared, river: { value: false } } },
+      water: { uniforms: { ...shared, river: { value: true } } },
+    }
+  }, [target, rain, asphalt])
   const last = useRef(-1)
   const prev = useRef(new T.Matrix4())
   useEffect(() => () => target.dispose(), [target])
@@ -130,6 +132,7 @@ export function Pavement({
     }
   }, [mirror, source, view, online])
   useFrame(({ gl, camera, clock }) => {
+    const { uniforms } = street
     uniforms.clock.value = clock.elapsedTime
     if (!source.current || !mirror.children.length) return
     if (clock.elapsedTime >= last.current && clock.elapsedTime - last.current < 1 / 25) return
@@ -159,11 +162,11 @@ export function Pavement({
     <>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0, -17]}>
         <planeGeometry args={[116, 68]} />
-        <shaderMaterial uniforms={uniforms} vertexShader={vertexShader} fragmentShader={streetShader} />
+        <shaderMaterial args={[street]} vertexShader={vertexShader} fragmentShader={streetShader} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, -1, 31]}>
         <planeGeometry args={[151, 29]} />
-        <shaderMaterial uniforms={water} vertexShader={vertexShader} fragmentShader={streetShader} />
+        <shaderMaterial args={[water]} vertexShader={vertexShader} fragmentShader={streetShader} />
       </mesh>
     </>
   )
@@ -172,18 +175,21 @@ export function Pavement({
 export function Weather() {
   const rain = useMemo(() => {
     const rng = random(77),
-      points = []
+      points = [],
+      tails = []
     for (let i = 0; i < 3400; i++) {
       const x = rng() * 13 - 6.5,
         y = rng() * 15,
         z = rng() * 48 - 29
-      points.push(x, y, z, x + 0.012, y + 0.09 + rng() * 0.126, z)
+      // Wrap both ends at the same height so a drop never spans the whole sky.
+      points.push(x, y, z, x + 0.012, y, z)
+      tails.push(0, 0.09 + rng() * 0.126)
     }
-    return new Float32Array(points)
+    return { points: new Float32Array(points), tails: new Float32Array(tails) }
   }, [])
-  const time = useMemo(() => ({ t: { value: 0 } }), [])
+  const parameters = useMemo(() => ({ uniforms: { t: { value: 0 } } }), [])
   useFrame(({ clock }) => {
-    time.t.value = clock.elapsedTime
+    parameters.uniforms.t.value = clock.elapsedTime
   })
   return (
     <>
@@ -210,18 +216,19 @@ export function Weather() {
       </mesh>
       <lineSegments frustumCulled={false}>
         <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[rain, 3]} />
+          <bufferAttribute attach="attributes-position" args={[rain.points, 3]} />
+          <bufferAttribute attach="attributes-tail" args={[rain.tails, 1]} />
         </bufferGeometry>
         <shaderMaterial
-          uniforms={time}
+          args={[parameters]}
           transparent
           depthWrite={false}
           blending={T.AdditiveBlending}
-          vertexShader={`uniform float t; varying float a;
+          vertexShader={`uniform float t; attribute float tail; varying float a;
        void main(){
         vec3 p=position;
         float h=p.y-t*8.;
-        p.y=mod(h,15.);
+        p.y=mod(h,15.)+tail;
         p.x+=p.y*.071;
         vec4 v=modelViewMatrix*vec4(p,1.);
         a=smoothstep(.3,2.,-v.z)*(1.-smoothstep(5.,23.,-v.z));
