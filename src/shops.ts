@@ -5,7 +5,8 @@ import { subway } from './workshop'
 import { media } from './assets'
 import { kiosks, machines } from './layout'
 
-import { City, side, starTiles } from './build'
+import { starSize, stars } from './stars'
+import { City, side } from './build'
 
 const steel = '#2b3751',
   black = '#0b1123',
@@ -57,12 +58,7 @@ export function market(c: City) {
   subway(c)
   passage(c)
   if (!media.vending) machines.forEach(([x, z], i) => vending(c, x, z, i))
-  // Start the opposite pavement halfway through the series.
-  for (let j = 0; j < 12; j++) {
-    const z = 5 - j * 2.62
-    c.signs.floor(-2.27, z, 1.02, starTiles[j % starTiles.length])
-    c.signs.floor(2.27, z, 1.02, starTiles[(j + Math.floor(starTiles.length / 2)) % starTiles.length])
-  }
+  for (const { x, z, tile } of stars) c.signs.floor(x, z, starSize, tile)
   // A clear sightline west through a passage towards the temple.
   for (const s of [-1, 1]) {
     b.box(-10.36, 1.86, -2 + s * 2.68, 8.9, 4, 0.24, steel)

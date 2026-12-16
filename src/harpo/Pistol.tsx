@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { BufferGeometry, Color, DoubleSide, Euler, Float32BufferAttribute, Vector2, Vector3 } from 'three'
-import { magazine, reloadTime, shotTime, type Night } from './night'
+import { magazine, type Night } from './night'
 
 type V = [number, number, number]
 // One octagonal cross-section along the local Z axis: centre height, half width, half height, chamfer.
@@ -15,32 +15,46 @@ const paint = 0,
   amber = 3,
   fabric = 4,
   rubber = 5,
-  vent = 6
+  vent = 6,
+  crystal = 7
 // Parts the vertex shader moves on their own.
 const body = 0,
   slide = 1,
   cell = 2,
-  trigger = 3
+  trigger = 3,
+  hover = 4,
+  orbit = 5
 
 const same: Place = (p) => p
-function pose(origin: V, pitch = 0, yaw = 0): Place {
-  const turn = new Euler(pitch, yaw, 0, 'YXZ')
+function pose(origin: V, pitch = 0, yaw = 0, roll = 0): Place {
+  const turn = new Euler(pitch, yaw, roll, 'YXZ')
   const o = new Vector3(...origin)
   return (p) => new Vector3(...p).applyEuler(turn).add(o).toArray()
 }
 const along = (o: V, ...steps: [V, number][]): V =>
   steps.reduce<V>((p, [d, s]) => [p[0] + d[0] * s, p[1] + d[1] * s, p[2] + d[2] * s], o)
+// Two unit vectors square to `dir` and to each other.
+function basis(dir: Vector3) {
+  const u = (Math.abs(dir.y) > 0.95 ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0)).cross(dir).normalize()
+  return [u, dir.clone().cross(u)] as const
+}
 
 // Unlit-by-default mesh builder. Lighting is done per pixel, so faces carry flat colours plus a tag.
 class Kit {
   private pos: number[] = []
   private rgb: number[] = []
   private tag: number[] = []
+  private look: number[] = []
+  private hub: number[] = []
   private index: number[] = []
   private tint = new Color()
   private surface = paint
   private part = body
   private slot = -1
+  private tier = 1
+  private coat = 1
+  private spin = 0
+  private pivot: V = [0, 0, 0]
   use(color: string, surface = paint, part = body, slot = -1) {
     this.tint.set(color)
     this.surface = surface
@@ -48,10 +62,25 @@ class Kit {
     this.slot = slot
     return this
   }
+  // Ornament settings for the parts built next: shown from grade `tier` on, popping out of
+  // `pivot` when that grade is reached. Floating parts turn at `spin` radians per second.
+  from(tier: number, pivot: V = [0, 0, 0], spin = 0) {
+    this.tier = tier
+    this.pivot = pivot
+    this.spin = spin
+    return this
+  }
+  // Parts built next belong to the wearer and keep their colours at every grade.
+  plain() {
+    this.coat = 0
+    return this
+  }
   private vertex(p: V) {
     this.pos.push(...p)
     this.rgb.push(this.tint.r, this.tint.g, this.tint.b)
     this.tag.push(this.surface, this.part, this.slot)
+    this.look.push(this.tier, this.coat, this.spin)
+    this.hub.push(...this.pivot)
   }
   tri(a: V, b: V, c: V) {
     const i = this.pos.length / 3
@@ -128,9 +157,7 @@ class Kit {
   tube(a: V, b: V, r: number, r2 = r, n = 8, hole = 0) {
     const A = new Vector3(...a),
       B = new Vector3(...b)
-    const dir = B.clone().sub(A).normalize()
-    const u = (Math.abs(dir.y) > 0.95 ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0)).cross(dir).normalize()
-    const v = dir.clone().cross(u)
+    const [u, v] = basis(B.clone().sub(A).normalize())
     const at = (p: Vector3, radius: number, i: number): V => {
       const t = (i * 2 * Math.PI) / n
       return p
@@ -152,6 +179,27 @@ class Kit {
     }
     return this
   }
+  // Faceted crystal from tip a to tip b, widest `mid` of the way along.
+  gem(a: V, b: V, r: number, n = 6, mid = 0.5) {
+    const A = new Vector3(...a),
+      B = new Vector3(...b)
+    const [u, v] = basis(B.clone().sub(A).normalize())
+    const centre = A.clone().lerp(B, mid)
+    const ring = Array.from({ length: n }, (_, i): V => {
+      const t = (i * 2 * Math.PI) / n
+      return centre
+        .clone()
+        .addScaledVector(u, Math.cos(t) * r)
+        .addScaledVector(v, Math.sin(t) * r)
+        .toArray()
+    })
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n
+      this.tri(a, ring[j], ring[i])
+      this.tri(b, ring[i], ring[j])
+    }
+    return this
+  }
   chain(points: V[], radii: number[], n = 7) {
     for (let i = 1; i < points.length; i++) this.tube(points[i - 1], points[i], radii[i - 1], radii[i], n)
     return this
@@ -161,6 +209,8 @@ class Kit {
     geo.setAttribute('position', new Float32BufferAttribute(this.pos, 3))
     geo.setAttribute('color', new Float32BufferAttribute(this.rgb, 3))
     geo.setAttribute('tag', new Float32BufferAttribute(this.tag, 3))
+    geo.setAttribute('look', new Float32BufferAttribute(this.look, 3))
+    geo.setAttribute('pivot', new Float32BufferAttribute(this.hub, 3))
     geo.setIndex(this.index)
     return geo
   }
@@ -168,6 +218,7 @@ class Kit {
 
 // Imaginary arcade energy sidearm held in a gloved right hand. Model points away along -Z;
 // detail is concentrated on the rear, top and left side, which face the player.
+// Ornaments for grades 2 to 5 are always in the mesh; the vertex shader hides those above the grade.
 function model() {
   const k = new Kit()
   const steel = '#8ea4be',
@@ -299,7 +350,8 @@ function model() {
     D: V = [0, -0.961, 0.277],
     B: V = [0, 0.277, 0.961],
     F: V = [0, -0.277, -0.961],
-    R: V = [1, 0, 0]
+    R: V = [1, 0, 0],
+    U: V = [0, 1, 0]
   const g = pose(O, 1.29)
   k.use(grip, rubber).loft(
     [
@@ -313,6 +365,83 @@ function model() {
   )
   k.use(ink, paint).block(0, 0, 0.128, 0.058, 0.068, 0.012, 0.004, g)
   k.use(light, teal).box(0, 0, 0.1215, 0.06, 0.07, 0.0025, g)
+
+  // Swept blade rooted at `base` and rising to `top` along the local Y axis, with a glowing crest.
+  const blade = (rows: [z: number, base: number, top: number][], place: Place, part: number) => {
+    const w = 0.0016
+    k.use(plate, paint, part).loft(
+      rows.map(([z, b, t]): Section => [z, (b + t) / 2, w, (t - b) / 2, Math.min(w, (t - b) / 2) * 0.6]),
+      0,
+      place,
+    )
+    k.use(light, teal, part).loft(
+      rows.map(([z, , t]): Section => [z, t, w * 1.3, 0.0011, 0.0005]),
+      0,
+      place,
+    )
+  }
+  // Grade 2: swept dorsal fins along the nose, leaning outwards.
+  for (const s of [-1, 1]) {
+    k.from(2, [s * 0.031, 0.041, -0.12])
+    blade(
+      [
+        [-0.096, -0.004, 0],
+        [-0.103, -0.004, 0.016],
+        [-0.124, -0.005, 0.014],
+        [-0.168, -0.008, 0.002],
+      ],
+      pose([s * 0.031, 0.041, 0], 0, 0, -s * 0.55),
+      slide,
+    )
+  }
+  // Grade 3: a levitation pad on the spine and the crystal hovering over it.
+  const perch: V = [0, 0.079, -0.085]
+  k.from(3, [0, 0.055, -0.085])
+  k.use(gun, metal, slide).tube([0, 0.0535, -0.085], [0, 0.0575, -0.085], 0.0098, 0.0098, 10, 0.0064)
+  k.use(light, teal, slide).tube([0, 0.0566, -0.085], [0, 0.0592, -0.085], 0.0064, 0.0058, 10)
+  k.from(3, perch, 1.3)
+    .use(light, crystal, hover)
+    .gem(along(perch, [U, 0.016]), along(perch, [U, -0.013]), 0.0078, 6, 0.55)
+  // Grade 4: a dashed halo turning ahead of the muzzle and ventral fins under the pod.
+  k.from(4, [0, 0.008, -0.232], -2.4)
+  for (let i = 0; i < 6; i++) {
+    const t = (i * Math.PI) / 3
+    const at: V = [0.026 * Math.cos(t), 0.008 + 0.026 * Math.sin(t), -0.232]
+    k.use(light, teal, orbit).block(0, 0, 0, 0.016, 0.0028, 0.004, 0.001, pose(at, 0, 0, t + Math.PI / 2))
+  }
+  for (const s of [-1, 1]) {
+    k.from(4, [s * 0.0185, -0.0625, -0.11])
+    blade(
+      [
+        [-0.068, -0.003, 0.002],
+        [-0.08, -0.003, 0.013],
+        [-0.128, -0.003, 0.011],
+        [-0.152, -0.003, 0.001],
+      ],
+      pose([s * 0.0185, -0.0625, 0], 0, 0, -s * 2.62),
+      body,
+    )
+  }
+  // Grade 5: three shards circling the crystal and a second, faster halo.
+  k.from(5, perch, -2.1)
+  for (let j = 0; j < 3; j++) {
+    const t = (j * 2 * Math.PI) / 3
+    const away: V = [Math.cos(t), 0, Math.sin(t)]
+    const at = along(perch, [away, 0.025], [U, -0.003])
+    k.use(light, crystal, hover).gem(
+      along(at, [away, 0.003], [U, 0.009]),
+      along(at, [away, -0.002], [U, -0.006]),
+      0.0042,
+      5,
+    )
+  }
+  k.from(5, [0, 0.008, -0.246], 3.4)
+  for (let i = 0; i < 8; i++) {
+    const t = (i * Math.PI) / 4
+    const at: V = [0.018 * Math.cos(t), 0.008 + 0.018 * Math.sin(t), -0.246]
+    k.use(light, teal, orbit).block(0, 0, 0, 0.009, 0.0024, 0.003, 0.0008, pose(at, 0, 0, t + Math.PI / 2))
+  }
+  k.from(1).plain()
 
   // Gloved right hand: palm wraps the backstrap, thumb rides the left side.
   k.use(glove, fabric).loft(
@@ -391,28 +520,85 @@ function model() {
   return k.finish()
 }
 
+function uniforms() {
+  return {
+    motion: { value: new Vector2() },
+    power: { value: 0 },
+    level: { value: magazine },
+    fill: { value: 1 },
+    time: { value: 0 },
+    grade: { value: 1 },
+    // 0 right after a grade up, easing to 1 as the new look settles.
+    rise: { value: 1 },
+    // Accumulated turn of the floating parts, so a faster tempo never makes them jump.
+    phase: { value: 0 },
+    accent: { value: new Vector3(0.08, 1, 0.82) },
+    coat: { value: new Vector3(1, 1, 1) },
+    coatMix: { value: 0 },
+    prism: { value: 0 },
+    shine: { value: 1 },
+    // Read on the CPU only: how fast `phase` advances.
+    tempo: { value: 1 },
+  }
+}
+type Uniforms = ReturnType<typeof uniforms>
+
+// Glow colour, body paint, its strength and the rainbow sheen per grade, in linear RGB.
+// Grade 1 is the original teal finish.
+const finishes: [accent: V, coat: V, amount: number, prism: number][] = [
+  [[0.08, 1, 0.82], [1, 1, 1], 0, 0],
+  [[0.18, 0.55, 1], [0.1, 0.25, 1], 0.55, 0],
+  [[0.68, 0.3, 1], [0.45, 0.12, 1], 0.6, 0],
+  [[1, 0.16, 0.42], [0.9, 0.05, 0.15], 0.62, 0],
+  [[1, 0.82, 0.38], [1, 0.62, 0.15], 0.7, 0.3],
+]
+const hue = new Color()
+function refinish(u: Uniforms, grade: number) {
+  const g = Math.max(1, Math.floor(grade))
+  const beyond = g - finishes.length
+  if (beyond <= 0) {
+    const [accent, coat, amount, prism] = finishes[g - 1]
+    u.accent.value.set(...accent)
+    u.coat.value.set(...coat)
+    u.coatMix.value = amount
+    u.prism.value = prism
+  } else {
+    // Past the last finish the glow keeps stepping round the colour wheel, skipping the boost orange.
+    let h = (0.33 + (beyond - 1) * 0.382) % 1
+    if (h < 0.14 || h > 0.96) h = (h + 0.18) % 1
+    hue.setHSL(h, 1, 0.6)
+    u.accent.value.set(hue.r, hue.g, hue.b)
+    hue.setHSL(h, 0.85, 0.5)
+    u.coat.value.set(hue.r, hue.g, hue.b)
+    u.coatMix.value = 0.7
+    u.prism.value = Math.min(0.3 + beyond * 0.07, 0.75)
+  }
+  u.shine.value = 1 + 0.04 * Math.min(g - 1, 10)
+  u.tempo.value = 1 + 0.1 * Math.min(Math.max(beyond, 0), 8)
+}
+
 export function Pistol({ state }: { state: Night }) {
   const geometry = useMemo(model, [])
   useEffect(() => () => geometry.dispose(), [geometry])
-  const parameters = useMemo(
-    () => ({
-      uniforms: {
-        motion: { value: new Vector2() },
-        power: { value: 0 },
-        level: { value: magazine },
-        fill: { value: 1 },
-        time: { value: 0 },
-      },
-    }),
-    [],
-  )
-  useFrame(({ clock }) => {
+  const parameters = useMemo(() => ({ uniforms: uniforms() }), [])
+  const shown = useRef(0)
+  useFrame(({ clock }, delta) => {
     const u = parameters.uniforms
-    u.motion.value.set(state.flash / shotTime, Math.sin((Math.PI * state.reload) / reloadTime))
+    u.motion.value.set(state.flash / state.shotTime, Math.sin((Math.PI * state.reload) / state.reloadTime))
     u.power.value = state.boost > 0 ? 1 : 0
-    u.level.value = state.reload ? magazine * (1 - state.reload / reloadTime) : state.ammo
+    u.level.value = state.reload ? magazine * (1 - state.reload / state.reloadTime) : state.ammo
     u.fill.value = u.level.value / magazine
     u.time.value = clock.elapsedTime
+    // A grade up sends light down the gun while the new ornaments pop out; the first frame does not.
+    const grade = state.grade
+    if (grade !== shown.current) {
+      u.rise.value = shown.current && grade > shown.current ? 0 : 1
+      shown.current = grade
+      u.grade.value = grade
+      refinish(u, grade)
+    }
+    u.rise.value = Math.min(1, u.rise.value + delta / 0.9)
+    u.phase.value += delta * u.tempo.value
   })
   return (
     <mesh geometry={geometry} frustumCulled={false} raycast={() => {}}>
@@ -423,23 +609,47 @@ export function Pistol({ state }: { state: Night }) {
         side={DoubleSide}
         vertexShader={`
           attribute vec3 tag;
+          attribute vec3 look;
+          attribute vec3 pivot;
           uniform vec2 motion;
           uniform float time;
+          uniform float grade;
+          uniform float rise;
+          uniform float phase;
           varying vec3 rgb;
           varying vec3 vp;
           varying vec3 lp;
           varying vec3 kind;
+          varying float coated;
           mat2 turn(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
           void main(){
             rgb=color;
             kind=tag;
+            coated=look.y;
+            lp=position;
+            // Ornaments of a higher grade than the player's collapse out of sight.
+            if(look.x>grade+.5){ gl_Position=vec4(0.,0.,2.,1.); return; }
             vec3 p=position;
-            lp=p;
+            // The newest grade's ornaments pop out of their mounts, overshooting a little.
+            if(look.x>1.5&&abs(look.x-grade)<.5){
+              float q=rise-1.;
+              p=pivot+(p-pivot)*(1.+2.70158*q*q*q+1.70158*q*q);
+            }
+            // Hovering crystals turn about their vertical axis and bob; halos turn about the barrel.
+            float spin=look.z*phase;
+            if(tag.y>3.5&&tag.y<4.5){
+              p.xz=pivot.xz+turn(spin)*(p.xz-pivot.xz);
+              p.y+=.004*sin(time*2.3+pivot.z*40.);
+            }
+            if(tag.y>4.5){
+              vec2 axis=vec2(0.,.008);
+              p.xy=axis+turn(spin)*(p.xy-axis);
+            }
             float kick=motion.x*motion.x*(3.-2.*motion.x);
             float load=motion.y;
-            // Slide and cell blow back; the trigger finger squeezes.
-            if(tag.y>.5&&tag.y<2.5) p.z+=.022*kick;
-            if(tag.y>2.5) p.z+=.006*kick;
+            // Slide, cell and crystals blow back; the trigger finger squeezes.
+            if((tag.y>.5&&tag.y<2.5)||(tag.y>3.5&&tag.y<4.5)) p.z+=.022*kick;
+            if(tag.y>2.5&&tag.y<3.5) p.z+=.006*kick;
             // The energy cell pops up and tips out while reloading.
             if(tag.y>1.5&&tag.y<2.5){
               vec3 o=vec3(0.,.061,-.004);
@@ -469,10 +679,17 @@ export function Pistol({ state }: { state: Night }) {
           uniform float level;
           uniform float fill;
           uniform float time;
+          uniform float rise;
+          uniform vec3 accent;
+          uniform vec3 coat;
+          uniform float coatMix;
+          uniform float prism;
+          uniform float shine;
           varying vec3 rgb;
           varying vec3 vp;
           varying vec3 lp;
           varying vec3 kind;
+          varying float coated;
           // Night street reflected in the finish: dark sky, teal and coral neon, amber lamps below.
           vec3 night(vec3 r){
             float h=r.y;
@@ -498,10 +715,26 @@ export function Pistol({ state }: { state: Night }) {
             float d=max(dot(n,l),0.);
             float spec=pow(max(dot(r,l),0.),48.);
             float m=kind.x;
-            vec3 hot=mix(vec3(.08,1.,.82),vec3(1.,.32,.04),power);
+            vec3 hot=mix(accent,vec3(1.,.32,.04),power);
+            // Top grades shimmer through the spectrum unless the boost takes over.
+            if(prism>0.){
+              vec3 band=.55+.45*cos(6.2832*(vec3(0.,.33,.67)+lp.z*9.+lp.y*6.-time*.35));
+              hot=mix(hot,band*max(hot.r,max(hot.g,hot.b)),prism*(1.-power));
+            }
             vec3 warm=vec3(1.,.5,.08);
+            // The gun's paint and metal take the grade's colour at the same brightness.
+            vec3 base=rgb;
+            if(coated>.5&&m<1.5){
+              vec3 w=vec3(.299,.587,.114);
+              base=mix(base,coat*dot(base,w)/max(dot(coat,w),.05),coatMix);
+            }
             vec3 c;
-            if(m>5.5){
+            if(m>6.5){
+              // Crystal lit from within, brightest along its facet edges.
+              float edge=pow(1.-nv,1.5);
+              c=hot*(.3+1.2*edge)*shine*(.9+.2*sin(time*3.1+lp.y*90.))+night(r)*.3+spec*1.6;
+              c*=1.+motion.x;
+            } else if(m>5.5){
               c=warm*(.1+1.9*motion.x*motion.x+.35*power);
             } else if(m>1.5&&m<3.5){
               vec3 g=m<2.5?hot:warm;
@@ -509,22 +742,24 @@ export function Pistol({ state }: { state: Night }) {
               g*=.82+.3*pow(.5+.5*sin(lp.z*70.+time*5.),8.);
               g*=1.+1.2*motion.x;
               if(kind.z>-.5) g*=kind.z<level?1.:.07;
-              c=g*1.2;
+              c=g*1.2*(m<2.5?shine:1.);
             } else {
               vec3 env=night(r);
               if(m<.5){
-                c=rgb*(.12+.8*d)+env*(.04+.6*fres)+spec*.55;
+                c=base*(.12+.8*d)+env*(.04+.6*fres)+spec*.55;
               } else if(m<1.5){
                 float brushed=.9+.1*fine(lp.z*260.);
-                c=rgb*(env*1.6*brushed+.06+.4*d)+spec*rgb*2.2;
+                c=base*(env*1.6*brushed+.06+.4*d)+spec*base*2.2;
               } else if(m<4.5){
                 float weave=.86+.14*fine((lp.x+lp.y)*300.)*fine((lp.x-lp.y+lp.z)*300.);
-                c=rgb*(.16+.78*d)*weave+env*.06*fres+vec3(.03,.16,.18)*fres;
+                c=base*(.16+.78*d)*weave+env*.06*fres+vec3(.03,.16,.18)*fres;
               } else {
                 float knurl=.8+.2*fine((lp.y+lp.z)*180.)*fine((lp.y-lp.z)*180.);
-                c=rgb*(.12+.7*d)*knurl+env*.05*fres;
+                c=base*(.12+.7*d)*knurl+env*.05*fres;
               }
             }
+            // A band of light runs from the rear to the muzzle after a grade up.
+            c+=hot*coated*(1.-rise)*exp(-abs(lp.z-mix(.1,-.26,rise))*45.)*1.6;
             gl_FragColor=vec4(c,1.);
             #include <colorspace_fragment>
           }`}

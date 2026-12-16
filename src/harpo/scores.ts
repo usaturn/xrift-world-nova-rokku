@@ -1,6 +1,6 @@
 import type { SharedWorldStorage } from '@xrift/world-components'
 
-export type Score = { id: string; at: number; name: string; points: number }
+export type Score = { id: string; at: number; name: string; points: number; invincible?: boolean }
 export const historySize = 4
 
 export function playerName(name: string) {
@@ -14,7 +14,7 @@ export function recentScores(current: Score[], incoming: unknown[], now: number)
   const entries = new Map(current.map((row) => [row.id, row]))
   for (const item of incoming) {
     if (!item || typeof item !== 'object') continue
-    const { id, at, name, points } = item as Score
+    const { id, at, name, points, invincible } = item as Score
     if (
       typeof id !== 'string' ||
       !id ||
@@ -29,7 +29,7 @@ export function recentScores(current: Score[], incoming: unknown[], now: number)
       points < 0
     )
       continue
-    entries.set(id, { id, at, name: playerName(name), points })
+    entries.set(id, { id, at, name: playerName(name), points, ...(invincible === true && { invincible }) })
   }
   return [...entries.values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)).slice(0, historySize)
 }

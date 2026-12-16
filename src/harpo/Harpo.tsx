@@ -1,6 +1,7 @@
 import { useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
+import { ayaTotal } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
@@ -11,6 +12,7 @@ export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 
 export type PlayProps = {
   bank: number
   sound: boolean
+  invincible: boolean
   finish: (earned: number) => void
 }
 
@@ -37,11 +39,12 @@ const games: Game[] = [
 ]
 
 // Game selection, wallet and placement belong to the arcade, outside individual runs.
-export function useHarpo(sound: boolean, position: Point, scale: number) {
+export function useHarpo(sound: boolean, position: Point, scale: number, aya: number) {
   const { teleport } = useTeleport()
   const [bank, setBank] = useState(0)
   const [selected, select] = useState(0)
-  const [playing, play] = useState(false)
+  // Capture the unlock at the start. Finishing the collection mid-run affects the next game.
+  const [run, play] = useState<{ invincible: boolean } | null>(null)
   const game = games[selected]
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
@@ -49,22 +52,23 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
   }
   function start() {
     move(game.start)
-    play(true)
+    play({ invincible: ayaTotal > 0 && aya === ayaTotal })
   }
   function finish(earned: number) {
     setBank((value) => value + earned)
     move(lobby)
-    play(false)
-    record(earned)
+    play(null)
+    record(earned, !!run?.invincible)
   }
   return {
-    playing,
-    arcade: playing ? (
-      <game.Play sound={sound} bank={bank} finish={finish} />
+    playing: !!run,
+    arcade: run ? (
+      <game.Play invincible={run.invincible} sound={sound} bank={bank} finish={finish} />
     ) : (
       <Launcher
         game={game}
         scores={scores}
+        aya={aya}
         bank={bank}
         start={start}
         z={harpoZ}

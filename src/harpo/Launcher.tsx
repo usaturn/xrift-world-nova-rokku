@@ -22,19 +22,19 @@ function frame() {
   return b.finish()
 }
 
-type Props = { game: Game; scores: Score[]; bank: number; start: () => void; next?: () => void; z: number }
+type Props = { game: Game; aya: number; scores: Score[]; bank: number; start: () => void; next?: () => void; z: number }
 
-export function Launcher({ game, scores, bank, start, next, z }: Props) {
+export function Launcher({ game, aya, scores, bank, start, next, z }: Props) {
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)
   const hasNext = !!next
   const { baseUrl } = useXRift()
   const [art, metal] = useLoader(TextureLoader, [baseUrl + game.art, baseUrl + 'harpo/metal.png'])
   const map = useMemo(() => {
-    const texture = new CanvasTexture(paintPoster(game, art.image, metal.image, scores, bank, hasNext, portrait))
+    const texture = new CanvasTexture(paintPoster(game, art.image, metal.image, scores, bank, hasNext, portrait, aya))
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, metal, scores, bank, hasNext, portrait])
+  }, [game, art, metal, scores, bank, hasNext, portrait, aya])
   const housing = useMemo(frame, [])
   useEffect(() => () => map.dispose(), [map])
   useEffect(() => () => housing.dispose(), [housing])

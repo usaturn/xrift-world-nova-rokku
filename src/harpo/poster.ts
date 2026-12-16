@@ -1,3 +1,5 @@
+import { ayaTotal } from '../stars'
+import { pistolGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
 import { historySize, type Score } from './scores'
@@ -9,29 +11,40 @@ const ivory = '#fff1ce',
   ink = '#060e1a'
 
 function masthead(c: Pen, title: string, metal: CanvasImageSource) {
-  const type = surface(728, 395)
-  type.font = '1000 226px Impact, "Arial Black", sans-serif'
-  type.textBaseline = 'middle'
-  type.lineJoin = 'round'
-  type.lineWidth = 10
-  type.fillStyle = type.strokeStyle = ivory
-  const lines = title.split(/ (.*)/, 2)
-  lines.forEach((line, i) => {
-    const y = lines.length === 1 ? 206 : 114 + i * 176
-    type.strokeText(line, 16, y, i === 0 && lines.length > 1 ? 591 : 688)
-    type.fillText(line, 16, y, i === 0 && lines.length > 1 ? 591 : 688)
-  })
-  type.globalCompositeOperation = 'source-atop'
-  type.globalAlpha = 0.27
-  type.fillStyle = type.createPattern(metal, 'repeat')!
-  type.fillRect(0, 0, 728, 395)
-  for (let i = 0; i < 52; i++) type.clearRect((i * 181) % 701, (i * 129) % 390, 21 + (i % 7) * 12, 1 + (i % 3))
+  // Fit the actual ink, including on devices with a different sans-serif fallback.
   c.save()
-  c.transform(1, -0.055, -0.17, 1, 68, 12)
-  c.shadowColor = red
-  c.shadowOffsetY = 8
-  c.shadowOffsetX = 6
-  c.drawImage(type.canvas, 0, 0)
+  c.transform(1, -0.024, -0.105, 1, 51, 22)
+  c.font = '1000 220px Impact, "Arial Black", sans-serif'
+  c.textBaseline = 'alphabetic'
+  c.textAlign = 'left'
+  c.lineJoin = 'round'
+  const lines = title.split(/ (.*)/, 2)
+  const pattern = c.createPattern(metal, 'repeat')
+  lines.forEach((line, i) => {
+    const metrics = c.measureText(line)
+    const width = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight
+    const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent
+    if (!width || !height) return
+    c.save()
+    c.translate(0, lines.length === 1 ? 95 : i * 180)
+    c.scale((i === 0 && lines.length > 1 ? 602 : 675) / width, 148 / height)
+    const x = metrics.actualBoundingBoxLeft,
+      y = metrics.actualBoundingBoxAscent
+    c.strokeStyle = '#020712'
+    c.lineWidth = 25
+    c.strokeText(line, x, y)
+    c.lineWidth = 7
+    c.strokeStyle = '#ee2d29'
+    c.strokeText(line, x + 3, y + 5)
+    c.fillStyle = '#fffef3'
+    c.fillText(line, x, y)
+    if (pattern) {
+      c.globalAlpha = 0.045
+      c.fillStyle = pattern
+      c.fillText(line, x, y)
+    }
+    c.restore()
+  })
   c.restore()
 }
 
@@ -48,7 +61,7 @@ function board(c: Pen, rows: Score[], x: number, y: number, width: number, step:
     text(c, 'まだ記録がありません', width / 2, step * 2.6, step * 0.52, ivory, width - 56, true)
     text(c, '最初の記録を残そう', width / 2, step * 3.5, step * 0.41, mint, width - 56, true)
   }
-  rows.forEach(({ name, points }, index) => {
+  rows.forEach(({ name, points, invincible }, index) => {
     const top = (index + 1) * step
     const center = top + step / 2
     if (!index) {
@@ -58,7 +71,9 @@ function board(c: Pen, rows: Score[], x: number, y: number, width: number, step:
     text(c, index === 0 ? '最新' : '0' + (index + 1), 51, center, step * 0.39, index ? '#95b8c2' : ivory, 63, true)
     const chars = Array.from(name)
     const label = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : name
-    text(c, label, 102, center, step * 0.53, ivory, width - 285)
+    if (invincible) text(c, '∞', 120, center, step * 0.66, '#ff98dd', 42, true)
+    const nameX = invincible ? 151 : 102
+    text(c, label, nameX, center, step * 0.53, ivory, width - nameX - 183)
     text(c, String(points), width - 93, center, step * 0.63, index ? mint : '#ffd37b', 150, true)
   })
   c.restore()
@@ -73,6 +88,7 @@ export function paintPoster(
   bank: number,
   next: boolean,
   portrait: boolean,
+  aya: number,
 ) {
   const c = surface(1600, 880)
   c.drawImage(art, 0, 0, 1600, 880)
@@ -80,6 +96,10 @@ export function paintPoster(
     plate(c, 0, 0, 1600, 880, '#071420af')
     c.drawImage(art, 424, 0, 850, 478)
   }
+  const backing = c.createLinearGradient(portrait ? 792 : 565, 0, portrait ? 919 : 884, 0)
+  backing.addColorStop(0, '#020b1ada')
+  backing.addColorStop(1, '#020b1a00')
+  plate(c, 0, 0, 1600, 880, backing)
   const shade = c.createLinearGradient(0, portrait ? 218 : 365, 0, portrait ? 463 : 866)
   shade.addColorStop(0, '#01081300')
   shade.addColorStop(1, '#010813f7')
@@ -94,28 +114,35 @@ export function paintPoster(
   text(c, 'HARPO  /  DRIVE', 102, 0, 39, mint, 392)
   c.restore()
   c.save()
-  c.translate(portrait ? 497 : 35, portrait ? 72 : 86)
-  if (portrait) c.scale(0.52, 0.52)
+  c.translate(portrait ? 499 : 49, portrait ? 67 : 94)
+  if (portrait) c.scale(0.51, 0.51)
   masthead(c, game.title, metal)
   c.restore()
-  c.save()
-  c.translate(portrait ? 513 : 60, portrait ? 288 : 504)
-  c.transform(1, -0.055, -0.17, 1, 0, 0)
-  if (portrait) c.scale(0.67, 0.67)
-  plate(c, 0, -43, 364, 86, red)
-  text(c, Array.from(game.subtitle).join(' '), 182, -2, 62, ivory, 330, true)
-  c.restore()
-
+  const unlocked = ayaTotal > 0 && aya === ayaTotal
   const left = portrait ? 500 : 60
   const width = portrait ? 600 : 770
   const start = portrait ? 391 : 686
   const height = portrait ? 76 : 108
-  if (bank) {
-    const { copper, silver, gold, platinum } = coins(bank)
-    const wallet = 'C ' + copper + '    S ' + silver + '    G ' + gold + '    P ' + platinum
-    plate(c, left, portrait ? 806 : start - height / 2 - 52, width, 52, '#06111ef2')
-    text(c, wallet, left + width / 2, portrait ? 832 : start - height / 2 - 26, 34, ivory, width - 32, true)
-  }
+  const barY = portrait ? 290 : 504
+  const barH = portrait ? 72 : 103
+  const titleW = portrait ? 327 : 464
+  c.save()
+  c.translate(left, barY)
+  c.transform(1, 0, -0.1, 1, 0, 0)
+  plate(c, 0, -barH / 2, titleW, barH, '#c81e20')
+  text(c, Array.from(game.subtitle).join(' '), titleW / 2, 0, barH * 0.78, '#ffffff', titleW - 26, true)
+  c.restore()
+  const progress = unlocked ? '∞ 無敵モード' : '結城あや  ' + aya + '/' + ayaTotal
+  const space = width - titleW - 24
+  plate(c, left + titleW + 24, barY - barH / 2, space, barH, '#180b20ed')
+  text(c, progress, left + width - space / 2, barY, unlocked ? 46 : 38, '#ffa5e2', space - 14, true)
+
+  const { copper, silver, gold, platinum } = coins(bank)
+  const wallet = 'C ' + copper + '    S ' + silver + '    G ' + gold + '    P ' + platinum
+  const walletY = portrait ? 834 : 593
+  plate(c, left, walletY - 28, width, 56, '#06111ef2')
+  text(c, 'Lv.' + pistolGrade(bank), left + 18, walletY, 38, mint, 139)
+  text(c, wallet, left + width * 0.61, walletY, 35, ivory, width - 195, true)
   c.save()
   c.translate(left + width / 2, start)
   c.transform(1, 0, -0.17, 1, 0, 0)
@@ -125,8 +152,17 @@ export function paintPoster(
   }
   text(c, '▶   S T A R T', 0, 0, height * 0.69, ink, width - 142, true)
   c.restore()
-  text(c, game.instructions, left + width / 2, portrait ? 465 : 798, portrait ? 32 : 39, ivory, width, true)
-  if (portrait) board(c, rows, 500, 501, 600, bank ? 60 : 69)
+  text(
+    c,
+    unlocked ? '攻撃を無効化  /  下を向いて発射操作で終了' : game.instructions,
+    left + width / 2,
+    portrait ? 465 : 798,
+    portrait ? 32 : 39,
+    ivory,
+    width,
+    true,
+  )
+  if (portrait) board(c, rows, 500, 501, 600, 60)
   else board(c, rows, 894, 465, 662, 77)
   if (next) {
     const x = portrait ? 944 : 1394

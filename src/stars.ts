@@ -1,0 +1,49 @@
+// Shared by the sign painter, street geometry and per-visitor progress.
+const series = [
+  ['star0', 'アマデウス', 5, '#833448'],
+  ['star1', 'ブルーベリー', 6, '#3b437c'],
+  ['star2', '結城あや', 8, '#823e6b'],
+  ['star3', 'クインシー・ジョーンズ', 4, '#0b5454'],
+  ['star4', 'アイリーン・タミヤ', 7, '#a32d5a'],
+  ['star5', 'ジェニファー・ロックウェル', 9, '#165f8c'],
+] as const
+
+// Radii are in pixels on a 256 px tile. Longer names use two lines and a wider disc.
+export const artists = series.map(([tile, name, points, color]) => {
+  const split = name.indexOf('・') + 1
+  return { tile, name, points, color, split, inner: split ? 0.72 : 0.58, radius: split ? 78 : 66 }
+})
+
+export const starSize = 1.02
+export const stars = Array.from({ length: 12 }, (_, row) =>
+  [-1, 1].map((side) => {
+    // The two pavements begin half a series apart.
+    const offset = side < 0 ? 0 : Math.floor(artists.length / 2)
+    const { tile, name, points, inner, radius } = artists[(row + offset) % artists.length]
+    return { tile, points, inner, radius, aya: name === '結城あや', x: side * 2.27, z: 5 - row * 2.62 }
+  }),
+).flat()
+
+const ayaStars = stars.flatMap((star, index) => (star.aya ? [index] : []))
+export const ayaTotal = ayaStars.length
+export const ayaCount = (lit: ReadonlySet<number>) => ayaStars.filter((index) => lit.has(index)).length
+
+type Feet = { x: number; y: number; z: number }
+
+// Include the short path between frames when walking. A teleport must not collect a whole street.
+export function lightStars(lit: ReadonlySet<number>, feet: Feet, previous?: Feet) {
+  if (Math.abs(feet.y) > 0.35 || lit.size === stars.length) return lit
+  const dx = (previous?.x ?? feet.x) - feet.x
+  const dz = (previous?.z ?? feet.z) - feet.z
+  const length2 = dx * dx + dz * dz
+  const walk = length2 > 0 && length2 < 4 && Math.abs(previous?.y ?? 0) <= 0.35
+  const radius = starSize / 2
+  for (let i = 0; i < stars.length; i++) {
+    if (lit.has(i)) continue
+    const x = stars[i].x - feet.x,
+      z = stars[i].z - feet.z
+    const t = walk ? Math.min(1, Math.max(0, (dx * x + dz * z) / length2)) : 0
+    if ((x - dx * t) ** 2 + (z - dz * t) ** 2 <= radius * radius) return new Set(lit).add(i)
+  }
+  return lit
+}

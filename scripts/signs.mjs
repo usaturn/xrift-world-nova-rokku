@@ -1,3 +1,4 @@
+import { artists } from '../src/stars.ts'
 import { tile, campaigns, pack, brush, sans, plain, display } from './lettering.mjs'
 const teal = '#52fff7',
   gold = '#ffd477',
@@ -422,31 +423,21 @@ for (const year of ['1959', '1964', '1972']) {
 }
 
 // The musician inlays are one series with different cuts, lacquer and motifs.
-const artists = [
-  ['アマデウス', 5, '#833448'],
-  ['ブルーベリー', 6, '#3b437c'],
-  ['結城あや', 8, '#823e6b'],
-  ['QJ', 4, '#0b5454'],
-  ['アイリーン・タミヤ', 7, '#a32d5a'],
-  ['ジェニファー・ロックウェル', 9, '#165f8c'],
-]
-for (const [i, [name, points, color]] of artists.entries()) {
-  tile('star' + i, 256, 256, '#211f30', ({ frame, disc, star, word, rays }) => {
+for (const { tile: tileId, name, points, color, split, inner, radius } of artists) {
+  tile(tileId, 256, 256, '#211f30', ({ frame, disc, star, word, rays }) => {
     frame('#956945', 7, 3)
     rays(128, 128, 115, 46, '#ffb465', 105)
-    const split = name.indexOf('・') + 1
-    star(128, 128, 113, points, split ? 0.72 : 0.58, color, gold)
+    star(128, 128, 113, points, inner, color, gold)
+    disc(128, 128, radius, '#261827')
     if (split) {
-      disc(128, 128, 78, '#261827')
       disc(128, 128, 74, gold, 2)
       word(name.slice(0, split), 128, 108, 137, 22, paper)
       word(name.slice(split), 128, 138, Math.min((name.length - split) * 24, 136), 22, paper)
       word('ROKKU', 128, 174, 50, 11, gold, sans)
       return
     }
-    disc(128, 128, 66, '#261827')
     disc(128, 128, 60, gold, 2)
-    word(name, 128, 129, i === 3 ? 63 : 133, i === 3 ? 47 : 25, paper, i === 3 ? sans : display)
+    word(name, 128, 129, 133, 25, paper)
     word('ROKKU', 128, 178, 47, 10, gold, sans)
   })
 }

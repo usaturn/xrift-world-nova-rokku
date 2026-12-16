@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { loadImage } from '@napi-rs/canvas'
 import { arrival, kiosks, machines, poles, stationEntrance, walls } from '../src/layout.ts'
 import { duration, score } from '../src/music.ts'
+import { createNight } from '../src/harpo/night.ts'
+import { pointsPerGrade } from '../src/harpo/grades.ts'
 
 test('walk from spawn to the lookouts, terminals, club, passage and shops without falling', () => {
   const floors = walls.filter((w) => w[1] < 0),
@@ -132,7 +134,7 @@ test('rain, plant and arcade shaders update between frames without a React re-re
   const texture = new three.Texture()
   try {
     const { Pistol } = await vite.ssrLoadModule('/src/harpo/Pistol.tsx')
-    const state = { flash: 0, reload: 0, boost: 0 }
+    const { state } = createNight(0, () => {})
     const { Weather } = await vite.ssrLoadModule('/src/Weather.tsx')
     const { Surface } = await vite.ssrLoadModule('/src/Surfaces.tsx')
     // Mount real R3F materials and run useFrame, skipping only the GPU draw.
@@ -158,6 +160,10 @@ test('rain, plant and arcade shaders update between frames without a React re-re
       return { rain: rain.uniforms.t.value, grove: grove.uniforms.gust.value, boost: pistol.uniforms.power.value }
     }
     const start = sample(0.2)
+    const initial = pistol.uniforms.accent.value.clone()
+    state.bank += pointsPerGrade
+    sample(0.8)
+    assert.ok(!initial.equals(pistol.uniforms.accent.value), 'arcade finish did not change on upgrade')
     state.boost = 3
     const end = sample(1.6)
     assert.ok(end.boost > start.boost, 'arcade boost did not light up')

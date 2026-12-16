@@ -8,7 +8,7 @@ import { Horde } from './Horde'
 import { NightHud } from './NightHud'
 import type { PlayProps } from './Harpo'
 
-export function DeadSignal({ bank, sound, finish }: PlayProps) {
+export function DeadSignal({ bank, sound, invincible, finish }: PlayProps) {
   const { getLocalMovement } = useUsers()
   const camera = useThree((root) => root.camera)
   const cue = useCues(sound)
@@ -16,7 +16,7 @@ export function DeadSignal({ bank, sound, finish }: PlayProps) {
   useEffect(() => {
     playCue.current = cue
   }, [cue])
-  const [game] = useState(() => createNight(bank, (event) => playCue.current(event)))
+  const [game] = useState(() => createNight(bank, (event) => playCue.current(event), Math.random, invincible))
   const root = useRef<Group>(null)
   const trigger = useRef<Mesh>(null)
   const player = useMemo(() => new Vector3(), [])
@@ -37,7 +37,7 @@ export function DeadSignal({ bank, sound, finish }: PlayProps) {
     camera.getWorldPosition(trigger.current.position)
     root.current.worldToLocal(trigger.current.position)
     trigger.current.scale.setScalar(gl.xr.isPresenting ? 1.3 : 0.24)
-    if (game.tick(player, delta)) finish(game.state.kills)
+    if (game.tick(player, delta, camera.getWorldDirection(aim.direction).y)) finish(game.state.kills)
   })
 
   return (

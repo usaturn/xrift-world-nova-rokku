@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { Ray, Vector3 } from 'three'
 import { saveScore, readScores, recentScores, historySize } from '../src/harpo/scores.ts'
 import { coins } from '../src/harpo/wallet.ts'
-import { createNight, attackTime, gameOverTime, reloadTime } from '../src/harpo/night.ts'
+import { createNight, attackTime, gameOverTime, reloadTime, exitDelay } from '../src/harpo/night.ts'
+import { pointsPerGrade } from '../src/harpo/grades.ts'
+import { stars, ayaCount, ayaTotal, lightStars, starSize } from '../src/stars.ts'
 import { streets } from '../src/harpo/streets.ts'
 import { kiosks, walls } from '../src/layout.ts'
 
@@ -15,12 +17,13 @@ function step(game, seconds, at = player) {
   return returns
 }
 
-function launch(bank = 0) {
+function launch(bank = 0, invincible = false) {
   let seed = 17
   const game = createNight(
     bank,
     () => {},
     () => (seed = (seed * 16807) % 2147483647) / 2147483647,
+    invincible,
   )
   game.tick(player, 1 / 60)
   return game
@@ -58,10 +61,12 @@ test('one kill adds one copper, carrying into each denomination including across
     [0, 'copper'],
     [9, 'silver'],
     [49, 'gold'],
-    [499, 'platinum'],
+    [99, 'platinum'],
   ]) {
     const game = launch(bank)
     const { state } = game
+    // Keep one target in the lane even when this wallet already grants penetration.
+    state.zombies.length = 1
     Object.assign(state.zombies[0], { x: player.x, z: player.z + 2 })
     game.fire(aim(player.x, player.z))
     step(game, 0.16)
@@ -185,7 +190,7 @@ test('simultaneous finishes, completion in reverse order, and late reads preserv
     },
   }
   const first = { id: 'first', name: '灯', at: 10, points: 0 }
-  const second = { id: 'second', name: '雨', at: 15, points: 23 }
+  const second = { id: 'second', name: '雨', at: 15, points: 23, invincible: true }
   const delayed = saveScore(shared, 'arcade', first)
   await saveScore(shared, 'arcade', second)
   await saveScore(shared, 'other', { ...second, id: 'another' })
@@ -211,4 +216,80 @@ test('invalid shared scores cannot crowd out a real run or break the display', (
   const run = { id: 'a', name: '朝\n顔\u202e', at: 1000, points: 0 }
   const rows = recentScores([], [null, 6, { ...run, id: 'b', points: -1 }, { ...run, id: 'c', at: 1e12 }, run], 1050)
   assert.deepEqual(rows, [{ ...run, name: '朝顔' }])
+})
+
+test('pavement inlays respond to crossing, ignore overflight and teleports, and count distinct Aya stars per visit', () => {
+  const others = stars.filter((star) => !star.aya)
+  const aya = stars.filter((star) => star.aya)
+  const start = new Set()
+  const place = ({ x, z }) => ({ x, y: 0, z })
+  let lit = others.reduce((old, star) => lightStars(old, place(star)), start)
+  assert.equal(lit.size, others.length)
+  assert.equal(ayaCount(lit), 0)
+  const target = place(aya[0])
+  const side = (offset) => ({ ...target, z: target.z + starSize * offset })
+  assert.equal(lightStars(lit, { ...target, y: 2 }), lit)
+  assert.equal(lightStars(lit, side(4), side(-4)), lit)
+  lit = lightStars(lit, side(0.65), side(-0.65))
+  assert.equal(ayaCount(lit), 1)
+  assert.equal(lightStars(lit, target), lit)
+  for (const star of aya.slice(1)) {
+    assert.ok(ayaCount(lit) < ayaTotal)
+    lit = lightStars(lit, place(star))
+  }
+  assert.equal(ayaCount(lit), ayaTotal)
+  assert.equal(ayaCount(start), 0)
+})
+
+test('invincible play blocks repeated strikes, and a deliberate look down and interact ends the run just once', () => {
+  const game = launch(0, true)
+  const { state } = game
+  for (let i = 0; i < 1500 && !state.shield; i++) game.tick(player, 1 / 60)
+  assert.ok(state.shield)
+  assert.equal(step(game, gameOverTime + attackTime * 2), 0)
+  assert.equal(state.over, 0)
+  assert.equal(state.kills, 0)
+  const down = new Ray(new Vector3(player.x, 1.5, player.z), new Vector3(0, -1, 0))
+  const hold = () => {
+    for (let i = 0; i <= 60 * exitDelay; i++) assert.equal(game.tick(player, 1 / 60, -1), false)
+  }
+  game.fire(down)
+  hold()
+  game.tick(player, 1 / 60, 0)
+  game.fire(down)
+  hold()
+  game.fire(down)
+  game.fire(down)
+  assert.equal(step(game, 1), 1)
+})
+
+test('a grade earned in a run changes play immediately and survives restarting with the same wallet', () => {
+  const game = launch(pointsPerGrade - 1)
+  const { state } = game
+  const initial = { grade: state.grade, delay: state.shotTime, reload: state.reloadTime }
+  Object.assign(state.zombies[0], { x: player.x, z: player.z + 2 })
+  game.fire(aim(player.x, player.z))
+  assert.ok(state.upgraded > 0)
+  assert.equal(state.grade, initial.grade + 1)
+  assert.ok(state.shotTime < initial.delay)
+  assert.ok(state.reloadTime < initial.reload)
+  const replay = launch(state.bank)
+  assert.equal(replay.state.grade, state.grade)
+  assert.equal(replay.state.kills, 0)
+  const miss = aim(player.x, player.z, 4)
+  const before = replay.state.ammo
+  replay.fire(miss)
+  replay.tick(player, (initial.delay + state.shotTime) / 2)
+  replay.fire(miss)
+  assert.equal(replay.state.ammo, before - 2)
+  assert.equal(launch().state.grade, initial.grade)
+})
+
+test('higher grades hit tougher enemies and penetrate a second target without unrestricted chain fire', () => {
+  const game = launch(pointsPerGrade * 3)
+  const targets = game.state.zombies.slice(0, 3)
+  for (const [i, z] of targets.entries()) Object.assign(z, { x: player.x, z: player.z + 2 + i, health: 3 })
+  game.fire(aim(player.x, player.z, 1))
+  assert.ok(targets[0].health < 2 && targets[1].health < 2)
+  assert.equal(targets[2].health, 3)
 })

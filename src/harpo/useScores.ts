@@ -31,13 +31,14 @@ export function useScores(game: string) {
     }
   }, [game, shared, merge])
 
-  function record(points: number) {
+  function record(points: number, invincible: boolean) {
     const at = Math.floor(now())
     const row = {
       id: at.toString(36) + '-' + Math.random().toString(36).slice(2),
       name: playerName(localUser?.displayName ?? ''),
       at,
       points,
+      ...(invincible && { invincible }),
     }
     merge([row])
     announce(row)

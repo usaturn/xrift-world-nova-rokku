@@ -1,3 +1,4 @@
+import { interval, pistolGrade } from './grades.ts'
 import { Ray, Sphere, Vector3 } from 'three'
 import { rangeToWall, streets, type Ground } from './streets.ts'
 
@@ -8,6 +9,8 @@ export const attackTime = 0.78
 export const gameOverTime = 2.4
 export const shotTime = 0.14
 const boostTime = 5
+export const exitDelay = 0.7
+const exitLook = -0.84
 export const dissolve = 0.38
 
 const types = {
@@ -28,17 +31,30 @@ export interface Zombie extends Ground {
   fall: number
 }
 type Player = Ground & { y: number }
-export type Cue = 'wave' | 'shot' | 'kill' | 'boost' | 'hurt' | 'ready' | 'danger' | 'over'
+export type Cue = 'wave' | 'shot' | 'kill' | 'boost' | 'hurt' | 'ready' | 'danger' | 'over' | 'grade' | 'shield'
 export type Night = ReturnType<typeof createNight>['state']
 
 // All timers run on simulation time. Paused tabs cannot advance a whole attack in one frame.
-export function createNight(bank: number, cue: (event: Cue) => void, random = Math.random) {
+export function createNight(bank: number, cue: (event: Cue) => void, random = Math.random, invincible = false) {
   const map = streets()
   const state = {
     zombies: [] as Zombie[],
     wave: 0,
     kills: 0,
     bank,
+    invincible,
+    shield: 0,
+    exitHold: 0,
+    upgraded: 0,
+    get grade(): number {
+      return pistolGrade(this.bank)
+    },
+    get shotTime(): number {
+      return interval(shotTime, this.grade)
+    },
+    get reloadTime(): number {
+      return interval(reloadTime, this.grade)
+    },
     reward: 0,
     ammo: magazine,
     reload: 0,
@@ -51,6 +67,7 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
     hit: 0,
   }
   let finished = false
+  let leaving = false
   let serial = 0
   let reserve = 0
   let spawnDelay = 0
@@ -105,7 +122,12 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
   function kill(z: Zombie) {
     z.fall = dissolve
     state.kills++
+    const previous = state.grade
     state.bank++
+    if (state.grade !== previous) {
+      state.upgraded = 1.7
+      cue('grade')
+    }
     state.reward++
     if (!state.boost) {
       streakTime = 2.6
@@ -121,13 +143,17 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
   }
 
   function fire(ray: Ray) {
-    if (finished || !state.wave || state.over || state.reload || state.intermission || state.flash > 0) return
-    state.flash = shotTime
+    if (finished || leaving || state.over) return
+    if (ray.direction.y < exitLook) {
+      if (state.exitHold >= exitDelay) leaving = true
+      return
+    }
+    if (!state.wave || state.reload || state.intermission || state.flash > 0) return
     state.hit = 0
     state.reward = 0
     cue('shot')
     if (!state.boost) state.ammo--
-    // Pick the closest visible target. Only the powered-up shot pierces the crowd.
+    // Resolve the whole shot at its starting grade, even when a kill earns an upgrade.
     const range = rangeToWall(ray)
     const sphere = new Sphere(),
       impact = new Vector3()
@@ -150,16 +176,19 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
     }
     hits.sort((a, b) => a.distance - b.distance)
     const piercing = state.boost > 0
+    const damage = state.grade >= 3 ? 2 : 1
+    let remaining = piercing ? Infinity : state.grade >= 4 ? 2 : 1
     for (const { z, head } of hits) {
       state.hit = 0.23
       z.attack = 0
       z.hit = 0.2
-      z.health -= head || piercing ? 3 : 1
+      z.health -= head || piercing ? 3 : damage
       if (z.health <= 0) kill(z)
       else cue('hurt')
-      if (!piercing) break
+      if (--remaining === 0) break
     }
-    if (!state.ammo) state.reload = reloadTime
+    state.flash = state.shotTime
+    if (!state.ammo) state.reload = state.reloadTime
   }
 
   const reach = new Ray()
@@ -174,9 +203,21 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
       reach.direction.normalize()
       if (rangeToWall(reach) >= length) {
         z.yaw = Math.atan2(dx, dz)
-        if (!z.attack && !zombies.some((other) => other.attack)) cue('danger')
+        if (!invincible && !z.attack && !zombies.some((other) => other.attack)) cue('danger')
         z.attack += dt
         if (z.attack >= attackTime) {
+          if (invincible) {
+            // A blocked attack staggers the attacker without granting a free kill.
+            z.attack = 0
+            z.hit = 0.44
+            if (!state.shield) cue('shield')
+            state.shield = 0.34
+            const d = Math.max(0.001, distance)
+            for (let i = 0; i < 12; i++) {
+              if (!map.move(z, (-0.1 * dx) / d, (-0.1 * dz) / d)) break
+            }
+            return
+          }
           state.over = gameOverTime
           cue('over')
         }
@@ -214,6 +255,8 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
 
   function advance(player: Player, dt: number) {
     map.follow(player)
+    state.upgraded = Math.max(0, state.upgraded - dt)
+    state.shield = Math.max(0, state.shield - dt)
     state.boost = Math.max(0, state.boost - dt)
     streakTime -= dt
     if (streakTime <= 0) state.chain = 0
@@ -254,8 +297,13 @@ export function createNight(bank: number, cue: (event: Cue) => void, random = Ma
     }
   }
 
-  function tick(player: Player, delta: number) {
+  function tick(player: Player, delta: number, lookY = 0) {
     if (finished) return false
+    if (leaving) {
+      finished = true
+      return true
+    }
+    state.exitHold = lookY < exitLook ? Math.min(exitDelay, state.exitHold + Math.min(delta, 0.15)) : 0
     if (state.over) {
       state.over = Math.max(0, state.over - Math.min(delta, 0.25))
       finished = state.over === 0

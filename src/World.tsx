@@ -1,3 +1,5 @@
+import { StarLights } from './StarLights'
+import { ayaCount, lightStars } from './stars'
 import { useHarpo, lobby } from './harpo/Harpo'
 import { AdDrone, Skytree } from './Sky'
 import { FerrisWheel } from './FerrisWheel'
@@ -9,7 +11,7 @@ import { Directions, Stream, useStreamPlayer } from './stream/Stream'
 import { media } from './assets'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-import { Interactable, SpawnPoint, useXRift } from '@xrift/world-components'
+import { Interactable, SpawnPoint, useUsers, useXRift } from '@xrift/world-components'
 import { RigidBody, CuboidCollider } from '@react-three/rapier'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react'
@@ -169,7 +171,23 @@ function Rokku({ position, scale }: Required<WorldProps>) {
     [sound, setSound] = useState(true),
     [order, setOrder] = useState(0)
   const [chime, setChime] = useState(0)
-  const { playing, arcade } = useHarpo(sound, position, scale)
+  const { getLocalMovement } = useUsers()
+  const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
+  const feet = useMemo(() => new T.Vector3(), [])
+  const previous = useRef<T.Vector3 | undefined>(undefined)
+  const { playing, arcade } = useHarpo(sound, position, scale, ayaCount(lit))
+  useFrame(() => {
+    if (!source.current) return
+    const { x, y, z } = getLocalMovement().position
+    source.current.worldToLocal(feet.set(x, y, z))
+    const next = lightStars(lit, feet, previous.current)
+    if (next !== lit) {
+      setLit(next)
+      setChime((i) => i + 1)
+    }
+    if (!previous.current) previous.current = new T.Vector3()
+    previous.current.copy(feet)
+  })
   const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
   const beep = () => setChime((i) => i + 1)
   const ad = {
@@ -250,6 +268,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
           </group>
         )}
       </group>
+      <StarLights lit={lit} />
       <Contact geometry={city.contact} />
       {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>
