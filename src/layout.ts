@@ -3,6 +3,7 @@ export type Wall = [number, number, number, number, number, number]
 export const stationEntrance: Wall = [-4.27, 1.56, 3.6, 2.33, 3.12, 5.3]
 export const arrival: Point = [0, 0.01, 11.6]
 export const eyeShop = { bay: 5, opening: 1.04 }
+export const guitarShop = { bay: 0, opening: 1.28 }
 export const shopCenter = (bay: number) => 10 - 6 * bay
 export const machines = [
   [4.91, -12],
@@ -11,6 +12,8 @@ export const machines = [
 ] as const
 // Place the bags against the same end wall, clear of the promenade and ticket gates.
 export const riversideBags: Wall = [-9.12, 0.32, 15.81, 0.99, 0.64, 0.75]
+// Tuck the power cabinet beside the pillar, clear of the guitar display.
+export const guitarCabinet: Wall = [4.81, 0.58, 7.23, 0.45, 1.16, 0.96]
 // Shops with a condenser shelf above the lightbox. Shared by the wall, lamps and models.
 export const shelves = [
   [-1, 0],
@@ -46,9 +49,10 @@ export const kiosks = {
 } satisfies Record<string, Point>
 
 export const ghostSeats = [7.38, 9.24].flatMap((x) => [-1, 1].map((s) => ({ x, z: -2 + 1.773 * s, s })))
-// Full dimensions. Leave a walkable recess between the two optical counters.
+// Full dimensions. Leave a walkable recess between the displays in each shop.
 const eyeZ = shopCenter(eyeShop.bay)
-const westWall = (start: number, end: number): Wall => [-5.68, 4, (start + end) / 2, 0.5, 8, end - start]
+const guitarZ = shopCenter(guitarShop.bay)
+const shopWall = (side: number, start: number, end: number): Wall => [side * 5.68, 4, (start + end) / 2, 0.5, 8, end - start]
 export const walls: Wall[] = [
   [0, -3, -7, 11.4, 6, 40],
   [0, -3, 14.76, 20, 6, 3.52],
@@ -56,8 +60,14 @@ export const walls: Wall[] = [
   [9.1, -3, -2, 6.8, 6, 5.55],
   [-8.5, -3, -2, 5.65, 6, 5.55],
   [5.68, 4, -16.23, 0.5, 8, 23.6],
-  westWall(-28.03, eyeZ - eyeShop.opening / 2),
-  westWall(eyeZ + eyeShop.opening / 2, -4.43),
+  shopWall(-1, -28.03, eyeZ - eyeShop.opening / 2),
+  shopWall(-1, eyeZ + eyeShop.opening / 2, -4.43),
+  shopWall(-1, 0.46, 13.22),
+  shopWall(1, 0.46, guitarZ - guitarShop.opening / 2),
+  shopWall(1, guitarZ + guitarShop.opening / 2, 13.22),
+  [6.35, -3, guitarZ, 1.86, 6, guitarShop.opening],
+  [7.35, 4, guitarZ, 0.4, 8, 1.84],
+  [6.34, 5.2, guitarZ, 1.84, 5.6, 1.84],
   [-6.55, -3, eyeZ, 1.8, 6, 1.6],
   [-7.42, 4, eyeZ, 0.4, 8, 1.6],
   [-6.34, 5.19, eyeZ, 1.84, 5.62, 1.6],
@@ -75,7 +85,7 @@ export const walls: Wall[] = [
   riversideBags,
   [4.93, 0.31, -10.82, 0.68, 0.62, 0.63],
   [4.87, 0.31, -13.2, 0.62, 0.62, 0.66],
-  [5.11, 0.58, 7.72, 0.45, 1.16, 0.96],
+  guitarCabinet,
   [5.11, 0.58, -5.747, 0.45, 1.16, 0.96],
   [5.12, 1.14, kiosks.band[2], 0.38, 2.28, 2.18],
   [10.62, 0.798, kiosks.mix[2], 0.87, 1.596, 1.31],
@@ -86,7 +96,7 @@ export const walls: Wall[] = [
 ]
 for (const s of [-1, 1]) {
   walls.push(
-    [s * 5.68, 4, 6.84, 0.5, 8, 12.76],
+    [6.34, 4, guitarZ + s * (guitarShop.opening / 2 + 0.14), 1.84, 8, 0.28],
     [-6.5, 4, eyeZ + s * (eyeShop.opening / 2 + 0.14), 1.6, 8, 0.28],
     [s * 7.67, 4, 13, 4.66, 8, 0.36],
     [s * 9.84, 4, 14.8, 0.36, 8, 4.4],

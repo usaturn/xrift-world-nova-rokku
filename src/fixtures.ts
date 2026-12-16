@@ -24,6 +24,7 @@ export const art = {
   diode: 9,
   iris: 10,
   optics: 11,
+  sign: 12,
 } as const
 const rects = { ...sheet.rects, ...optics.rects }
 export type Motif = keyof typeof rects

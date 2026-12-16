@@ -19,6 +19,7 @@ import { kiosks, arrival, machines, walls, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
+import { Instruments } from './Instruments'
 import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
@@ -201,7 +202,8 @@ function Rokku() {
         <mesh geometry={city.solid} renderOrder={1}>
           <Surface textures={textures} />
         </mesh>
-        <FixtureSurfaces city={city} map={frontage} optics={optics} live={live} />
+        <FixtureSurfaces city={city} map={frontage} optics={optics} signs={atlas} live={live} />
+        <Instruments baseUrl={baseUrl} />
         <mesh geometry={city.dining}>
           <DiningSurface map={dining} />
         </mesh>

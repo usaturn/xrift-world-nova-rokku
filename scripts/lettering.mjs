@@ -199,10 +199,11 @@ export async function campaigns() {
     'meat',
     'nezu',
     'repair',
-    'pub',
+    null, // The riverside shop now has its own guitar blade.
     'mirage',
     'bar',
   ].entries()) {
+    if (!id) continue
     const src = await loadImage(join(root, 'nova_tatekan', files[index]))
     for (const col of [0, 1]) {
       const half = Math.floor(src.width / 2)

@@ -22,7 +22,7 @@ const fragment = `
  varying vec2 st;
  varying float mode;
  uniform float t,live;
- uniform sampler2D atlas,optics;
+ uniform sampler2D atlas,optics,signs;
  uniform vec4 metal;
  ${field}
  const vec3 cyan=vec3(.033,.85,1.);
@@ -146,7 +146,8 @@ const fragment = `
      float flare=pow(.5+.5*cos(p.z*3.7+p.x*2.6-t*4.1),4.);
      c=base*(.83+flare*1.74);
    }else if(mode<10.5)c=lens(st*2.-1.,view);
-   else c=base*texture2D(optics,st).rgb;
+   else if(mode<11.5)c=base*texture2D(optics,st).rgb;
+   else c=base*texture2D(signs,st).rgb;
    float fog=1.-exp(-.000112*dot(cameraPosition-p,cameraPosition-p));
    gl_FragColor=vec4(mix(c,vec3(.033,.063,.094),fog),1.);
    #include <colorspace_fragment>
@@ -156,11 +157,13 @@ export function FixtureSurfaces({
   city,
   map,
   optics,
+  signs,
   live,
 }: {
   city: Record<string, BufferGeometry>
   map: Texture
   optics: Texture
+  signs: Texture
   live: boolean
 }) {
   const parameters = useMemo(
@@ -170,10 +173,11 @@ export function FixtureSurfaces({
         live: { value: 0 },
         atlas: { value: map },
         optics: { value: optics },
+        signs: { value: signs },
         metal: { value: new Vector4(...bounds('metal')) },
       },
     }),
-    [map, optics],
+    [map, optics, signs],
   )
   useFrame(({ clock }) => {
     const { uniforms } = parameters

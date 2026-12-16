@@ -252,7 +252,9 @@ export function Lightbox({
     #endif
     ${field}
     void main(){
-      vec2 q=vec2(p.x+p.z,p.y);
+      // Pavement inlays have constant Y. Sample across the ground to avoid diagonal streaks.
+      bool flatPanel=fwidth(p.y)<.00001;
+      vec2 q=flatPanel?p.xz:vec2(p.x+p.z,p.y);
       vec3 ink=texture2D(art,st).rgb*pigment;
       #ifdef PROGRAMME
         float delay=p.x>7.?(p.z>0.?5.:10.):0.;
@@ -265,11 +267,11 @@ export function Lightbox({
       #endif
       float distanceFade=1.-smoothstep(.005,.024,length(fwidth(q)));
       float brights=dot(ink,vec3(.26,.57,.17));
-      float line=.93+.07*sin(781.*q.y)*distanceFade;
+      float line=flatPanel?1.:.93+.07*sin(781.*q.y)*distanceFade;
       float grime=.71+.29*noise(q*vec2(12.,2.))+.13*noise(q*vec2(4.3,2.2));
       float fleck=smoothstep(.64,.94,noise(q*vec2(120.,78.)));
       vec3 col=mix(ink*vec3(.64,.61,.62),ink*vec3(1.03,1.04,1.06),smoothstep(.03,.76,brights))*grime*line;
-      col+=vec3(.027,.042,.054)*fleck*distanceFade;
+      col+=vec3(.027,.042,.054)*fleck*distanceFade*(flatPanel?.2:1.);
       float d=length(p-cameraPosition);
       gl_FragColor=vec4(mix(col,vec3(.035,.071,.117),1.-exp(-d*d*.000159)),1.);
       #include <colorspace_fragment>

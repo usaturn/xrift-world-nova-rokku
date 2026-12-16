@@ -1,6 +1,7 @@
 import { columnFoot, powerPole } from './utilities'
 import { storefront } from './retail'
 import { cyberEye } from './optics'
+import { instrumentShop } from './guitars'
 import { eatery } from './eateries'
 import { rig } from './venue'
 import { backroom, fittings } from './workshop'
@@ -18,11 +19,11 @@ const metal = '#202940',
   amber = '#ffad52'
 const fronts: Tile[][] = [
   ['cafe', 'station', 'temple', 'shop', 'ramen', 'eye', 'soup'],
-  ['soup', 'food', 'stream', 'records', 'change', 'arcade', 'udo'],
+  ['guitars', 'food', 'stream', 'records', 'change', 'arcade', 'udo'],
 ]
 const hanging = [
   ['mirage', 'neuro', 'nezu', 'repair', 'sushi', 'tailor', 'meat'],
-  ['pub', null, 'bar', 'rockV', 'kawato', 'gameV', 'mokaV'],
+  ['guitarV', null, 'bar', 'rockV', 'kawato', 'gameV', 'mokaV'],
 ] as const
 const wallAds = [
   [
@@ -46,7 +47,7 @@ const wallAds = [
 ] as const
 const neon = [
   ['#c759f4', '#25fdeb', '#96dec8', '#ff207d', '#ff6080', '#5995ed', '#ff4629'],
-  ['#ff5a19', amber, '#ec2683', '#ff294b', '#f04646', '#bf5efa', '#ffc76e'],
+  [amber, amber, '#ec2683', '#ff294b', '#f04646', '#bf5efa', '#ffc76e'],
 ]
 const paint = ['#27385a', '#30213d', '#282e45', '#1b3952', '#4a2545', '#1f2a48', '#122a40']
 const windowLight = ['#ff9151', '#9066ff', '#3085a5', '#60c1dd', '#495482', '#d15775', '#51edff']
@@ -59,7 +60,7 @@ function facade(c: City, s: number, i: number) {
     w = 5.98,
     h = [15, 24, 17, 28, 14, 29, 19][(i + dir * 3) % 7]
   const warm = (i + dir) % 2 === 0,
-    col = warm ? '#ff6853' : teal
+    col = fronts[dir][i] === 'guitars' ? amber : warm ? '#ff6853' : teal
   const wall = (a: number, y: number, dz: number, depth: number, height: number, length: number, t: string) =>
     b.box(s * a, y, z + dz, depth, height, length, t)
   if (i === 2) {
@@ -146,6 +147,8 @@ function facade(c: City, s: number, i: number) {
       storefront(c, z, shop)
     } else if (shop === 'eye') {
       cyberEye(c, z)
+    } else if (shop === 'guitars') {
+      instrumentShop(c)
     } else if (shop === 'food') {
       // The sweets cart is freestanding, with a closed delivery shutter behind it.
       for (const j of [-1, 1]) c.detail.panel('shutter', 5.86, 1.56, z + j * 1.32, 2.64, 3.1, ang, '#756760', j < 0)
@@ -176,7 +179,7 @@ function facade(c: City, s: number, i: number) {
     const zz = z - (raised ? 2.82 : blade === 'bar' ? 2.37 : 2.23),
       xx = 4.51 * s,
       y = 3.36 + size * 0.5
-    const animated = blade !== 'rockV' && blade !== 'gameV' && blade !== 'mokaV'
+    const animated = blade !== 'rockV' && blade !== 'gameV' && blade !== 'mokaV' && blade !== 'guitarV'
     const width = animated ? size / 5 : size * 0.24
     const hue = neon[dir][i]
     const offset = 2.12 * i + 3.43 * dir

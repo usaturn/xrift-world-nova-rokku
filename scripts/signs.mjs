@@ -313,12 +313,137 @@ tile('mokaV', 192, 800, '#053932', ({ frame, vertical, disc, word, line }) => {
   word('UDO', 96, 735, 107, 39, gold, sans)
 })
 
+// Enamel, gilt keylines and a winged pick on the fascia and amplifier badges.
+const enamel = ['#091d29', '#194442', '#081529']
+function pick({ c, line, star }, x, y, scale) {
+  c.save()
+  c.translate(x, y)
+  c.scale(scale, scale)
+  for (const s of [-1, 1])
+    for (let i = 0; i < 3; i++) {
+      const v = 10 * i - 8
+      line(gold, 4, s * 18, v, s * (62 - 11 * i), v - 6)
+    }
+  c.beginPath()
+  c.moveTo(0, 30)
+  c.bezierCurveTo(-9, 30, -31, -6, -25, -18)
+  c.bezierCurveTo(-20, -29, 20, -29, 25, -18)
+  c.bezierCurveTo(31, -6, 9, 30, 0, 30)
+  c.fillStyle = '#bd351d'
+  c.fill()
+  c.strokeStyle = gold
+  c.lineWidth = 2
+  c.stroke()
+  star(0, -3, 17, 4, 0.28, paper)
+  c.restore()
+}
+tile('guitars', 724, 160, enamel, (tools) => {
+  const { c, word, frame, line, star, glow } = tools
+  frame(gold, 5, 3)
+  frame('#b97838', 11, 1)
+  for (const x of [34, 690]) star(x, 82, 17, 4, 0.28, gold)
+  for (const y of [28, 132]) {
+    line(gold, 2, 51, y, 265, y)
+    line(gold, 2, 459, y, 673, y)
+  }
+  pick(tools, 362, 28, 0.78)
+  word('A S A K U S A    •    R O K K U', 362, 131, 166, 12, gold, sans)
+  c.translate(362, 82)
+  c.transform(1, 0, -0.15, 1, 0, 0)
+  const name = 'Vintage Guitars & Basses'
+  word(name, 1, 4, 605, 59, '#8c3019', 'DejaVu Serif', ink, 8)
+  glow('#ff9f4b', 5)
+  word(name, 0, 0, 605, 59, paper, 'DejaVu Serif', paper, 1.6)
+})
+tile('guitarV', 192, 800, enamel, (tools) => {
+  const { c, line, frame, glow, word, disc } = tools
+  frame(gold, 7, 4)
+  pick(tools, 96, 66, 1.14)
+  glow('#ff492c', 13)
+  c.beginPath()
+  c.moveTo(85, 412)
+  c.bezierCurveTo(51, 385, 27, 423, 48, 452)
+  c.bezierCurveTo(79, 495, 26, 486, 27, 541)
+  c.bezierCurveTo(28, 627, 166, 619, 165, 541)
+  c.bezierCurveTo(164, 495, 116, 491, 146, 452)
+  c.bezierCurveTo(174, 399, 126, 464, 107, 427)
+  c.strokeStyle = '#ff7453'
+  c.lineWidth = 9
+  c.stroke()
+  glow('#01ffe3', 10)
+  line(teal, 6, 83, 473, 88, 212, 76, 140, 116, 140, 104, 212, 109, 473, 83, 473)
+  for (const x of [66, 126]) for (const y of [149, 172, 195]) disc(x, y, 7, gold)
+  for (const y of [494, 522, 549]) line(paper, 7, 73, y, 119, y)
+  word('ギター', 96, 668, 137, 43, paper)
+  word('ベース', 96, 736, 137, 43, gold)
+})
+for (const [key, label] of [['guitarLabel', 'G U I T A R S'], ['bassLabel', 'B A S S E S']]) {
+  tile(key, 264, 64, enamel, ({ word, frame, star }) => {
+    frame(gold, 3, 2)
+    for (const x of [23, 241]) star(x, 32, 12, 4, 0.32, gold)
+    word(label, 132, 32, 177, 27, paper, sans)
+  })
+}
+tile('badge', 140, 54, '#141320', (tools) => pick(tools, 70, 27, 0.86))
+// Bake a pool of light into each slatted bay so the shop needs no extra scene lights.
+tile('walnut', 144, 234, ['#31131b', '#643022', '#1c1219'], ({ c, rect }) => {
+  for (let x = 0; x < 144; x++) {
+    rect(x, 0, 1, 234, Math.sin(81 * x) > 0 ? '#ffc07213' : '#06041724')
+    if (x % 12 === 0) {
+      rect(x, 0, 2, 234, '#160b15')
+      rect(x + 2, 0, 1, 234, '#a56435')
+    }
+  }
+  c.scale(1, 2.6)
+  const spot = c.createRadialGradient(72, 2, 1, 72, 2, 86)
+  spot.addColorStop(0, '#ffda82f2')
+  spot.addColorStop(0.5, '#ff872977')
+  spot.addColorStop(1, '#ff5b1b00')
+  rect(0, 0, 144, 90, spot)
+})
+tile('velvet', 144, 234, ['#5c091b', '#ac1c31', '#42091c'], (tools) => {
+  const { line, frame, rays, disc } = tools
+  rays(72, 132, 180, 36, '#ffc37418')
+  for (const r of [49, 53, 58]) disc(72, 132, r, '#f9ae6488', 1)
+  frame('#ffa843', 5, 2)
+  frame('#ffc568', 9, 1)
+  for (const s of [1, -1]) {
+    const x = 72 + s * 63
+    for (const y of [9, 225]) line(gold, 2, x, y === 9 ? 32 : 202, x - s * 23, y)
+  }
+  pick(tools, 72, 28, 0.45)
+})
+for (const year of ['1959', '1964', '1972']) {
+  tile('tag' + year, 106, 54, paper, ({ frame, word }) => {
+    frame('#83371c', 3, 2)
+    word('V I N T A G E', 53, 14, 74, 9, '#83371c', sans)
+    word(year, 53, 34, 66, 21, ink, sans)
+  })
+}
+
 // The musician inlays are one series with different cuts, lacquer and motifs.
-for (const [i, name] of ['アマデウス', 'ブルーベリー', '結城あや', 'QJ'].entries()) {
+const artists = [
+  ['アマデウス', 5, '#833448'],
+  ['ブルーベリー', 6, '#3b437c'],
+  ['結城あや', 8, '#823e6b'],
+  ['QJ', 4, '#0b5454'],
+  ['アイリーン・タミヤ', 7, '#a32d5a'],
+  ['ジェニファー・ロックウェル', 9, '#165f8c'],
+]
+for (const [i, [name, points, color]] of artists.entries()) {
   tile('star' + i, 256, 256, '#211f30', ({ frame, disc, star, word, rays }) => {
     frame('#956945', 7, 3)
     rays(128, 128, 115, 46, '#ffb465', 105)
-    star(128, 128, 113, [5, 6, 8, 4][i], 0.58, ['#833448', '#3b437c', '#823e6b', '#0b5454'][i], gold)
+    const split = name.indexOf('・') + 1
+    star(128, 128, 113, points, split ? 0.72 : 0.58, color, gold)
+    if (split) {
+      disc(128, 128, 78, '#261827')
+      disc(128, 128, 74, gold, 2)
+      word(name.slice(0, split), 128, 108, 137, 22, paper)
+      word(name.slice(split), 128, 138, Math.min((name.length - split) * 24, 136), 22, paper)
+      word('ROKKU', 128, 174, 50, 11, gold, sans)
+      return
+    }
     disc(128, 128, 66, '#261827')
     disc(128, 128, 60, gold, 2)
     word(name, 128, 129, i === 3 ? 63 : 133, i === 3 ? 47 : 25, paper, i === 3 ? sans : display)
