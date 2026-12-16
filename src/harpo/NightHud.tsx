@@ -5,7 +5,9 @@ import { plate, surface, text, type Pen } from '../stream/art'
 import { drawSpecial } from './specialArt'
 import { coins } from './wallet'
 import {
+  specialHint,
   specialTitles,
+  weaponNames,
   specialTime,
   slashTime,
   nextWeapon,
@@ -29,7 +31,6 @@ const mint = '#6bffdf',
   violet = '#e39cff',
   cyan = '#70e4ff',
   gold = '#ffcb5f'
-const weaponNames = { pistol: 'ピストル', grenade: 'グレネード', blade: '紫電' }
 const metal = ['#fc9c61', '#c4d4eb', gold, '#80ffff']
 const names = ['カッパー', 'シルバー', 'ゴールド', 'プラチナム']
 
@@ -217,15 +218,15 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   if (state.invincible) {
     plate(c, mid - 171, walletY + 65, 342, 33, '#3d103bef', 5)
     text(c, '∞ 無敵モード  /  下を向き攻撃で終了', mid, walletY + 82, 20, '#ffabd9', 321, true)
-  } else if (state.pistolSpecial) {
+  } else if (state.guaranteedSpecial) {
     plate(c, mid - 171, walletY + 65, 342, 33, dark, 5)
     text(
       c,
-      'ピストルで毎回 ' + specialTitles[state.pistolSpecial],
+      specialHint(state.guaranteedSpecial),
       mid,
       walletY + 82,
       20,
-      state.pistolSpecial === 'dance' ? violet : gold,
+      state.guaranteedSpecial === 'dance' ? violet : gold,
       321,
       true,
     )
@@ -240,7 +241,7 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     text(c, 'スペースキー または 攻撃操作で再開', mid, h / 2 + 63, 22, gold, 410, true)
     return
   }
-  const top = walletY + (state.invincible || state.pistolSpecial ? 122 : 85)
+  const top = walletY + (state.invincible || state.guaranteedSpecial ? 122 : 85)
   const hasTitan = titanHealth(c, state, player, Math.max(330, mid), top)
   const grade = 'Lv.' + state.grade
   const message = danger

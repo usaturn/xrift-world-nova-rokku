@@ -1,5 +1,5 @@
 import { ayaTotal, type StarMode } from '../stars'
-import { specialTitles } from './night'
+import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
@@ -121,7 +121,7 @@ export function paintPoster(
   masthead(c, game.title, metal)
   c.restore()
   const unlocked = mode === 'invincible'
-  const special = mode && mode !== 'invincible' ? specialTitles[mode] : undefined
+  const special = mode === 'invincible' ? undefined : mode
   const left = portrait ? 500 : 60
   const width = portrait ? 600 : 770
   const start = portrait ? 391 : 686
@@ -135,7 +135,7 @@ export function paintPoster(
   plate(c, 0, -barH / 2, titleW, barH, '#c81e20')
   text(c, Array.from(game.subtitle).join(' '), titleW / 2, 0, barH * 0.78, '#ffffff', titleW - 26, true)
   c.restore()
-  const progress = unlocked ? '∞ 無敵モード' : (special ?? '結城あや  ' + aya + '/' + ayaTotal)
+  const progress = unlocked ? '∞ 無敵モード' : special ? specialTitles[special] : '結城あや  ' + aya + '/' + ayaTotal
   const space = width - titleW - 24
   plate(c, left + titleW + 24, barY - barH / 2, space, barH, '#180b20ed')
   text(
@@ -167,7 +167,7 @@ export function paintPoster(
   text(
     c,
     special
-      ? 'ピストルで毎回 ' + special + ' が発動'
+      ? specialHint(special) + ' が発動'
       : unlocked
         ? '攻撃を無効化  /  下を向いて攻撃操作で終了'
         : game.instructions,

@@ -49,7 +49,13 @@ export interface Zombie extends Ground {
   fall: number
   vanish?: Special
 }
-type Weapon = 'pistol' | 'grenade' | 'blade'
+export const weaponNames = { pistol: 'ピストル', grenade: 'グレネード', blade: '紫電' }
+type Weapon = keyof typeof weaponNames
+
+export function specialHint(kind: Special) {
+  const name = kind === 'dance' ? weaponNames.blade : weaponNames.pistol
+  return name + 'で毎回 ' + specialTitles[kind]
+}
 
 export function nextWeapon({ weapon, grenades }: Night): Weapon {
   if (weapon === 'blade') return 'pistol'
@@ -99,7 +105,7 @@ export function createNight(
     kills: 0,
     bank,
     invincible,
-    pistolSpecial: mode === 'invincible' ? undefined : mode,
+    guaranteedSpecial: mode === 'invincible' ? undefined : mode,
     special: null as { kind: Special; time: number; x: number; z: number; yaw: number } | null,
     shield: 0,
     exitHold: 0,
@@ -243,6 +249,11 @@ export function createNight(
     else if (state.weapon !== 'blade') cue('hurt')
   }
 
+  // The star bonus only replaces the roll for the matching weapon's special.
+  function triggers(kind: Special) {
+    return state.guaranteedSpecial === kind || random() < specialChance
+  }
+
   function unleash(kind: Special, ray: Ray) {
     const { x, z } = ray.origin
     const yaw = Math.atan2(ray.direction.x, ray.direction.z)
@@ -280,7 +291,7 @@ export function createNight(
     if (state.weapon === 'blade') {
       state.slash = slashTime
       state.swings++
-      if (random() < specialChance) return unleash('dance', ray)
+      if (triggers('dance')) return unleash('dance', ray)
       const stats = bladeStats(state.grade)
       cue('slash')
       for (const z of zombies) {
@@ -311,10 +322,8 @@ export function createNight(
       return
     }
 
-    // Each accepted shot rolls once, including misses. A guaranteed mode replaces that roll.
-    const special = state.pistolSpecial ?? (random() < specialChance ? 'finisher' : undefined)
     if (!state.boost) state.ammo--
-    if (special) unleash(special, ray)
+    if (triggers('finisher')) unleash('finisher', ray)
     else {
       cue('shot')
       const { hits } = trace(ray, zombies, state.grade)

@@ -327,7 +327,7 @@ const berries = artist('ブルーベリー')
 const amadeus = artist('アマデウス')
 const quincy = artist('クインシー・ジョーンズ')
 
-test('only the exact pavement combinations grant a guaranteed pistol effect', () => {
+test('only the exact pavement combinations grant a guaranteed weapon effect', () => {
   const mode = (...indices) => starMode(new Set(indices))
   assert.equal(mode(...berries), 'finisher')
   assert.equal(mode(...berries.slice(1)), undefined)
@@ -396,27 +396,32 @@ test('the guaranteed finisher clears the visible 120 degree fan on each shot, in
   assert.ok(!behind.fall)
 })
 
-test('the pair of stars gives the pistol a radial attack, without granting it to other weapons', () => {
+test('the pair of stars turns every blade swing into the radial dance, leaving the pistol and grenades to their own rules', () => {
   const game = launch(pointsPerGrade, starMode(new Set([amadeus[1], quincy[2]])), undefined, () => 0.8)
   const { state } = game
-  const [rear, side, far] = crowd(game, [1, -25], [-2, -20], [1, -5])
-  const shot = aim(player.x, player.z)
+  const [rear, side, far] = crowd(game, [1, -25], [-2, -21], [1, -5])
+  const ammo = state.ammo
+  game.fire(aim(player.x, player.z, 4))
+  assert.equal(state.ammo, ammo - 1)
+  assert.ok(!state.special && !rear.fall && !side.fall)
+  step(game, state.shotTime + 0.01)
   const stock = state.grenades
   game.fire(sky)
   game.fire(new Ray(sky.origin.clone(), new Vector3(0, -0.5, 1).normalize()))
   assert.equal(state.grenades, stock - 1)
-  assert.ok(!state.special)
+  assert.ok(!state.special && !rear.fall && !side.fall)
   game.fire(sky)
-  game.fire(shot)
-  assert.ok(!state.special && !rear.fall)
-  game.fire(sky)
-  game.fire(shot)
-  assert.ok(rear.fall && side.fall && !far.fall)
-  assert.equal(state.score, 2)
-  step(game, state.shotTime)
+  const swing = aim(player.x, player.z)
+  game.fire(swing)
+  assert.ok(state.special && rear.fall && side.fall && !far.fall)
+  assert.equal(state.kills, 2)
+  assert.equal(state.score, 6)
+  step(game, slashTime)
   far.z = -10
-  game.fire(shot)
-  assert.equal(state.score, 3)
+  game.fire(swing)
+  assert.ok(far.fall)
+  assert.equal(state.kills, 3)
+  assert.equal(state.score, 9)
 })
 
 test('leveling widens a near miss without reaching a zombie behind a sign', () => {
