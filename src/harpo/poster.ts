@@ -6,6 +6,19 @@ import type { Game } from './Harpo'
 import { historySize, type Score } from './scores'
 import { coins } from './wallet'
 
+/** Poster lines while a star mode is active, per game (DEAD SIGNAL keeps its own hints) */
+const cannonballModes: Record<'invincible' | 'finisher' | 'dance', string> = {
+  invincible: 'アヤの加護: 大破も確保もしない',
+  finisher: '《とどめの一撃》: ニューロ ×3・輸送車を一気に吸う',
+  dance: '《死の舞踏》: コンボ 6 秒・ニトロ中は広くかすめ取る',
+}
+
+function modeLine(game: Game, mode: StarMode) {
+  if (!mode) return game.instructions
+  if (game.id === 'cannonball') return cannonballModes[mode]
+  return mode === 'invincible' ? '攻撃を無効化  /  下を向いて攻撃操作で終了' : specialHint(mode) + ' が発動'
+}
+
 const ivory = '#fff1ce',
   red = '#ff402f',
   mint = '#63ffe1',
@@ -153,8 +166,11 @@ export function paintPoster(
   const wallet = 'C ' + copper + '    S ' + silver + '    G ' + gold + '    P ' + platinum
   const walletY = portrait ? 834 : 593
   plate(c, left, walletY - 28, width, 56, '#06111ef2')
-  text(c, 'Lv.' + weaponGrade(bank), left + 18, walletY, 38, mint, 139)
-  text(c, wallet, left + width * 0.61, walletY, 35, ivory, width - 195, true)
+  // The weapon grade belongs to DEAD SIGNAL only.
+  if (game.id === 'dead-signal') {
+    text(c, 'Lv.' + weaponGrade(bank), left + 18, walletY, 38, mint, 139)
+    text(c, wallet, left + width * 0.61, walletY, 35, ivory, width - 195, true)
+  } else text(c, wallet, left + width / 2, walletY, 35, ivory, width - 40, true)
   c.save()
   c.translate(left + width / 2, start)
   c.transform(1, 0, -0.17, 1, 0, 0)
@@ -166,11 +182,7 @@ export function paintPoster(
   c.restore()
   text(
     c,
-    special
-      ? specialHint(special) + ' が発動'
-      : unlocked
-        ? '攻撃を無効化  /  下を向いて攻撃操作で終了'
-        : game.instructions,
+    modeLine(game, mode),
     left + width / 2,
     portrait ? 465 : 798,
     portrait ? 32 : 39,

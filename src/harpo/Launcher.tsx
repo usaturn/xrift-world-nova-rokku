@@ -23,8 +23,13 @@ function frame() {
   return b.finish()
 }
 
+/** Every game's poster art, loaded together so switching games does not suspend. Harpo may pass its own list */
+const knownArt = ['harpo/night.webp', 'harpo/cannonball.webp']
+
 type Props = {
   game: Game
+  /** Poster art of all games (defaults to the known ones plus this game's) */
+  arts?: string[]
   aya: number
   mode: StarMode
   scores: Score[]
@@ -34,11 +39,18 @@ type Props = {
   z: number
 }
 
-export function Launcher({ game, aya, mode, scores, bank, start, next, z }: Props) {
+export function Launcher({ game, arts, aya, mode, scores, bank, start, next, z }: Props) {
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)
   const hasNext = !!next
   const { baseUrl } = useXRift()
-  const [art, metal] = useLoader(TextureLoader, [baseUrl + game.art, baseUrl + 'harpo/metal.png'])
+  // A stable list: the same URLs whichever game is shown, so useLoader never suspends on a switch.
+  const urls = useMemo(() => {
+    const list = Array.from(new Set([...(arts ?? knownArt), game.art]))
+    return [...list.map((path) => baseUrl + path), baseUrl + 'harpo/metal.png']
+  }, [arts, game.art, baseUrl])
+  const textures = useLoader(TextureLoader, urls)
+  const art = textures[urls.indexOf(baseUrl + game.art)]
+  const metal = textures[textures.length - 1]
   const map = useMemo(() => {
     const texture = new CanvasTexture(
       paintPoster(game, art.image, metal.image, scores, bank, hasNext, portrait, aya, mode),

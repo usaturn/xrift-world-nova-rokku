@@ -1,0 +1,1615 @@
+// Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
+// paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
+//   the AR layer (nav, route band, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
+//   the car's instruments (speed, time, nitro, body) stay and turn amber while the AR is down.
+// Layouts: 'pc', 'landscape' (phone held sideways), 'portrait', and the two VR boards 'dash' and 'banner'.
+// Everything is drawn in virtual units (900 tall on wide screens, 760 wide on tall ones); paintHud scales the pen.
+import { coins } from '../harpo/wallet'
+import {
+  carSize,
+  roadPoint,
+  type Car,
+  type CarKind,
+  type Course,
+  type Phase,
+  type Popup,
+  type PopupKind,
+  type Rank,
+  type RoadFrame,
+  type RunView,
+} from './types'
+
+export type Pen = CanvasRenderingContext2D
+export type Layout = 'pc' | 'landscape' | 'portrait' | 'dash' | 'banner'
+
+export const cyan = '#3ef4ff',
+  magenta = '#ff3ff0',
+  white = '#f3fbff',
+  red = '#ff3156',
+  gold = '#ffd04f',
+  amber = '#ffb340',
+  green = '#5cff8a',
+  blue = '#3d7bff',
+  steel = '#8cb3cc',
+  ink = '#020914'
+const glass = '#020f1fc8'
+export const sans = 'Arial, "Noto Sans JP", "IPAPGothic", "Yu Gothic", "Hiragino Sans", sans-serif'
+/** Copper, silver, gold, platinum */
+export const metals = ['#b87333', '#c0c8d0', '#ffcc33', '#e5f4ff']
+const marks = 'CSGP'
+const metalNames = ['COPPER', 'SILVER', 'GOLD', 'PLATINUM']
+
+export const rankColors: Record<Rank, string> = { red: '#ff4060', yellow: '#ffd23a', green: '#5cff8a', white: '#f0f6ff' }
+const rankNames: Record<Rank, string> = { red: 'レッド', yellow: 'イエロー', green: 'グリーン', white: 'ホワイト' }
+export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '鳴雷']
+export const tierNames = ['BH 交通機動隊', '機装対策課', '鳴雷']
+
+export const kindNames: Record<CarKind, [string, string]> = {
+  compact: ['ロボタク', 'ROBO TAXI'],
+  sedan: ['ランジュ', 'SEDAN'],
+  limo: ['VIP リムジン', 'LIMO'],
+  truck: ['漂商行', 'TRUCK'],
+  armored: ['紅蓮', 'TRANSPORT'],
+  bike: ['夢島エンペラー', 'BIKE'],
+  police: ['BH 交通機動隊', 'POLICE'],
+}
+
+export const popupColors: Record<PopupKind, string> = {
+  snatch: gold,
+  perfect: magenta,
+  near: cyan,
+  combo: white,
+  checkpoint: green,
+  section: cyan,
+  warning: red,
+  crash: red,
+  nitro: cyan,
+  bonus: gold,
+  takedown: amber,
+  jackpot: gold,
+  miss: steel,
+  steal: red,
+}
+
+// ---------------------------------------------------------------------------
+// Primitives
+// ---------------------------------------------------------------------------
+
+/** Canvas pixels per virtual unit. Shadows and letter spacing are not scaled by the transform. */
+let unit = 1
+
+export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
+export const ease = (v: number) => 1 - (1 - clamp01(v)) ** 3
+export const blink = (t: number, rate: number) => Math.floor(t * rate) % 2 === 0
+export function hash(a: number, b = 0) {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
+  return s - Math.floor(s)
+}
+
+export function setFont(c: Pen, size: number, italic = false) {
+  c.font = (italic ? 'italic ' : '') + 'bold ' + size + 'px ' + sans
+}
+
+function spaced(c: Pen, em: number) {
+  c.letterSpacing = (em * unit).toFixed(1) + 'px'
+}
+
+export function write(
+  c: Pen,
+  label: string,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  align: CanvasTextAlign = 'left',
+  max?: number,
+  italic = false,
+) {
+  setFont(c, size, italic)
+  c.textAlign = align
+  c.textBaseline = 'middle'
+  c.fillStyle = color
+  if (max) c.fillText(label, x, y, max)
+  else c.fillText(label, x, y)
+}
+
+/** Text with a dark rim for contrast on bright roads and a light bloom in its own color */
+export function shine(
+  c: Pen,
+  label: string,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  align: CanvasTextAlign = 'center',
+  max?: number,
+  glow = 12,
+  italic = false,
+) {
+  setFont(c, size, italic)
+  c.textAlign = align
+  c.textBaseline = 'middle'
+  c.lineJoin = 'round'
+  c.strokeStyle = '#01060ed8'
+  c.lineWidth = Math.max(3, size * 0.14)
+  if (max) c.strokeText(label, x, y, max)
+  else c.strokeText(label, x, y)
+  c.save()
+  if (glow > 0) {
+    c.shadowColor = color
+    c.shadowBlur = glow * unit
+  }
+  c.fillStyle = color
+  if (max) c.fillText(label, x, y, max)
+  else c.fillText(label, x, y)
+  c.restore()
+}
+
+/** A Japanese label followed by its Latin caption in a smaller, spaced face */
+export function pair(
+  c: Pen,
+  jp: string,
+  en: string,
+  x: number,
+  y: number,
+  color: string,
+  align: 'left' | 'right' | 'center' = 'left',
+  size = 15,
+  ink = '#dff6ff',
+) {
+  setFont(c, size)
+  const jw = jp ? c.measureText(jp).width : 0
+  setFont(c, size * 0.72)
+  spaced(c, 1.6)
+  const ew = c.measureText(en).width
+  c.letterSpacing = '0px'
+  const gap = jp && en ? size * 0.5 : 0
+  const total = jw + gap + ew
+  const left = align === 'left' ? x : align === 'right' ? x - total : x - total / 2
+  if (jp) write(c, jp, left, y, size, ink)
+  setFont(c, size * 0.72)
+  spaced(c, 1.6)
+  c.textAlign = 'left'
+  c.fillStyle = color
+  c.fillText(en, left + jw + gap, y + 1)
+  c.letterSpacing = '0px'
+  return total
+}
+
+function chamfer(c: Pen, x: number, y: number, w: number, h: number, cut: number) {
+  c.beginPath()
+  c.moveTo(x + cut, y)
+  c.lineTo(x + w, y)
+  c.lineTo(x + w, y + h - cut)
+  c.lineTo(x + w - cut, y + h)
+  c.lineTo(x, y + h)
+  c.lineTo(x, y + cut)
+  c.closePath()
+}
+
+/** Translucent panel with clipped corners, a glowing edge and corner brackets */
+export function frame(c: Pen, x: number, y: number, w: number, h: number, accent: string, cut = 12, fill = glass) {
+  chamfer(c, x, y, w, h, cut)
+  c.fillStyle = fill
+  c.fill()
+  c.lineJoin = 'miter'
+  c.strokeStyle = accent + '38'
+  c.lineWidth = 5
+  c.stroke()
+  c.strokeStyle = accent + 'd8'
+  c.lineWidth = 1.4
+  c.stroke()
+  c.fillStyle = accent
+  c.fillRect(x + w - 28, y - 2, 28, 3)
+  c.fillRect(x, y + h - 1, 28, 3)
+  c.fillRect(x - 2, y + cut + 4, 3, 12)
+  c.fillRect(x + w - 1, y + h - cut - 16, 3, 12)
+}
+
+/** Segmented gauge of slanted cells */
+export function cells(c: Pen, x: number, y: number, w: number, h: number, value: number, count: number, color: string, back = '#9fd8ff1f') {
+  const gap = Math.max(2, w * 0.012)
+  const cw = (w - gap * (count - 1)) / count
+  const slant = Math.min(h * 0.45, cw * 0.4)
+  for (let i = 0; i < count; i++) {
+    const fill = clamp01(value * count - i)
+    const left = x + i * (cw + gap)
+    c.beginPath()
+    c.moveTo(left + slant, y)
+    c.lineTo(left + cw, y)
+    c.lineTo(left + cw - slant, y + h)
+    c.lineTo(left, y + h)
+    c.closePath()
+    c.fillStyle = back
+    c.fill()
+    if (fill <= 0) continue
+    c.save()
+    c.clip()
+    c.fillStyle = color
+    c.fillRect(left, y, cw * fill, h)
+    c.restore()
+  }
+}
+
+export function coin(c: Pen, x: number, y: number, r: number, i: number) {
+  c.save()
+  if (i === 3) {
+    c.shadowColor = '#bfefff'
+    c.shadowBlur = r * 0.9 * unit
+  }
+  c.fillStyle = metals[i]
+  c.beginPath()
+  c.arc(x, y, r, 0, Math.PI * 2)
+  c.fill()
+  c.restore()
+  c.strokeStyle = '#ffffffa0'
+  c.lineWidth = 1
+  c.beginPath()
+  c.arc(x, y, r * 0.72, 0, Math.PI * 2)
+  c.stroke()
+  write(c, marks[i], x, y + 0.5, r * 1.15, ink, 'center')
+}
+
+/** Coin index that best describes an amount (1-2 copper, 3-5 silver, 6-9 gold, 10+ platinum) */
+export function coinFor(amount: number) {
+  return amount >= 10 ? 3 : amount >= 6 ? 2 : amount >= 3 ? 1 : 0
+}
+
+export function warnSign(c: Pen, x: number, y: number, s: number, color: string) {
+  c.fillStyle = color
+  c.beginPath()
+  c.moveTo(x, y - s)
+  c.lineTo(x + s * 1.1, y + s * 0.85)
+  c.lineTo(x - s * 1.1, y + s * 0.85)
+  c.closePath()
+  c.fill()
+  write(c, '!', x, y + s * 0.22, s * 1.25, ink, 'center')
+}
+
+/** 01:12.4 */
+export function formatTime(s: number) {
+  const v = Math.max(0, s)
+  const m = Math.floor(v / 60)
+  return String(m).padStart(2, '0') + ':' + (v - m * 60).toFixed(1).padStart(4, '0')
+}
+
+export function distance(m: number) {
+  return m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.round(m) + 'm'
+}
+
+const accentOf = (view: RunView) => view.section.look?.accent ?? cyan
+
+function lineGlow(c: Pen, x0: number, x1: number, y: number, color: string, h = 2) {
+  const line = c.createLinearGradient(x0, 0, x1, 0)
+  line.addColorStop(0, color + '00')
+  line.addColorStop(0.5, color)
+  line.addColorStop(1, color + '00')
+  c.fillStyle = line
+  c.fillRect(x0, y, x1 - x0, h)
+}
+
+// ---------------------------------------------------------------------------
+// Memory between paints (rolling counters, flashes)
+// ---------------------------------------------------------------------------
+
+type Roll = { value: number; prev: number; at: number }
+
+export type Memo = {
+  t: number
+  held: number
+  gainAt: number
+  wallet: Roll[]
+  net: Roll[]
+  carry: number
+  carryAt: number
+  heat: number
+  heatAt: number
+  section: string
+  sectionAt: number
+  damage: number
+  damageAt: number
+  comboTop: number
+  phase: Phase
+  phaseAt: number
+  signal: number
+  restoredAt: number
+  frame: RoadFrame
+  point: { x: number; y: number; z: number }
+}
+
+const rolls = () => Array.from({ length: 4 }, () => ({ value: 0, prev: 0, at: -9 }))
+
+export function createMemo(): Memo {
+  return {
+    t: 0,
+    held: 0,
+    gainAt: -9,
+    wallet: rolls(),
+    net: rolls(),
+    carry: -1,
+    carryAt: -9,
+    heat: 0,
+    heatAt: -9,
+    section: '',
+    sectionAt: -9,
+    damage: 0,
+    damageAt: -9,
+    comboTop: 1,
+    phase: 'boarding',
+    phaseAt: 0,
+    signal: 1,
+    restoredAt: -9,
+    frame: { x: 0, y: 0, z: 0, yaw: 0 },
+    point: { x: 0, y: 0, z: 0 },
+  }
+}
+
+export const ended = (phase: Phase) => phase !== 'boarding' && phase !== 'countdown' && phase !== 'race'
+const heldOf = (view: RunView) => Math.max(0, view.cash - (view.sent ?? 0))
+
+function remember(view: RunView, memo: Memo, t: number) {
+  const dt = Math.min(0.25, Math.max(0, t - memo.t))
+  memo.t = t
+  if (view.phase !== memo.phase) {
+    memo.phase = view.phase
+    memo.phaseAt = t
+    // Announce the first section just after GO.
+    if (view.phase === 'race') memo.sectionAt = t + 0.9
+    if (view.phase === 'boarding' || view.phase === 'countdown') memo.held = heldOf(view)
+  }
+  const held = heldOf(view)
+  const diff = held - memo.held
+  if (diff > 0) {
+    memo.held = Math.min(held, memo.held + Math.max(1, Math.ceil(diff * Math.min(1, dt * 7))))
+    memo.gainAt = t
+  } else if (diff < 0) memo.held = held
+  const level = Math.floor(view.heat + 1e-6)
+  if (level > memo.heat) memo.heatAt = t
+  memo.heat = level
+  if (view.section.id !== memo.section) {
+    if (memo.section && view.phase === 'race') memo.sectionAt = t
+    memo.section = view.section.id
+  }
+  if (view.damage > memo.damage + 0.004) memo.damageAt = t
+  memo.damage = view.damage
+  if (view.comboTime > memo.comboTop || view.combo === 0) memo.comboTop = Math.max(1, view.comboTime)
+  const signal = view.signal ?? 1
+  if (signal >= 0.99 && memo.signal < 0.5) memo.restoredAt = t
+  if (signal < 0.5 || signal >= 0.99) memo.signal = signal
+}
+
+/** Glitch strength 0..1 for the HUD shader: hits, crashes, the AR dropping and heavy damage */
+export function glitchLevel(view: RunView, memo: Memo, t: number) {
+  const hit = 1 - clamp01((t - memo.damageAt) / 0.3)
+  const crash = view.popups.some((p) => p.kind === 'crash' && p.age < 0.3) ? 0.8 : 0
+  const signal = view.signal ?? 1
+  const drop = signal > 0.02 && signal < 0.98 ? 0.9 : 0
+  const restored = 1 - clamp01((t - memo.restoredAt) / 0.5)
+  const spike = hash(Math.floor(t * 4), 7) > 0.96 - view.heat * 0.01 ? 0.16 : 0
+  return Math.max(hit, crash, drop, restored * 0.7, spike, view.damage >= 0.75 ? 0.14 : 0)
+}
+
+// ---------------------------------------------------------------------------
+// Pieces shared by the layouts
+// ---------------------------------------------------------------------------
+
+type Box = { kind: Layout; w: number; h: number; top: number }
+
+function rollRow(c: Pen, rolls: Roll[], total: number, x: number, y: number, cell: number, size: number, t: number, color: string, glowAt = -9, glowIndex = -1) {
+  const values = Object.values(coins(total))
+  values.forEach((value, i) => {
+    const r = rolls[i]
+    if (r.value !== value) {
+      r.prev = r.value
+      r.value = value
+      r.at = t
+    }
+    const left = x + i * cell
+    if (i === glowIndex && t - glowAt < 1.2) {
+      c.save()
+      c.globalAlpha *= 1 - clamp01((t - glowAt) / 1.2)
+      frame(c, left - 4, y - size * 0.72, cell - 6, size * 1.44, metals[i], 6, metals[i] + '33')
+      c.restore()
+    }
+    coin(c, left + size * 0.42, y, size * 0.4, i)
+    const p = ease((t - r.at) / 0.24)
+    const tx = left + size * 0.98
+    const base = c.globalAlpha
+    c.save()
+    c.beginPath()
+    c.rect(tx - 2, y - size * 0.62, cell - size, size * 1.24)
+    c.clip()
+    if (p < 1) {
+      c.globalAlpha = base * (1 - p)
+      write(c, String(r.prev), tx, y - p * size * 0.9, size, color)
+      c.globalAlpha = base * p
+      write(c, String(value), tx, y + (1 - p) * size * 0.9, size, p < 0.6 ? white : color)
+    } else write(c, String(value), tx, y, size, color)
+    c.restore()
+  })
+}
+
+/** Held cash (lost when busted) in four coins, banked cash below. Higher coins glow when they carry over */
+function wallet(c: Pen, x: number, y: number, w: number, view: RunView, memo: Memo, t: number, size = 30) {
+  const held = memo.held
+  const before = Object.values(coins(Math.max(0, held - 1)))
+  const now = Object.values(coins(held))
+  for (let i = 3; i >= 1; i--)
+    if (now[i] > before[i] && t - memo.gainAt < 0.1 && memo.carryAt < t - 0.3) {
+      memo.carry = i
+      memo.carryAt = t
+      break
+    }
+  const flash = 1 - clamp01((t - memo.gainAt) / 0.5)
+  const h = size * 2.4 + 46
+  frame(c, x, y, w, h, flash > 0 ? gold : cyan)
+  pair(c, '手持ち', 'HELD', x + 16, y + 17, cyan)
+  write(c, '確保で没収', x + w - 16, y + 17, 13, '#ff8fa3', 'right')
+  if (flash > 0) {
+    c.fillStyle = `rgba(255, 204, 51, ${0.14 * flash})`
+    c.fillRect(x + 6, y + 34, w - 12, size * 1.5)
+  }
+  rollRow(c, memo.wallet, held, x + 16, y + 34 + size * 0.75, (w - 32) / 4, size, t, white, memo.carryAt, memo.carry)
+  const sy = y + h - 20
+  c.fillStyle = '#9fd8ff1a'
+  c.fillRect(x + 12, sy - 15, w - 24, 1)
+  pair(c, '送金済み', 'SENT', x + 16, sy, green, 'left', 14)
+  write(c, (view.sent ?? 0) + ' C', x + w - 16, sy, 18, green, 'right')
+  if (t - memo.carryAt < 1.3 && memo.carry > 0) {
+    const a = t - memo.carryAt
+    c.save()
+    c.globalAlpha *= 1 - clamp01((a - 0.9) / 0.4)
+    shine(c, memo.carry === 3 ? 'PLATINUM!' : metalNames[memo.carry] + ' UP', x + w / 2, y + h + 22 - ease(a / 0.3) * 6, 24, metals[memo.carry], 'center', w, 14, true)
+    c.restore()
+  }
+  return h
+}
+
+/** Multiplier, combo with its draining bar, wanted stars and the stage name */
+function chain(c: Pen, x: number, y: number, w: number, view: RunView, memo: Memo, t: number) {
+  const live = view.combo > 0
+  const level = Math.min(5, Math.max(0, Math.floor(view.heat + 1e-6)))
+  const rising = t - memo.heatAt < 2.4
+  const hot = level >= 3
+  frame(c, x, y, w, 122, rising || hot ? red : live ? magenta : steel)
+  pair(c, '倍率', 'MULTI', x + 16, y + 17, gold)
+  shine(c, '×' + view.multiplier.toFixed(1), x + 16, y + 50, 38, view.multiplier > 1.01 ? gold : steel, 'left', w * 0.42, 10, true)
+  if (live) {
+    const pulse = view.comboTime < 1.2 ? 1 + 0.1 * (1 - clamp01((t % 0.5) / 0.5)) : 1
+    shine(c, String(view.combo), x + w - 92, y + 48, 34 * pulse, magenta, 'right', 90, 12, true)
+    write(c, 'COMBO', x + w - 16, y + 52, 15, magenta, 'right')
+  } else write(c, 'COMBO —', x + w - 16, y + 50, 15, '#8cb3cc88', 'right')
+  const left = clamp01(view.comboTime / memo.comboTop)
+  c.fillStyle = '#ff3ff022'
+  c.fillRect(x + 12, y + 72, w - 24, 4)
+  c.fillStyle = left < 0.3 && blink(t, 6) ? white : magenta
+  c.fillRect(x + 12, y + 72, (w - 24) * (live ? left : 0), 4)
+  // Wanted level: five stars, the current stage name in red from 3 up.
+  const flash = rising && blink(t, 3)
+  for (let i = 0; i < 5; i++) {
+    const fill = clamp01(view.heat - i)
+    star(c, x + 26 + i * 30, y + 99, 11, fill, flash ? white : hot ? red : amber)
+  }
+  pair(c, heatNames[level], 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', 16, hot ? red : '#ffe2b8')
+}
+
+function star(c: Pen, x: number, y: number, r: number, fill: number, color: string) {
+  c.beginPath()
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5
+    const rr = i % 2 ? r * 0.45 : r
+    c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr)
+  }
+  c.closePath()
+  c.fillStyle = '#ffb34022'
+  c.fill()
+  if (fill > 0) {
+    c.save()
+    c.clip()
+    c.fillStyle = color
+    c.fillRect(x - r, y - r, 2 * r * fill, 2 * r)
+    c.restore()
+  }
+}
+
+/** Section number and name, the security rank chip, and the distance to the next DAK */
+function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Course) {
+  const accent = accentOf(view)
+  const sections = course.sections
+  const index = sections.findIndex((s) => s.id === view.section.id)
+  frame(c, x, y, w, 104, accent)
+  write(c, String(index + 1).padStart(2, '0') + '/' + String(sections.length).padStart(2, '0'), x + 16, y + 22, 15, accent)
+  shine(c, view.section.name, x + 70, y + 22, 24, white, 'left', w - 90, 8)
+  spaced(c, 3)
+  write(c, view.section.caption, x + 70, y + 46, 12, accent, 'left', w - 90)
+  c.letterSpacing = '0px'
+  const rank = view.section.rank
+  if (rank) {
+    const color = rankColors[rank]
+    frame(c, x + 16, y + 62, 112, 28, color, 7, color + '30')
+    write(c, rankNames[rank], x + 72, y + 76, 15, color, 'center', 100)
+  }
+  const cps = course.checkpoints ?? []
+  const next = view.next ?? 0
+  const cp = cps[next]
+  const label = cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.length - view.s))
+  shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
+}
+
+function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size = 52) {
+  const low = view.clock < 10 && view.phase === 'race'
+  pair(c, '残り時間', 'TIME', cx, y, low ? red : tone, 'center', 14)
+  shine(c, formatTime(view.clock), cx, y + size * 0.72, size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
+  let extend: Popup | undefined
+  for (const p of view.popups) if (p.kind === 'checkpoint' && p.age < 2.5) extend = p
+  if (extend) {
+    c.save()
+    c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
+    shine(c, extend.text.replace(/\s*s$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', undefined, 14, true)
+    c.restore()
+  }
+}
+
+/** The whole course as a bar: sections in their accent colors, DAK ticks, roadblocks, the player and pursuers */
+function routeBand(c: Pen, x: number, y: number, w: number, view: RunView, course: Course, t: number) {
+  const total = course.length
+  const at = (s: number) => x + (w * clamp01(s / total)) / 1
+  const h = 12
+  for (const s of course.sections) {
+    const color = s.look?.accent ?? cyan
+    const current = s.id === view.section.id
+    c.fillStyle = color + (current ? 'e0' : '55')
+    c.fillRect(at(s.start) + 1, y, at(s.end) - at(s.start) - 2, h)
+  }
+  c.fillStyle = '#02091488'
+  c.fillRect(at(view.s), y, x + w - at(view.s), h)
+  for (const e of course.events ?? []) {
+    if (e.kind === 'fortress') {
+      c.fillStyle = '#ffb34070'
+      for (let k = at(e.start); k < at(e.end); k += 4) c.fillRect(k, y - 3, 2, h + 6)
+    }
+    if (e.kind === 'roadblock') {
+      const bx = at(e.end)
+      c.strokeStyle = red
+      c.lineWidth = 2
+      c.beginPath()
+      c.moveTo(bx - 5, y - 6)
+      c.lineTo(bx + 5, y + h + 6)
+      c.moveTo(bx + 5, y - 6)
+      c.lineTo(bx - 5, y + h + 6)
+      c.stroke()
+    }
+  }
+  ;(course.checkpoints ?? []).forEach((cp, i) => {
+    c.fillStyle = i < (view.next ?? 0) ? '#5cff8a66' : green
+    c.fillRect(at(cp.s) - 1.5, y - 7, 3, h + 14)
+  })
+  for (let i = 0; i < 4; i++) {
+    c.fillStyle = i % 2 ? white : ink
+    c.fillRect(x + w - 4, y + (i * h) / 4, 4, h / 4)
+  }
+  for (const car of view.cars) {
+    if (!car.active || car.kind !== 'police' || car.role === 'down') continue
+    c.fillStyle = blink(t, 3) ? red : blue
+    c.beginPath()
+    c.arc(at(car.s), y + h / 2, 4, 0, Math.PI * 2)
+    c.fill()
+  }
+  const px = at(view.s)
+  c.save()
+  c.shadowColor = white
+  c.shadowBlur = 8 * unit
+  c.fillStyle = white
+  c.beginPath()
+  c.moveTo(px, y - 2)
+  c.lineTo(px + 7, y - 13)
+  c.lineTo(px - 7, y - 13)
+  c.closePath()
+  c.fill()
+  c.restore()
+}
+
+/** Straight radar in road coordinates: ±12 m across, 240 m ahead (square-root scale), 60 m behind */
+function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, t: number) {
+  const accent = accentOf(view)
+  frame(c, x, y, w, h, accent)
+  pair(c, '交通観測', 'RADAR', x + 14, y + 15, accent, 'left', 13)
+  const top = y + 30,
+    bottom = y + h - 10
+  const zero = top + (bottom - top) * 0.78
+  const cx = x + w / 2
+  const k = (w - 24) / 24
+  const sx = (lat: number) => cx + (lat - view.x) * k
+  const sy = (ds: number) => (ds >= 0 ? zero - Math.sqrt(Math.min(ds, 240) / 240) * (zero - top) : zero + (Math.min(-ds, 60) / 60) * (bottom - zero))
+  c.save()
+  c.beginPath()
+  c.rect(x + 6, top, w - 12, bottom - top)
+  c.clip()
+  c.strokeStyle = '#9fd8ff22'
+  c.lineWidth = 1
+  for (let i = 0; i <= course.lanes; i++) {
+    const lx = sx(course.laneX(0) - course.laneWidth / 2 + i * course.laneWidth)
+    c.setLineDash(i === 0 || i === course.lanes ? [] : [6, 6])
+    c.beginPath()
+    c.moveTo(lx, top)
+    c.lineTo(lx, bottom)
+    c.stroke()
+  }
+  c.setLineDash([])
+  for (const d of [60, 120, 240]) {
+    c.fillStyle = '#9fd8ff18'
+    c.fillRect(x + 8, sy(d), w - 16, 1)
+  }
+  for (const car of view.cars) {
+    if (!car.active) continue
+    const ds = car.s - view.s
+    if (ds > 240 || ds < -60) continue
+    const px = sx(car.x),
+      py = sy(ds)
+    const police = car.kind === 'police' && car.role !== 'down'
+    if (police) {
+      if (!blink(t, 4)) continue
+      c.fillStyle = red
+      c.fillRect(px - 4, py - 5, 8, 10)
+    } else if (car.locked) {
+      c.fillStyle = magenta
+      c.beginPath()
+      c.moveTo(px, py - 7)
+      c.lineTo(px + 6, py)
+      c.lineTo(px, py + 7)
+      c.lineTo(px - 6, py)
+      c.closePath()
+      c.fill()
+    } else {
+      const rich = car.role === 'jackpot' || car.role === 'gold' || (car.scan >= 1 && car.cash >= 10)
+      c.fillStyle = rich ? gold : car.role === 'down' ? '#8cb3cc66' : '#e8f4ffcc'
+      const half = Math.max(1.5, (carSize[car.kind].width * k) / 2)
+      c.fillRect(px - half, py - 3, half * 2, 6)
+    }
+  }
+  if (view.drone) {
+    // Interference while the SSS drone is overhead.
+    for (let i = 0; i < 26; i++) {
+      c.fillStyle = `rgba(255, 60, 80, ${0.25 * hash(i, Math.floor(t * 12))})`
+      c.fillRect(x + 8 + hash(i, Math.floor(t * 9)) * (w - 16), top + hash(i + 40, Math.floor(t * 9)) * (bottom - top), 10 + 20 * hash(i, 3), 1.5)
+    }
+  }
+  c.restore()
+  c.fillStyle = white
+  c.beginPath()
+  c.moveTo(cx, zero - 8)
+  c.lineTo(cx + 6, zero + 7)
+  c.lineTo(cx - 6, zero + 7)
+  c.closePath()
+  c.fill()
+}
+
+function radio(c: Pen, x: number, y: number, w: number, view: RunView, size = 17) {
+  const r = view.radio
+  if (!r || r.age > 4.2) return
+  c.save()
+  c.globalAlpha *= clamp01(r.age / 0.2) * (1 - clamp01((r.age - 3.8) / 0.4))
+  const accent = accentOf(view)
+  setFont(c, size)
+  const shown = Array.from(r.text)
+    .slice(0, Math.ceil(r.age * 28))
+    .join('')
+  const body = '「' + shown + (shown.length < r.text.length ? '▌' : '」')
+  setFont(c, size * 0.8)
+  const ww = c.measureText(r.who).width
+  setFont(c, size)
+  const width = Math.min(w, ww + c.measureText('「' + r.text + '」').width + 46)
+  frame(c, x, y - 17, width, 34, accent, 8)
+  c.fillStyle = accent
+  c.fillRect(x + 6, y - 11, 3, 22)
+  write(c, r.who, x + 16, y, size * 0.8, accent)
+  write(c, body, x + 24 + ww, y, size, white, 'left', width - ww - 32)
+  c.restore()
+}
+
+/** Speed and tachometer arc; nitro (3 cells, aqua while burning) and body arcs on either side */
+function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, t: number, tone: string, side = true) {
+  const kmh = Math.max(0, view.speed * 3.6)
+  const top = Math.max(view.maxSpeed, 86) * 3.6
+  const a0 = Math.PI * 1.13,
+    a1 = Math.PI * 1.87
+  const back = c.createRadialGradient(cx, cy, R * 0.2, cx, cy, R + 34)
+  back.addColorStop(0, '#020f1fc0')
+  back.addColorStop(0.8, '#020f1f70')
+  back.addColorStop(1, '#020f1f00')
+  c.fillStyle = back
+  c.beginPath()
+  c.arc(cx, cy, R + 34, Math.PI, Math.PI * 2)
+  c.lineTo(cx + R + 34, cy + 30)
+  c.lineTo(cx - R - 34, cy + 30)
+  c.fill()
+  c.lineCap = 'butt'
+  c.strokeStyle = '#9fd8ff22'
+  c.lineWidth = 9
+  c.beginPath()
+  c.arc(cx, cy, R, a0, a1)
+  c.stroke()
+  const value = a0 + (a1 - a0) * clamp01(kmh / top)
+  const color = view.boosting ? cyan : tone
+  c.save()
+  c.shadowColor = color
+  c.shadowBlur = 12 * unit
+  c.strokeStyle = color
+  c.beginPath()
+  c.arc(cx, cy, R, a0, value)
+  c.stroke()
+  c.restore()
+  c.strokeStyle = '#8cb3cc'
+  for (let v = 0; v <= top; v += 25) {
+    const a = a0 + ((a1 - a0) * v) / top
+    const major = v % 100 === 0
+    c.lineWidth = major ? 2 : 1
+    c.beginPath()
+    c.moveTo(cx + Math.cos(a) * (R - 7), cy + Math.sin(a) * (R - 7))
+    c.lineTo(cx + Math.cos(a) * (R - (major ? 17 : 12)), cy + Math.sin(a) * (R - (major ? 17 : 12)))
+    c.stroke()
+  }
+  shine(c, String(Math.round(kmh)), cx, cy - R * 0.36, R * 0.5, tone === amber ? amber : white, 'center', undefined, 10, true)
+  write(c, 'km/h', cx, cy - R * 0.02, Math.max(12, R * 0.12), tone, 'center')
+  if (!side) return
+  // Nitro: three cells on the left arc. Body: ten cells on the right.
+  const r2 = R + 18
+  const nitroArc = (from: number, to: number, fill: number, color: string) => {
+    c.strokeStyle = '#9fd8ff22'
+    c.lineWidth = 8
+    c.beginPath()
+    c.arc(cx, cy, r2, from, to)
+    c.stroke()
+    if (fill <= 0) return
+    c.strokeStyle = color
+    c.beginPath()
+    c.arc(cx, cy, r2, from, from + (to - from) * clamp01(fill))
+    c.stroke()
+  }
+  const span = (a1 - a0) * 0.44
+  for (let i = 0; i < 3; i++) {
+    const from = a0 + (span / 3) * i + 0.015,
+      to = a0 + (span / 3) * (i + 1) - 0.015
+    nitroArc(from, to, view.nitro * 3 - i, view.boosting ? (blink(t, 8) ? white : cyan) : view.nitro >= 0.3 ? magenta : '#ff3ff088')
+  }
+  const body = clamp01(1 - view.damage)
+  const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
+  for (let i = 0; i < 10; i++) {
+    const from = a1 - span + (span / 10) * i + 0.008,
+      to = a1 - span + (span / 10) * (i + 1) - 0.008
+    nitroArc(from, to, body * 10 - i, body < 0.25 && blink(t, 3) ? white : bodyColor)
+  }
+  const lx = cx + Math.cos(a0) * r2,
+    ly = cy + Math.sin(a0) * r2
+  pair(c, 'ニトロ', view.boosting ? 'BOOST' : 'NITRO', lx - 6, ly + 20, view.boosting ? cyan : magenta, 'center', 13)
+  const rx = cx + Math.cos(a1) * r2
+  pair(c, '車体', 'BODY ' + Math.round(body * 100) + '%', rx + 6, ly + 20, bodyColor, 'center', 13)
+}
+
+/** Horizontal nitro and body bars for the phone layouts */
+function bars(c: Pen, x: number, y: number, w: number, view: RunView, t: number, stacked: boolean) {
+  const body = clamp01(1 - view.damage)
+  const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
+  const bw = stacked ? w : (w - 12) / 2
+  const by = stacked ? y + 52 : y
+  frame(c, x, y, bw, 46, view.boosting ? cyan : magenta, 8)
+  pair(c, 'ニトロ', view.boosting ? 'BOOST' : 'NITRO', x + 12, y + 14, view.boosting ? cyan : magenta, 'left', 13)
+  cells(c, x + 12, y + 26, bw - 24, 12, view.nitro, 3, view.boosting ? (blink(t, 8) ? white : cyan) : magenta, '#ff3ff024')
+  const bx = stacked ? x : x + bw + 12
+  frame(c, bx, by, bw, 46, bodyColor, 8)
+  pair(c, '車体', 'BODY', bx + 12, by + 14, bodyColor, 'left', 13)
+  write(c, Math.round(body * 100) + '%', bx + bw - 12, by + 14, 14, bodyColor, 'right')
+  cells(c, bx + 12, by + 26, bw - 24, 12, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
+}
+
+const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭へ', none: '' } as const
+
+function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
+  const action = view.action ?? 'none'
+  if (action === 'none') return
+  const verb = kind === 'pc' ? 'CLICK' : kind === 'dash' ? 'TRIGGER' : 'TAP'
+  const label = verb + ': ' + actionText[action]
+  const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : view.nitro >= 0.15 ? cyan : steel
+  setFont(c, size)
+  const width = c.measureText(label).width + 34
+  const pulse = action === 'tether' && blink(t, 4)
+  frame(c, cx - width / 2, y - size * 0.8, width, size * 1.6, color, 8, pulse ? color + '40' : glass)
+  write(c, label, cx, y, size, color, 'center')
+}
+
+function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, size = 26) {
+  const list: Popup[] = []
+  for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
+    const p = view.popups[i]
+    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.age > 2.6) continue
+    list.push(p)
+  }
+  let yy = y
+  for (const p of list) {
+    const big = p.kind === 'jackpot' || p.kind === 'takedown' || p.kind === 'crash' || p.kind === 'perfect'
+    const s = (big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
+    c.save()
+    c.globalAlpha *= 1 - clamp01((p.age - 2) / 0.6)
+    const color = popupColors[p.kind]
+    shine(c, p.text, cx, yy, s, color, 'center', undefined, big ? 18 : 10, true)
+    if (p.sub) write(c, p.sub, cx, yy + s * 0.72, size * 0.55, '#dff6ffcc', 'center')
+    c.restore()
+    yy += s * (p.sub ? 1.5 : 1.15)
+  }
+}
+
+/** Red ring that fills as the police box the player in */
+function bustRing(c: Pen, cx: number, cy: number, r: number, view: RunView, t: number) {
+  const bust = clamp01(view.bust ?? 0)
+  if (bust < 0.04) return
+  c.save()
+  c.lineWidth = 6
+  c.strokeStyle = '#ff315640'
+  c.beginPath()
+  c.arc(cx, cy, r, 0, Math.PI * 2)
+  c.stroke()
+  c.strokeStyle = bust > 0.7 && blink(t, 3) ? white : red
+  c.shadowColor = red
+  c.shadowBlur = 14 * unit
+  c.beginPath()
+  c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * bust)
+  c.stroke()
+  c.restore()
+  shine(c, '確保 ' + Math.round(bust * 100) + '%', cx, cy - r - 16, 18, red, 'center', undefined, 8)
+}
+
+function crosshair(c: Pen, cx: number, cy: number, view: RunView) {
+  const color = view.action === 'tether' ? green : white
+  c.fillStyle = '#020914aa'
+  c.fillRect(cx - 3, cy - 3, 6, 6)
+  c.fillStyle = color
+  c.fillRect(cx - 2, cy - 2, 4, 4)
+}
+
+type Warning = [string, string, number]
+
+function collectWarnings(view: RunView) {
+  const rows: Warning[] = []
+  const rb = view.roadblock
+  if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
+  for (const p of view.popups) if (p.kind === 'warning' && p.age < 2.6 && !(rb && p.text === '検問')) rows.push([p.text, p.sub ?? '', 2.5])
+  if (view.damage >= 0.75 && !rows.some((r) => r[1] === 'DAMAGE')) rows.push(['車体損傷 危険', 'DAMAGE', 2.5])
+  return rows.slice(0, 3)
+}
+
+function warnings(c: Pen, cx: number, y: number, view: RunView, t: number, size = 19) {
+  const rows = collectWarnings(view)
+  rows.forEach(([jp, en, rate], i) => {
+    const on = blink(t, rate)
+    const top = y + i * (size * 2.2)
+    setFont(c, size)
+    const width = c.measureText(jp + '  ' + en).width + size * 4
+    frame(c, cx - width / 2, top, width, size * 1.9, red, 8, on ? '#5a0616e0' : '#22030ac8')
+    warnSign(c, cx - width / 2 + size * 1.2, top + size * 0.95, size * 0.52, on ? red : '#ff315688')
+    pair(c, jp, en, cx + size * 0.6, top + size * 0.95, on ? white : red, 'center', size, on ? white : '#ffd0d8')
+  })
+  return rows.length * size * 2.2
+}
+
+const noise = 'アイウエオカキクケコサシスセソタチツテト01#%&@ナニヌネノ'
+
+/** Section banner: glitches in, an accent underline grows, then it wipes away */
+function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, course: Course, memo: Memo, t: number, size = 64) {
+  let a = t - memo.sectionAt
+  // Joined late (or a frozen preview): take the age of the section popup instead.
+  if (a < 0 || a > 2.9) for (const p of view.popups) if (p.kind === 'section' && p.age < 2.9 && t - memo.sectionAt > 0) a = p.age
+  if (a < 0 || a > 2.9 || view.phase !== 'race') return false
+  const accent = accentOf(view)
+  const wipe = clamp01((a - 2.5) / 0.4)
+  const half = width / 2
+  const left = cx - half
+  c.save()
+  c.beginPath()
+  c.rect(left + width * wipe, cy - size * 1.3, width * (1 - wipe), size * 2.6)
+  c.clip()
+  const strips = 5
+  const sh = (size * 2.2) / strips
+  for (let k = 0; k < strips; k++) {
+    const off = a < 0.25 ? (hash(k, Math.floor(a * 40)) - 0.5) * 80 : 0
+    c.save()
+    c.beginPath()
+    c.rect(left - 60, cy - size * 1.1 + k * sh, width + 120, sh)
+    c.clip()
+    c.translate(off, 0)
+    const back = c.createLinearGradient(left, 0, left + width, 0)
+    back.addColorStop(0, '#02101f00')
+    back.addColorStop(0.15, '#02101fd8')
+    back.addColorStop(0.85, '#02101fd8')
+    back.addColorStop(1, '#02101f00')
+    c.fillStyle = back
+    c.fillRect(left, cy - size * 1.1, width, size * 2.2)
+    const index = course.sections.findIndex((s) => s.id === view.section.id)
+    write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0'), left + size * 0.6, cy - size * 0.12, size * 0.4, accent, 'left')
+    const settle = clamp01(a / 0.4)
+    const name = Array.from(view.section.name)
+      .map((ch, i) => (hash(i, Math.floor(a * 30)) > settle ? noise[Math.floor(hash(i + 9, Math.floor(a * 30)) * noise.length)] : ch))
+      .join('')
+    shine(c, name, cx, cy - size * 0.18, size, white, 'center', width - size * 3.8, 18)
+    spaced(c, size * 0.12)
+    write(c, view.section.caption, cx, cy + size * 0.6, size * 0.28, accent, 'center', width * 0.6)
+    c.letterSpacing = '0px'
+    const rank = view.section.rank
+    const rx = left + width - size * 0.6
+    if (rank) {
+      const color = rankColors[rank]
+      frame(c, rx - size * 1.7, cy - size * 0.55, size * 1.7, size * 0.5, color, 6, color + '30')
+      write(c, rankNames[rank], rx - size * 0.85, cy - size * 0.3, size * 0.26, color, 'center')
+    }
+    const cp = (course.checkpoints ?? [])[view.next ?? 0]
+    if (cp) write(c, 'DAK +' + cp.bonus + 's', rx, cy + size * 0.22, size * 0.3, green, 'right')
+    c.restore()
+  }
+  const grow = ease(a / 2.5)
+  lineGlow(c, cx - half * grow, cx + half * grow, cy + size * 0.98, accent, 3)
+  c.restore()
+  return true
+}
+
+function countdown(c: Pen, cx: number, cy: number, view: RunView, memo: Memo, t: number, size = 150) {
+  if (view.phase === 'countdown') {
+    const n = Math.max(1, Math.ceil(view.countdown))
+    const f = clamp01(n - view.countdown)
+    const color = n === 1 ? green : red
+    const scale = 1 + 0.7 * (1 - ease(f / 0.25))
+    c.save()
+    c.globalAlpha *= 1 - clamp01((f - 0.8) / 0.2)
+    c.strokeStyle = color + '40'
+    c.lineWidth = 8
+    c.beginPath()
+    c.arc(cx, cy, size * 0.72, 0, Math.PI * 2)
+    c.stroke()
+    c.strokeStyle = color
+    c.beginPath()
+    c.arc(cx, cy, size * 0.72, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - f))
+    c.stroke()
+    shine(c, String(n), cx, cy + size * 0.04, size * scale, color, 'center', undefined, 26, true)
+    c.restore()
+    spaced(c, 6)
+    write(c, 'GET READY  —  スタンバイ', cx, cy - size, Math.max(14, size * 0.12), white, 'center')
+    c.letterSpacing = '0px'
+    return true
+  }
+  if (view.phase === 'race' && t - memo.phaseAt < 1.1) {
+    const a = t - memo.phaseAt
+    c.save()
+    c.globalAlpha *= 1 - clamp01((a - 0.6) / 0.5)
+    shine(c, 'GO!', cx, cy, size * 1.1 * (1 + a * 0.5), green, 'center', undefined, 34, true)
+    c.restore()
+    return true
+  }
+  return false
+}
+
+function boarding(c: Pen, cx: number, cy: number, view: RunView, width: number, size = 26) {
+  frame(c, cx - width / 2, cy - size * 2.1, width, size * 4.2, cyan, 14, '#020f1fe0')
+  shine(c, '座席を照準してクリック／タップで乗車', cx, cy - size * 0.9, size, white, 'center', width - 40, 10)
+  write(c, 'BOARD THE CAR', cx, cy - size * 0.05, size * 0.5, cyan, 'center')
+  const left = view.boardLeft
+  write(c, '店頭に戻る: 端末' + (left !== undefined ? '    残り ' + Math.max(0, Math.ceil(left)) + ' 秒' : ''), cx, cy + size * 0.9, size * 0.62, '#dff6ffcc', 'center', width - 40)
+}
+
+/**
+ * Chevrons at the bottom edge for pursuers and bikes behind, since the driver cannot look back.
+ * Left of the player goes left of `cx`, right goes right, keeping `clear` units free around the center.
+ */
+function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunView, course: Course, t: number, clear = 0) {
+  for (const car of view.cars) {
+    if (!car.active || car.role === 'down') continue
+    const ds = car.s - view.s
+    if (ds > -4 || ds < -90) continue
+    if (car.kind !== 'police' && car.kind !== 'bike') continue
+    const side = clamp01(Math.abs(car.x - view.x) / (course.lanes * course.laneWidth))
+    const x = cx + (car.x < view.x - 0.3 ? -1 : 1) * (clear + side * (spread / 2 - clear))
+    const near = 1 - (-ds - 4) / 86
+    const color = car.kind === 'police' ? red : amber
+    c.save()
+    c.globalAlpha *= 0.4 + 0.6 * near * (car.kind === 'police' && blink(t, 3) ? 1 : 0.8)
+    c.fillStyle = color
+    for (let k = 0; k < 2; k++) {
+      const yy = y - 18 - k * 9
+      c.beginPath()
+      c.moveTo(x, yy - 8)
+      c.lineTo(x + 16, yy + 2)
+      c.lineTo(x + 10, yy + 2)
+      c.lineTo(x, yy - 4)
+      c.lineTo(x - 10, yy + 2)
+      c.lineTo(x - 16, yy + 2)
+      c.closePath()
+      c.fill()
+    }
+    write(c, (car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
+    c.restore()
+  }
+}
+
+function quitNote(c: Pen, x: number, y: number, align: CanvasTextAlign = 'left') {
+  write(c, 'ジャンプで降車＝中断（手持ち半分）', x, y, 13, '#dff6ff99', align)
+}
+
+/** Speed lines, the heat strobe (red/blue at 1 Hz), the last-5-seconds red edge and the hit flash */
+function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: boolean) {
+  const { w, h } = B
+  const cx = w / 2,
+    cy = h / 2
+  const far = Math.hypot(cx, cy)
+  const glows: [number, string][] = []
+  if (view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
+  if (view.clock < 5 && view.phase === 'race') glows.push([0.55, '255, 30, 60'])
+  const hit = 1 - clamp01((t - memo.damageAt) / 0.2)
+  if (hit > 0) glows.push([0.6 * hit, '255, 20, 50'])
+  if (view.boosting) glows.push([0.35, '80, 240, 255'])
+  for (const [amount, color] of glows) {
+    const g = c.createRadialGradient(cx, cy, Math.min(cx, cy) * 0.7, cx, cy, far)
+    g.addColorStop(0, `rgba(${color}, 0)`)
+    g.addColorStop(1, `rgba(${color}, ${amount})`)
+    c.fillStyle = g
+    c.fillRect(0, 0, w, h)
+  }
+  const kmh = view.speed * 3.6
+  if (!lines || kmh < 200) return
+  const amount = clamp01((kmh - 200) / 110)
+  c.lineCap = 'round'
+  for (let i = 0; i < 30; i++) {
+    const a = i * 2.39996 + hash(i) * 0.3
+    const phase = (t * (1.6 + hash(i, 3) + amount) + hash(i, 5)) % 1
+    const r0 = far * (0.6 + phase * 0.45)
+    const len = 30 + 150 * phase * amount
+    c.strokeStyle = view.boosting ? `rgba(120, 250, 255, ${0.45 * (1 - phase) * amount})` : `rgba(230, 245, 255, ${0.3 * (1 - phase) * amount})`
+    c.lineWidth = 1 + 2 * phase
+    c.beginPath()
+    c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.7)
+    c.lineTo(cx + Math.cos(a) * (r0 + len), cy + Math.sin(a) * (r0 + len) * 0.7)
+    c.stroke()
+  }
+}
+
+/** NO SIGNAL inside the fortress tunnel, SIGNAL RESTORED on the way out */
+function signalNotice(c: Pen, cx: number, y: number, view: RunView, memo: Memo, t: number, size = 22) {
+  const signal = view.signal ?? 1
+  if (signal < 0.5) {
+    if (blink(t, 1.6)) shine(c, 'NO SIGNAL — FORTRESS', cx, y, size, amber, 'center', undefined, 12)
+    write(c, '圏外  AR 停止中', cx, y + size * 1.2, size * 0.62, '#ffd59a', 'center')
+    return true
+  }
+  const a = t - memo.restoredAt
+  if (a >= 0 && a < 1.6) {
+    c.save()
+    c.globalAlpha *= 1 - clamp01((a - 1.2) / 0.4)
+    shine(c, 'SIGNAL RESTORED', cx, y, size, cyan, 'center', undefined, 12)
+    c.restore()
+  }
+  return false
+}
+
+// ---------------------------------------------------------------------------
+// Result
+// ---------------------------------------------------------------------------
+
+type Ending = Exclude<Phase, 'boarding' | 'countdown' | 'race'>
+const endings: Record<Ending, [string, string, string]> = {
+  goal: ['XYZ', 'TATEYAMA PORT', cyan],
+  wrecked: ['FLATLINE', '車両大破', red],
+  busted: ['BUSTED 確保', 'ブラックハウンド交通機動隊', red],
+  timeup: ['TIME UP', '時間切れ', gold],
+  quit: ['降車', '走行中止', steel],
+}
+const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, quit: 0.5, busted: 0 }
+const grades: [string, number][] = [
+  ['D', 0],
+  ['C', 30],
+  ['B', 90],
+  ['A', 180],
+  ['S', 300],
+  ['NEURO', 450],
+]
+
+function gradeOf(earned: number) {
+  let g = grades[0][0]
+  for (const [name, min] of grades) if (earned >= min) g = name
+  return g
+}
+
+/** Course outline with the reached point and the DAK gates */
+function miniRoute(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, memo: Memo, reached: number) {
+  const route = course.outline
+  if (route.length < 2) return
+  let x0 = Infinity,
+    x1 = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity
+  for (const [px, pz] of route) {
+    x0 = Math.min(x0, px)
+    x1 = Math.max(x1, px)
+    z0 = Math.min(z0, pz)
+    z1 = Math.max(z1, pz)
+  }
+  const k = Math.min((w - 20) / Math.max(1, x1 - x0), (h - 20) / Math.max(1, z1 - z0))
+  const ox = x + w / 2 - ((x0 + x1) / 2) * k,
+    oy = y + h / 2 - ((z0 + z1) / 2) * k
+  const step = course.length / (route.length - 1)
+  c.lineJoin = 'round'
+  c.lineCap = 'round'
+  const draw = (from: number, to: number, color: string, width: number) => {
+    c.beginPath()
+    for (let i = from; i <= to; i++) {
+      const [px, pz] = route[i]
+      if (i === from) c.moveTo(ox + px * k, oy + pz * k)
+      else c.lineTo(ox + px * k, oy + pz * k)
+    }
+    c.strokeStyle = color
+    c.lineWidth = width
+    c.stroke()
+  }
+  draw(0, route.length - 1, '#9fd8ff40', 4)
+  const upto = Math.min(route.length - 1, Math.floor(reached / step))
+  if (upto > 0) draw(0, upto, accentOf(view), 4)
+  for (const cp of course.checkpoints ?? []) {
+    const q = roadPoint(course, cp.s, 0, 0, memo.frame, memo.point)
+    c.fillStyle = cp.s <= reached ? green : '#5cff8a55'
+    c.fillRect(ox + q.x * k - 3, oy + q.z * k - 3, 6, 6)
+  }
+  const q = roadPoint(course, Math.min(reached, course.length), 0, 0, memo.frame, memo.point)
+  c.fillStyle = white
+  c.beginPath()
+  c.arc(ox + q.x * k, oy + q.z * k, 6, 0, Math.PI * 2)
+  c.fill()
+}
+
+/** Flat heart-monitor line for FLATLINE */
+function flatline(c: Pen, x: number, y: number, w: number, a: number) {
+  c.strokeStyle = red
+  c.lineWidth = 3
+  c.beginPath()
+  const flat = clamp01(a / 1.2)
+  for (let i = 0; i <= 120; i++) {
+    const u = i / 120
+    const px = x + u * w
+    const f = (u * 6) % 1
+    const live = u < 1 - flat
+    const beat = live && hash(Math.floor(u * 6)) > 0.2 ? Math.exp(-((f - 0.5) ** 2) * 140) : 0
+    const py = y - beat * 34 + (live && f > 0.56 ? 8 * Math.exp(-((f - 0.6) ** 2) * 300) : 0)
+    if (i === 0) c.moveTo(px, py)
+    else c.lineTo(px, py)
+  }
+  c.stroke()
+}
+
+function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
+  const a = t - memo.phaseAt
+  const r = view.result
+  const reason = (r?.reason ?? view.phase) as Ending
+  const [title, sub, color] = endings[reason] ?? endings.quit
+  const { w, h } = B
+  if (reason === 'busted') {
+    c.fillStyle = Math.floor(t * 2) % 2 ? 'rgba(255, 30, 60, 0.16)' : 'rgba(40, 90, 255, 0.16)'
+    c.fillRect(0, 0, w, h)
+  }
+  c.fillStyle = `rgba(1, 6, 14, ${0.6 * ease(a / 0.5)})`
+  c.fillRect(0, 0, w, h)
+  const portrait = B.kind === 'portrait'
+  // On phones held sideways XRift's VR and menu buttons take the top-right corner (from about 78% of the width).
+  const pw = Math.min(w - 32, portrait ? 728 : 1060, B.kind === 'landscape' ? w * 0.56 - 16 : Infinity)
+  // Portrait: keep the bottom 30% (joystick and buttons) clear.
+  const ph = portrait ? Math.min(h * 0.7 - B.top - 10, 1120) : Math.min(h - 60, 680)
+  const x = (w - pw) / 2
+  const y = portrait ? B.top + 10 : (h - ph) / 2
+  c.save()
+  c.globalAlpha *= ease(a / 0.4)
+  frame(c, x, y, pw, ph, color, 22, '#020c18f0')
+  spaced(c, 4)
+  write(c, 'CANNONBALL MIDNIGHT  //  RUN REPORT', w / 2, y + 26, 13, steel, 'center')
+  c.letterSpacing = '0px'
+  const titleSize = title.length > 6 ? 58 : 76
+  shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
+  spaced(c, 5)
+  write(c, sub, w / 2, y + 128, 17, white, 'center', pw - 60)
+  c.letterSpacing = '0px'
+  if (reason === 'wrecked') flatline(c, x + 40, y + 160, pw - 80, a)
+
+  const earned = r?.earned ?? 0
+  const sent = r?.sent ?? view.sent ?? 0
+  const kept = r?.held ?? 0
+  const bonus = r?.bonus ?? 0
+  const penalty = r?.penalty ?? 0
+  const rate = keepRate[reason] ?? 1
+  const count = ease((a - 0.6) / 1.4)
+  const col = portrait ? x + 28 : x + 40
+  const colW = portrait ? pw - 56 : pw * 0.52
+  const rows: [string, string, string, string][] = [
+    ['送金済み', 'SENT', Math.round(sent * count) + ' C', green],
+    ['手持ち', 'HELD ×' + Math.round(rate * 100) + '%', (kept + penalty) + ' → ' + Math.round(kept * count) + ' C', rate < 1 ? amber : white],
+    ['ボーナス', 'GOAL 20 / TIME / CLEAN 10', '+' + Math.round(bonus * count) + ' C', gold],
+  ]
+  let ry = y + 200
+  rows.forEach(([jp, en, value, tint], i) => {
+    c.save()
+    c.globalAlpha *= ease((a - 0.4 - i * 0.12) / 0.3)
+    c.fillStyle = '#9fd8ff14'
+    c.fillRect(col, ry + 18, colW, 1)
+    pair(c, jp, en, col + 6, ry, steel, 'left', 17)
+    shine(c, value, col + colW - 6, ry, 24, tint, 'right', undefined, 6, true)
+    c.restore()
+    ry += 42
+  })
+  c.save()
+  c.globalAlpha *= ease((a - 0.9) / 0.4)
+  frame(c, col, ry - 8, colW, 96, gold, 12, '#140d02d0')
+  pair(c, '合計', 'TOTAL', col + 18, ry + 12, gold, 'left', 16)
+  write(c, Math.round(earned * count) + ' C', col + colW - 18, ry + 12, 18, gold, 'right')
+  rollRow(c, memo.net, Math.round(earned * count), col + 18, ry + 56, (colW - 36) / 4, 30, t, gold)
+  c.restore()
+  ry += 108
+
+  const stats = view.stats
+  const counts: [string, string][] = [
+    ['距離', ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
+    ['かすめ取り', String(stats?.skims ?? r?.snatches ?? 0)],
+    ['テザー', String(stats?.tethers ?? 0)],
+    ['ニューロ', String(stats?.neuro ?? 0)],
+    ['ニアミス', String(stats?.near ?? 0)],
+    ['テイクダウン', String(stats?.takedowns ?? 0)],
+    ['最大コンボ', String(r?.best ?? 0)],
+    ['最高速', Math.round((stats?.topSpeed ?? 0) * 3.6) + ' km/h'],
+  ]
+  const sx = portrait ? col : x + pw * 0.58
+  const sw = portrait ? colW : pw * 0.38
+  const sy = portrait ? ry : y + 200
+  counts.forEach(([label, value], i) => {
+    const cx = portrait ? sx + (i % 2) * (sw / 2) : sx
+    const cy = portrait ? sy + Math.floor(i / 2) * 30 : sy + i * 28
+    const cw = portrait ? sw / 2 - 10 : sw
+    c.save()
+    c.globalAlpha *= ease((a - 0.7 - i * 0.05) / 0.3)
+    write(c, label, cx, cy, 15, steel)
+    write(c, value, cx + cw, cy, 17, white, 'right')
+    c.restore()
+  })
+  const gy = portrait ? sy + 4 * 30 + 26 : sy + 8 * 28 + 10
+  const grade = r?.grade ?? gradeOf(earned)
+  c.save()
+  c.globalAlpha *= ease((a - 1.4) / 0.3)
+  // Portrait: map and grade side by side under the stats. Landscape: map under the total, grade under the stats.
+  const map = portrait ? [sx, gy, sw * 0.55, 150] : [col, ry, colW * 0.7, 150]
+  miniRoute(c, map[0], map[1], map[2], map[3], view, course, memo, r?.distance ?? view.s)
+  const gx = portrait ? sx + sw * 0.8 : sx + sw / 2
+  const gw = portrait ? sw * 0.42 : sw
+  shine(c, grade, gx, gy + 50, grade.length > 2 ? 40 : 64, grade === 'NEURO' || grade === 'S' ? magenta : color, 'center', gw, 22, true)
+  write(c, 'RANK', gx, gy + 98, 13, steel, 'center')
+  if (r?.title) write(c, r.title, gx, gy + 122, 15, gold, 'center', gw)
+  const nextGrade = grades.find(([, min]) => min > earned)
+  if (nextGrade) write(c, 'あと ' + (nextGrade[1] - earned) + ' C で ' + nextGrade[0], gx, gy + (r?.title ? 146 : 124), 16, white, 'center', gw)
+  c.restore()
+  const left = Math.max(0, Math.ceil(5 - a))
+  if (a > 1.5) write(c, 'クリック／タップで店頭へ (' + left + ')', w / 2, y + ph - 24, 16, '#dff6ffcc', 'center')
+  c.restore()
+}
+
+// ---------------------------------------------------------------------------
+// Layouts
+// ---------------------------------------------------------------------------
+
+function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
+  const { w, h, kind } = B
+  if (ended(view.phase)) {
+    results(c, B, view, course, memo, t)
+    return
+  }
+  const signal = clamp01(view.signal ?? 1)
+  const tone = signal < 0.5 ? amber : cyan
+  edges(c, B, view, memo, t, true)
+  const ar = (draw: () => void) => {
+    if (signal < 0.02) return
+    c.save()
+    c.globalAlpha = signal
+    draw()
+    c.restore()
+  }
+  if (view.phase === 'boarding') {
+    // Keep the center clear: the player aims at the seat with the crosshair.
+    boarding(c, w / 2, kind === 'portrait' ? B.top + 90 : h * 0.2, view, Math.min(w - 40, 760), kind === 'portrait' ? 24 : 28)
+    crosshair(c, w / 2, h / 2, view)
+    return
+  }
+  if (kind === 'portrait') {
+    let y = B.top
+    ar(() => {
+      wallet(c, 16, y, w - 32, view, memo, t, 30)
+    })
+    y += 30 * 2.4 + 46 + 14
+    // Time, speed and wanted level side by side
+    const third = (w - 32) / 3
+    frame(c, 16, y, w - 32, 96, tone)
+    clock(c, 16 + third / 2, y + 18, view, t, tone, 34)
+    shine(c, String(Math.round(view.speed * 3.6)), 16 + third * 1.5, y + 48, 40, signal < 0.5 ? amber : white, 'center', undefined, 8, true)
+    write(c, 'km/h', 16 + third * 1.5, y + 80, 13, tone, 'center')
+    ar(() => {
+      const level = Math.min(5, Math.floor(view.heat + 1e-6))
+      for (let i = 0; i < 5; i++) star(c, 16 + third * 2 + 26 + i * 34, y + 36, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
+      pair(c, heatNames[level], '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : ''), 16 + third * 2.5, y + 72, view.combo ? magenta : gold, 'center', 15)
+    })
+    y += 108
+    ar(() => {
+      frame(c, 16, y, w - 32, 62, accentOf(view))
+      const index = course.sections.findIndex((s) => s.id === view.section.id)
+      write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0') + '  ' + view.section.name, 30, y + 17, 16, white, 'left', (w - 60) * 0.6)
+      const cp = (course.checkpoints ?? [])[view.next ?? 0]
+      write(c, cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(course.length - view.s), w - 30, y + 17, 16, cp ? green : magenta, 'right')
+      routeBand(c, 34, y + 40, w - 68, view, course, t)
+    })
+    y += 74
+    bars(c, 16, y, w - 32, view, t, false)
+    y += 58
+    quitNote(c, 20, y + 4)
+    ar(() => radio(c, 16, y + 36, w - 32, view, 16))
+    y += 70
+    let used = 0
+    ar(() => {
+      used = warnings(c, w / 2, y, view, t, 18)
+    })
+    signalNotice(c, w / 2, y + used + 20, view, memo, t, 22)
+    ar(() => banner(c, w / 2, Math.max(h * 0.34, y + used + 80), w - 24, view, course, memo, t, 44))
+    crosshair(c, w / 2, h / 2, view)
+    bustRing(c, w / 2, h / 2, 58, view, t)
+    actionHint(c, w * 0.72, h * 0.69, view, kind, t, 22)
+    if (view.hint) write(c, view.hint, w / 2, h / 2 + 52, 17, gold, 'center', w - 40)
+    ar(() => popupStack(c, w / 2, h / 2 + (view.hint ? 96 : 70), view, 3, 26))
+    rearWarnings(c, w / 2, h * 0.7 - 70, w * 0.6, view, course, t)
+    countdown(c, w / 2, h * 0.46, view, memo, t, 120)
+    return
+  }
+
+  const phone = kind === 'landscape'
+  // XRift puts its VR and menu buttons in the top-right corner (taller on phones): the right column starts below them.
+  const topY = phone ? 40 : 76
+  const rightY = phone ? 124 : 76
+  const colW = phone ? 360 : 400
+  const coinSize = phone ? 28 : 34
+  const walletH = coinSize * 2.4 + 46
+  const right = w - 24 - colW
+  ar(() => {
+    nav(c, 24, topY, 400, view, course)
+    wallet(c, right, rightY, colW, view, memo, t, coinSize)
+    chain(c, right, rightY + walletH + 12, colW, view, memo, t)
+  })
+  const mid = w / 2
+  clock(c, mid, topY + 4, view, t, tone, 52)
+  const bandW = Math.min(720, w - 900)
+  ar(() => routeBand(c, mid - bandW / 2, topY + 118, bandW, view, course, t))
+  const warnY = topY + 150
+  let used = 0
+  ar(() => {
+    used = warnings(c, mid, warnY, view, t, 19)
+  })
+  signalNotice(c, mid, warnY + used + 22, view, memo, t, 24)
+  // 70% of the width, but never over the side columns.
+  ar(() => banner(c, mid, Math.max(h * 0.37, warnY + used + 90), Math.min(w * 0.7, 2 * (right - 16 - mid)), view, course, memo, t, 64))
+  crosshair(c, mid, h / 2, view)
+  bustRing(c, mid, h / 2, 64, view, t)
+  // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer.
+  let below = h / 2 + 82
+  if (phone) {
+    // Nitro and body bars in the right middle, the action hint right above the interact button.
+    const barsY = rightY + walletH + 12 + 122 + 10
+    bars(c, right, barsY, colW, view, t, false)
+    actionHint(c, w - 24 - 110, barsY + 46 + 36, view, kind, t, 24)
+  } else if (view.action !== 'none') {
+    actionHint(c, mid, below + 8, view, kind, t, 22)
+    below += 48
+  }
+  if (view.hint) {
+    shine(c, view.hint, mid, below, 19, gold, 'center', w * 0.5, 6)
+    below += 36
+  }
+  ar(() => popupStack(c, mid, below + 4, view, phone ? 3 : 2, 32))
+  if (phone) {
+    ar(() => {
+      radio(c, 24, topY + 104 + 34, w * 0.4, view)
+      radar(c, 24, topY + 104 + 62, 200, 220, view, course, t)
+    })
+    speedCluster(c, mid, h - 34, 84, view, t, tone, false)
+    quitNote(c, mid, h - 12, 'center')
+  } else {
+    ar(() => {
+      radar(c, 24, h - 24 - 250, 220, 250, view, course, t)
+      radio(c, 24, h - 24 - 250 - 30, w * 0.36, view)
+    })
+    speedCluster(c, mid, h - 56, 124, view, t, tone, true)
+    quitNote(c, 24, h - 12)
+  }
+  rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
+  countdown(c, mid, h * 0.45, view, memo, t, 150)
+}
+
+/** VR dashboard board (1024×512): everything the driver needs in one glance below the windshield */
+function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
+  const { w, h } = B
+  frame(c, 4, 4, w - 8, h - 8, accentOf(view), 18, '#020c18e6')
+  if (view.phase === 'boarding') {
+    boarding(c, w / 2, h / 2, view, w - 60, 30)
+    return
+  }
+  if (ended(view.phase)) {
+    const r = view.result
+    const [title, , color] = endings[(r?.reason ?? view.phase) as Ending] ?? endings.quit
+    shine(c, title, w / 2, 90, 64, color, 'center', w - 80, 18, true)
+    write(c, (r?.earned ?? 0) + ' C', w / 2, 190, 56, gold, 'center')
+    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), w / 2, 270, 34, magenta, 'center')
+    if (t - memo.phaseAt > 1.5) write(c, 'TRIGGER で店頭へ', w / 2, 400, 26, white, 'center')
+    return
+  }
+  const signal = clamp01(view.signal ?? 1)
+  const tone = signal < 0.5 ? amber : cyan
+  const ar = (draw: () => void) => {
+    if (signal < 0.02) return
+    c.save()
+    c.globalAlpha = signal
+    draw()
+    c.restore()
+  }
+  ar(() => radar(c, 20, 20, 200, 300, view, course, t))
+  clock(c, w / 2, 30, view, t, tone, 44)
+  speedCluster(c, w / 2, 330, 150, view, t, tone, true)
+  ar(() => {
+    wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
+    chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)
+  })
+  bustRing(c, w / 2, 250, 60, view, t)
+  ar(() => popupStack(c, w / 2, 128, view, 2, 28))
+  actionHint(c, w / 2, 430, view, 'dash', t, 30)
+  ar(() => radio(c, 20, 470, w - 40, view, 20))
+  signalNotice(c, 120, 360, view, memo, t, 20)
+}
+
+/** VR banner board (1024×256) nine meters ahead: section banner, countdown, warnings, result */
+function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
+  const { w, h } = B
+  if (view.phase === 'boarding') return
+  if (ended(view.phase)) {
+    const r = view.result
+    const [title, sub, color] = endings[(r?.reason ?? view.phase) as Ending] ?? endings.quit
+    shine(c, title, w / 2, h * 0.42, 110, color, 'center', w - 40, 24, true)
+    write(c, sub, w / 2, h * 0.82, 30, white, 'center')
+    return
+  }
+  if (countdown(c, w / 2, h / 2, view, memo, t, 150)) return
+  if (banner(c, w / 2, h / 2 - 10, w - 20, view, course, memo, t, 72)) return
+  if (signalNotice(c, w / 2, h / 2, view, memo, t, 44)) return
+  warnings(c, w / 2, 30, view, t, 34)
+}
+
+/** Same budget as NightHud: sharp on desktops without huge uploads on phones */
+export function canvasSize(width: number, height: number) {
+  const scale = Math.min(1600 / width, 1320 / height, Math.max(720 / height, 680 / width))
+  return [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))] as const
+}
+
+export function screenLayout(canvasWidth: number): Layout {
+  if (canvasWidth < 920) return 'portrait'
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+  return coarse ? 'landscape' : 'pc'
+}
+
+/** Seconds between repaints: faster while something on the HUD is animating */
+export function repaintGap(view: RunView, memo: Memo, t: number) {
+  if (ended(view.phase)) return t - memo.phaseAt < 2.6 ? 1 / 30 : 1 / 8
+  const moving =
+    view.phase === 'countdown' ||
+    (t - memo.sectionAt > -0.1 && t - memo.sectionAt < 3) ||
+    t - memo.phaseAt < 1.2 ||
+    t - memo.gainAt < 0.6 ||
+    t - memo.damageAt < 0.4 ||
+    view.popups.some((p) => p.age < 0.4)
+  return moving ? 1 / 30 : 1 / 15
+}
+
+const fallback = createMemo()
+
+/** Virtual size of each layout for a canvas */
+export function boxFor(kind: Layout, cw: number, ch: number): Box {
+  if (kind === 'dash' || kind === 'banner') return { kind, w: cw, h: ch, top: 0 }
+  if (kind === 'portrait') {
+    const w = 760
+    const scale = cw / w
+    return { kind, w, h: ch / scale, top: Math.max(164, ch * 0.077 + 75) / scale }
+  }
+  // At least 900 units tall (760 on phones held sideways, so everything reads larger on the small screen),
+  // and at least 1300 wide so the three top blocks never meet.
+  const h = Math.max(kind === 'landscape' ? 760 : 900, (1300 * ch) / cw)
+  return { kind, w: (h * cw) / ch, h, top: 0 }
+}
+
+/** Paint one HUD layout into `c` (the whole canvas). `memo` keeps the counters and flashes between paints */
+export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, t: number, memo: Memo = fallback) {
+  const { width: cw, height: ch } = c.canvas
+  const B = boxFor(layout, cw, ch)
+  const scale = cw / B.w
+  unit = scale
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.clearRect(0, 0, cw, ch)
+  c.setTransform(scale, 0, 0, scale, 0, 0)
+  c.globalAlpha = 1
+  remember(view, memo, t)
+  if (layout === 'dash') paintDash(c, B, view, course, memo, t)
+  else if (layout === 'banner') paintBoard(c, B, view, course, memo, t)
+  else paintScreen(c, B, view, course, memo, t)
+}
+
+// ---------------------------------------------------------------------------
+// World-space tags (one small canvas per board)
+// ---------------------------------------------------------------------------
+
+export const tagW = 256,
+  tagH = 128
+
+/**
+ * One tag board (256×128): scanning, the cash on board, police names and threat, the armored transport.
+ * The upper strip carries a popup raised at this car, or else the lock note ('LOCK 48m' / 'TAP').
+ */
+export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, note = '', ready = false) {
+  unit = 1
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.clearRect(0, 0, tagW, tagH)
+  const police = car.kind === 'police'
+  const scanned = car.scan >= 1
+  const practice = car.role === 'tutorial'
+  const transport = car.kind === 'armored' || car.role === 'jackpot'
+  const gold2 = car.role === 'gold'
+  const rival = car.role === 'rival'
+  const accent = police ? red : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan
+  const top = 52
+  frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
+  if (police) {
+    const on = blink(t, 2 + car.threat * 3)
+    write(c, tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
+    write(c, 'THREAT', 20, top + 46, 13, red)
+    cells(c, 80, top + 38, tagW - 110, 14, car.threat, 8, on ? red : '#ff3156aa', '#ff315622')
+  } else if (transport) {
+    write(c, '紅蓮 TRANSPORT', 20, top + 18, 16, amber, 'left', tagW - 40)
+    write(c, car.cash + ' C', tagW - 22, top + 46, 22, gold, 'right')
+    cells(c, 20, top + 40, tagW - 110, 12, car.full ? car.cash / car.full : 1, 10, amber, '#ffb34022')
+  } else if (!scanned) {
+    write(c, 'SCAN', 20, top + 22, 20, cyan)
+    cells(c, 84, top + 14, tagW - 114, 16, car.scan, 8, cyan, '#3ef4ff22')
+    write(c, kindNames[car.kind][0], 20, top + 48, 14, steel, 'left', tagW - 40)
+  } else if (car.cash > 0) {
+    const i = coinFor(car.cash)
+    coin(c, 32, top + 24, 14, i)
+    shine(c, '+' + car.cash + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
+    write(c, practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
+    cells(c, 20, top + 46, tagW - 40, 8, car.full ? car.cash / car.full : 1, 10, metals[i], '#9fd8ff1a')
+  } else {
+    write(c, 'EMPTY', tagW / 2, top + 33, 26, '#8cb3cc', 'center')
+  }
+  if (car.blink && !police) {
+    c.fillStyle = blink(t, 3) ? amber : '#ffb34044'
+    const ax = car.blink < 0 ? 12 : tagW - 12
+    const d = car.blink < 0 ? -1 : 1
+    c.beginPath()
+    c.moveTo(ax + d * 8, top - 14)
+    c.lineTo(ax - d * 6, top - 24)
+    c.lineTo(ax - d * 6, top - 4)
+    c.closePath()
+    c.fill()
+  }
+  if (popup) {
+    const a = popup.age
+    c.globalAlpha = 1 - clamp01((a - 1.1) / 0.5)
+    shine(c, popup.text, tagW / 2, 26 - ease(a / 0.4) * 8, 32 * (1 + 0.4 * (1 - ease(a / 0.18))), popupColors[popup.kind], 'center', tagW - 10, 10, true)
+    c.globalAlpha = 1
+  } else if (note) shine(c, note, tagW / 2, 28, ready ? 34 : 24, ready ? green : magenta, 'center', tagW - 30, 10, !ready)
+}
+
+/** Label for the SSS drone */
+export function paintDrone(c: Pen, t: number) {
+  unit = 1
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.clearRect(0, 0, tagW, tagH)
+  frame(c, 10, 52, tagW - 20, 66, red, 8, '#200308d8')
+  write(c, 'SSS DRONE', tagW / 2, 74, 24, blink(t, 2) ? white : red, 'center')
+  write(c, 'スキャン妨害', tagW / 2, 102, 15, '#ffd0d8', 'center')
+}
