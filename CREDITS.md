@@ -58,3 +58,20 @@
 - `danger.mp3`　"Zombie Voice 1", artisticdude, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=ad%3Aad-artisticdude-rpg-sfx.zombie-1)
 - `hurt.mp3`　"Zombie Voice 6", artisticdude, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=ad%3Aad-artisticdude-rpg-sfx.zombie-14)
 - `metal.png`　"Worn Dark Metal" by mutantleg, OpenGameArt, CC0 1.0, via 3D Valley (https://3dvalley.com/textures?asset=oga%3Aretro-lowres-textures.tile504)
+
+## CANNONBALL MIDNIGHT
+
+走行中のBGMはSunoで生成した「[真夜中弾丸行 – Midnight Cannonball](https://suno.com/song/2fd53392-5e0b-430d-8093-d3e700137cbf)」、終盤のBGMは同じくSunoで生成した「[館山港最終区間 – Final Stretch to Tateyama](https://suno.com/song/f41a7a7e-3baf-4bd9-b2c4-b61c83b80e6d)」です。どちらも64小節をループ用に切り出し、`public/cannonball/run.mp3` と `public/cannonball/final.mp3` に収録しました。店頭のイラスト（`public/harpo/cannonball.webp`）はOpenAIの画像生成で制作しました。効果音とエンジン音はWebAudioで合成しています。
+
+自車・一般車・トラック・現金輸送車・追跡車・バイク・リムジンの3Dモデル（`public/cannonball/*.glb`）は、[Meshy](https://www.meshy.ai/) の Text to 3D と Retexture を使って、このワールドのために生成しました。生成したモデルは Blender で向き・大きさ・原点を整え、テクスチャを縮小しています。
+
+ガントリークレーン、城塞の正門、テンプル・フロート、ネオンの看板塔、レーダー基地、料金所、雑居ビル、屋台、広告板、コンテナ船、灯台、湾岸の工場、装甲車、アタッシュケースの3Dモデル（`public/cannonball/props/`）も、Meshy の Text to 3D でこのワールドのために生成しました。
+
+次のモデルは、同じ作者の別のワールドの制作データから流用しました。
+
+- 追跡ドローン（`drone.glb`）: [根津探偵事務所](https://github.com/usaturn/xrift-world-detective-agency)の偵察ドローン。Meshy で生成したもので、警告灯を足しました
+- ヤシの木（`palm.glb`・`palm-curved.glb`・`palm-young.glb`）: [AI Slop 南の小島 Gemini 4 Neon](https://github.com/usaturn/xrift-world-southern-islet04)（MIT ライセンス）で Blender の手続き生成で作ったもの。樹皮のテクスチャを焼き込みました
+- 札束（`cash.glb`）と電柱（`pole.glb`）: [reso-world-yarol](https://github.com/usaturn/reso-world-yarol) の制作で Meshy で生成したもの
+- 黒塗りの車（`blackcar.glb`）とエアカー（`aircar.glb`）: [reso-world-sensoji](https://github.com/usaturn/reso-world-sensoji) で Meshy で生成したもの
+
+いずれも Blender で向き・大きさ・原点を整え、三角形とテクスチャを減らし、看板や灯の部分に発光を付けています。地名・組織名・人物名は『トーキョーN◎VA』の設定を参考にしています。ゲーム内の台詞と説明文は独自に作成しました。
