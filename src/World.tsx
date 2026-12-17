@@ -30,6 +30,8 @@ import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
 import { WalkCursor } from './WalkCursor'
+import { CoursePreview } from './cannonball/CoursePreview'
+import { HudPreview } from './cannonball/HudPreview'
 
 export interface WorldProps {
   position?: Point
@@ -336,6 +338,14 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   )
 }
 
+// Development previews for the Cannonball parts: ?course[=s] shows the route, ?hud runs the HUD on fake data.
+function DevPreview() {
+  const query = new URLSearchParams(window.location.search)
+  if (query.has('course')) return <CoursePreview s={Number(query.get('course')) || 0} />
+  if (query.has('hud')) return <HudPreview />
+  return null
+}
+
 function Entrance() {
   if (import.meta.env.DEV) {
     if (new URLSearchParams(window.location.search).has('harpo')) return <SpawnPoint {...lobby} />
@@ -363,6 +373,7 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
             <Rokku position={position} scale={scale} />
           </StreetPhysics>
         </PauseKey>
+        {import.meta.env.DEV && <DevPreview />}
       </group>
     </>
   )
