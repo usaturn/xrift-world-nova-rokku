@@ -235,11 +235,14 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
         onLeave={onLeave}
         onControlInput={onControlInput}
       >
-        {/* Aim target for boarding by hand: the cockpit */}
-        <mesh position={[-0.2, 0.15, -0.1]}>
-          <boxGeometry args={[1.5, 0.7, 1.2]} />
-          <meshBasicMaterial colorWrite={false} depthWrite={false} />
-        </mesh>
+        {/* Aim target for boarding by hand: the cockpit. Gone once seated, so looking down never swallows the action */}
+        {!seated && (
+          // Up to eye height, so standing beside the door and looking at the car is enough to aim at it
+          <mesh position={[-0.2, 0.65, -0.1]}>
+            <boxGeometry args={[1.5, 1.7, 1.2]} />
+            <meshBasicMaterial colorWrite={false} depthWrite={false} />
+          </mesh>
+        )}
       </Seat>
       {children}
     </group>

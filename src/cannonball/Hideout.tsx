@@ -63,7 +63,8 @@ export function Hideout({ view }: { view?: SceneView }) {
   return (
     <group>
       <RigidBody type="fixed" colliders={false} position={[f.x, f.y, f.z]} rotation-y={f.yaw}>
-        <CuboidCollider args={[width / 2 + 1, 0.5, depth / 2 + 1]} position={[cx, -0.5, 0]} />
+        {/* 6 m thick like Rokku's ground: a slow frame (the physics step can reach 0.5 s) must not drop the player through */}
+        <CuboidCollider args={[width / 2 + 1, 3, depth / 2 + 1]} position={[cx, -3, 0]} />
         <CuboidCollider args={[0.2, height / 2, depth / 2]} position={[left - 0.2, height / 2, 0]} />
         <CuboidCollider args={[0.2, height / 2, depth / 2]} position={[right + 0.2, height / 2, 0]} />
         <CuboidCollider args={[width / 2, height / 2, 0.2]} position={[cx, height / 2, -(back - mid) + 0.2]} />

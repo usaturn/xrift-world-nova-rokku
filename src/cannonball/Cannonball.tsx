@@ -6,7 +6,7 @@
 //   -> race -> goal / wrecked / busted / timeup -> result (5 s, skippable after 1.5 s) -> finish(earned) once
 //   standing up mid-run (Space, mobile jump, VR A) -> onLeave -> quit (half the held cash) -> finish once
 //   before boarding: the "back to the arcade" terminal, 60 s without boarding, or walking 25 m away -> finish(0)
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
   Interactable,
@@ -42,6 +42,9 @@ const strayLimit = 25
 /** Ticks come from the seat's control input; without it for this long, the frame loop drives instead */
 const inputStale = 250
 
+/** Development only: &nosit skips sit() to try the board-by-hand fallback */
+const skipSit = import.meta.env.DEV && new URLSearchParams(window.location.search).has('nosit')
+
 /** Development URL options: ?cannonball=<section id or s> starts there, &seed=<n> fixes the dice */
 function devOptions() {
   if (!import.meta.env.DEV) return {}
@@ -70,7 +73,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   const scene = useThree((state) => state.scene)
   const gl = useThree((state) => state.gl)
   const { teleport } = useTeleport()
-  const { sit } = useSeatContext()
+  const { sit, getOccupantId } = useSeatContext()
   const { leaveSeat } = useLeaveSeat()
   const { localUser, getLocalMovement } = useUsers()
   const audio = useDriveAudio(sound)
@@ -101,6 +104,8 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   const boardingTime = useRef(0)
   const seatedTime = useRef(0)
   const asked = useRef(0)
+  const arrived = useRef(false)
+  const retried = useRef(1)
   const car = useRef<Group>(null)
   const playerSync = useRef<(() => void) | null>(null)
   const trafficSync = useRef<(() => void) | null>(null)
@@ -201,7 +206,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
 
   // The course's sky and fog replace Rokku's while the run lasts; Rokku's values come back afterwards.
   // Only an exponential fog is driven (Rokku's is one); anything else is left alone.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const background = scene.background
     const fog = scene.fog
     const saved = fog instanceof FogExp2 ? { color: fog.color.clone(), density: fog.density } : null
@@ -256,11 +261,17 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     }
 
     if (view.phase === 'boarding' && !finished.current) {
-      boardingTime.current += delta
+      // Clamped: one long frame while the course loads must not skip the wait for sit()
+      boardingTime.current += Math.min(delta, 0.1)
+      const taken = getOccupantId(seatId) !== null
       if (asked.current === 0 && car.current) {
         asked.current = 1
+        if (!skipSit) sit(seatId)
+      } else if (asked.current === 1 && !seated && !taken && !skipSit && boardingTime.current > 0.6 * retried.current && retried.current < 3) {
+        // The seat may have registered after the first frame's sit(): ask again a couple of times.
+        retried.current += 1
         sit(seatId)
-      } else if (asked.current === 1 && boardingTime.current > sitTimeout && !seated && car.current) {
+      } else if (asked.current === 1 && boardingTime.current > sitTimeout && !seated && !taken && car.current) {
         // sit() did not take: stand the player beside the driver's door to board by hand.
         asked.current = 2
         car.current.localToWorld(v.set(cockpit.seat[0] + 2.6, 0.05, cockpit.seat[2]))
@@ -270,8 +281,12 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       if (asked.current === 2) {
         const { x, z } = getLocalMovement().position
         car.current?.getWorldPosition(w)
-        if (boardingTime.current > boardingLimit || Math.hypot(x - w.x, z - w.z) > strayLimit) end(0)
+        // The teleport lands a frame or more later: walking away only counts once the player has reached the car.
+        const near = Math.hypot(x - w.x, z - w.z) <= strayLimit
+        if (near) arrived.current = true
+        if (arrived.current && !near) end(0)
       }
+      if (boardingTime.current > boardingLimit) end(0)
     }
     const next = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭へ', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
