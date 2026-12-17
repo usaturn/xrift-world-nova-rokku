@@ -43,7 +43,7 @@ const strayLimit = 25
 const inputStale = 250
 
 /** Development only: &nosit skips sit() to try the board-by-hand fallback */
-const skipSit = import.meta.env.DEV && new URLSearchParams(window.location.search).has('nosit')
+const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
 /** Development URL options: ?cannonball=<section id or s> starts there, &seed=<n> fixes the dice */
 function devOptions() {
