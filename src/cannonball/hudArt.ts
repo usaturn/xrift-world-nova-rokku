@@ -1,13 +1,12 @@
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
-//   the AR layer (nav, route band, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
+//   the AR layer (nav, route band, route map, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
 //   the car's instruments (speed, time, nitro, body) stay and turn amber while the AR is down.
 // Layouts: 'pc', 'landscape' (phone held sideways), 'portrait', and the two VR boards 'dash' and 'banner'.
 // Everything is drawn in virtual units (900 tall on wide screens, 760 wide on tall ones); paintHud scales the pen.
 import { coins } from '../harpo/wallet'
 import {
   carSize,
-  roadPoint,
   type Car,
   type CarKind,
   type Course,
@@ -18,6 +17,7 @@ import {
   type RoadFrame,
   type RunView,
 } from './types'
+import { drawRouteMap } from './routeMap'
 
 export type Pen = CanvasRenderingContext2D
 export type Layout = 'pc' | 'landscape' | 'portrait' | 'dash' | 'banner'
@@ -52,6 +52,7 @@ export const kindNames: Record<CarKind, [string, string]> = {
   armored: ['紅蓮', 'TRANSPORT'],
   bike: ['夢島エンペラー', 'BIKE'],
   police: ['BH 交通機動隊', 'POLICE'],
+  limits: ['LIMITS', 'LIMITS'],
 }
 
 export const popupColors: Record<PopupKind, string> = {
@@ -609,6 +610,18 @@ function routeBand(c: Pen, x: number, y: number, w: number, view: RunView, cours
   c.restore()
 }
 
+const chasers: number[] = []
+
+/** The simplified route map (routeMap.ts) in a panel: where the run is between Kisara Tatara and Tateyama port */
+function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, t: number, labels: 'all' | 'current' = 'all', size?: number) {
+  const accent = accentOf(view)
+  frame(c, x, y, w, h, accent)
+  pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
+  chasers.length = 0
+  for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
+  drawRouteMap(c, x + 5, y + 28, w - 10, h - 33, course, { s: view.s, next: view.next, chasers }, t, { labels, size })
+}
+
 /** Straight radar in road coordinates: ±12 m across, 240 m ahead (square-root scale), 60 m behind */
 function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, t: number) {
   const accent = accentOf(view)
@@ -998,17 +1011,27 @@ function boarding(c: Pen, cx: number, cy: number, view: RunView, width: number, 
  * Left of the player goes left of `cx`, right goes right, keeping `clear` units free around the center.
  */
 function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunView, course: Course, t: number, clear = 0) {
+  // LIMITS (added by limits): only the nearest member on each side, so a pack does not stack its labels.
+  const nearest = [-Infinity, -Infinity]
+  for (const car of view.cars) {
+    const ds = car.s - view.s
+    const k = car.x < view.x - 0.3 ? 0 : 1
+    if (car.active && car.gang && car.role === 'limits' && ds <= -4) nearest[k] = Math.max(nearest[k], ds)
+  }
   for (const car of view.cars) {
     if (!car.active || car.role === 'down') continue
     const ds = car.s - view.s
     if (ds > -4 || ds < -90) continue
-    if (car.kind !== 'police' && car.kind !== 'bike') continue
+    // LIMITS (added by limits): the gang's toxic yellow-green, gold for the head, blinking like police.
+    const gang = car.gang && car.role === 'limits'
+    if (car.kind !== 'police' && car.kind !== 'bike' && !gang) continue
+    if (gang && ds !== nearest[car.x < view.x - 0.3 ? 0 : 1]) continue
     const side = clamp01(Math.abs(car.x - view.x) / (course.lanes * course.laneWidth))
-    const x = cx + (car.x < view.x - 0.3 ? -1 : 1) * (clear + side * (spread / 2 - clear))
+    const x = cx + (car.x < view.x - 0.3 ? -1 : 1) * Math.max(gang ? 64 : 0, clear + side * (spread / 2 - clear))
     const near = 1 - (-ds - 4) / 86
-    const color = car.kind === 'police' ? red : amber
+    const color = gang ? (car.gang === 'head' ? '#ffc83a' : '#b6ff1f') : car.kind === 'police' ? red : amber
     c.save()
-    c.globalAlpha *= 0.4 + 0.6 * near * (car.kind === 'police' && blink(t, 3) ? 1 : 0.8)
+    c.globalAlpha *= 0.4 + 0.6 * near * ((car.kind === 'police' || gang) && blink(t, 3) ? 1 : 0.8)
     c.fillStyle = color
     for (let k = 0; k < 2; k++) {
       const yy = y - 18 - k * 9
@@ -1022,7 +1045,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.closePath()
       c.fill()
     }
-    write(c, (car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
+    write(c, (gang ? 'LIMITS ' : car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
 }
@@ -1112,52 +1135,6 @@ function gradeOf(earned: number) {
   let g = grades[0][0]
   for (const [name, min] of grades) if (earned >= min) g = name
   return g
-}
-
-/** Course outline with the reached point and the DAK gates */
-function miniRoute(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, memo: Memo, reached: number) {
-  const route = course.outline
-  if (route.length < 2) return
-  let x0 = Infinity,
-    x1 = -Infinity,
-    z0 = Infinity,
-    z1 = -Infinity
-  for (const [px, pz] of route) {
-    x0 = Math.min(x0, px)
-    x1 = Math.max(x1, px)
-    z0 = Math.min(z0, pz)
-    z1 = Math.max(z1, pz)
-  }
-  const k = Math.min((w - 20) / Math.max(1, x1 - x0), (h - 20) / Math.max(1, z1 - z0))
-  const ox = x + w / 2 - ((x0 + x1) / 2) * k,
-    oy = y + h / 2 - ((z0 + z1) / 2) * k
-  const step = course.length / (route.length - 1)
-  c.lineJoin = 'round'
-  c.lineCap = 'round'
-  const draw = (from: number, to: number, color: string, width: number) => {
-    c.beginPath()
-    for (let i = from; i <= to; i++) {
-      const [px, pz] = route[i]
-      if (i === from) c.moveTo(ox + px * k, oy + pz * k)
-      else c.lineTo(ox + px * k, oy + pz * k)
-    }
-    c.strokeStyle = color
-    c.lineWidth = width
-    c.stroke()
-  }
-  draw(0, route.length - 1, '#9fd8ff40', 4)
-  const upto = Math.min(route.length - 1, Math.floor(reached / step))
-  if (upto > 0) draw(0, upto, accentOf(view), 4)
-  for (const cp of course.checkpoints ?? []) {
-    const q = roadPoint(course, cp.s, 0, 0, memo.frame, memo.point)
-    c.fillStyle = cp.s <= reached ? green : '#5cff8a55'
-    c.fillRect(ox + q.x * k - 3, oy + q.z * k - 3, 6, 6)
-  }
-  const q = roadPoint(course, Math.min(reached, course.length), 0, 0, memo.frame, memo.point)
-  c.fillStyle = white
-  c.beginPath()
-  c.arc(ox + q.x * k, oy + q.z * k, 6, 0, Math.PI * 2)
-  c.fill()
 }
 
 /** Flat heart-monitor line for FLATLINE */
@@ -1256,33 +1233,46 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
     ['最大コンボ', String(r?.best ?? 0)],
     ['最高速', Math.round((stats?.topSpeed ?? 0) * 3.6) + ' km/h'],
   ]
-  const sx = portrait ? col : x + pw * 0.58
-  const sw = portrait ? colW : pw * 0.38
-  const sy = portrait ? ry : y + 200
+  // Stats: two columns under the total. Landscape: the route map fills the right column with the rank under it.
+  // Portrait: the map and the rank side by side under the stats.
+  const sx = col
+  const sw = colW
+  const sy = ry
+  const rowH = portrait ? 30 : 28
   counts.forEach(([label, value], i) => {
-    const cx = portrait ? sx + (i % 2) * (sw / 2) : sx
-    const cy = portrait ? sy + Math.floor(i / 2) * 30 : sy + i * 28
-    const cw = portrait ? sw / 2 - 10 : sw
+    const cx = sx + (i % 2) * (sw / 2 + 10)
+    const cy = sy + Math.floor(i / 2) * rowH
+    const cw = sw / 2 - 10
     c.save()
     c.globalAlpha *= ease((a - 0.7 - i * 0.05) / 0.3)
     write(c, label, cx, cy, 15, steel)
     write(c, value, cx + cw, cy, 17, white, 'right')
     c.restore()
   })
-  const gy = portrait ? sy + 4 * 30 + 26 : sy + 8 * 28 + 10
+  const statsEnd = sy + 4 * rowH
+  const mx = portrait ? col : x + pw * 0.58
+  const mw = portrait ? colW * 0.6 : pw * 0.38
+  const my = portrait ? statsEnd + 10 : y + 172
+  const mh = portrait ? Math.max(150, Math.min(340, y + ph - 56 - my)) : ph - 172 - 200
   const grade = r?.grade ?? gradeOf(earned)
+  const gx = portrait ? col + colW * 0.8 : mx + mw / 2
+  const gw = portrait ? colW * 0.38 : mw
+  const gy = portrait ? my + mh / 2 - 60 : my + mh + 12
+  c.save()
+  c.globalAlpha *= ease((a - 1.1) / 0.4)
+  frame(c, mx, my, mw, mh, color, 12, '#020c18c0')
+  pair(c, '到達点', 'REACHED ' + ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
+  const reached = Math.min(course.length, r?.distance ?? view.s)
+  const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
+  drawRouteMap(c, mx + 5, my + 28, mw - 10, mh - 33, course, { s: reached, next: passed }, t, { labels: 'all', size: portrait ? 13 : 14 })
+  c.restore()
   c.save()
   c.globalAlpha *= ease((a - 1.4) / 0.3)
-  // Portrait: map and grade side by side under the stats. Landscape: map under the total, grade under the stats.
-  const map = portrait ? [sx, gy, sw * 0.55, 150] : [col, ry, colW * 0.7, 150]
-  miniRoute(c, map[0], map[1], map[2], map[3], view, course, memo, r?.distance ?? view.s)
-  const gx = portrait ? sx + sw * 0.8 : sx + sw / 2
-  const gw = portrait ? sw * 0.42 : sw
-  shine(c, grade, gx, gy + 50, grade.length > 2 ? 40 : 64, grade === 'NEURO' || grade === 'S' ? magenta : color, 'center', gw, 22, true)
-  write(c, 'RANK', gx, gy + 98, 13, steel, 'center')
-  if (r?.title) write(c, r.title, gx, gy + 122, 15, gold, 'center', gw)
+  shine(c, grade, gx, gy + 40, grade.length > 2 ? 40 : 60, grade === 'NEURO' || grade === 'S' ? magenta : color, 'center', gw, 22, true)
+  write(c, 'RANK', gx, gy + 84, 13, steel, 'center')
+  if (r?.title) write(c, r.title, gx, gy + 106, 15, gold, 'center', gw)
   const nextGrade = grades.find(([, min]) => min > earned)
-  if (nextGrade) write(c, 'あと ' + (nextGrade[1] - earned) + ' C で ' + nextGrade[0], gx, gy + (r?.title ? 146 : 124), 16, white, 'center', gw)
+  if (nextGrade) write(c, 'あと ' + (nextGrade[1] - earned) + ' C で ' + nextGrade[0], gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
   c.restore()
   const left = Math.max(0, Math.ceil(5 - a))
   if (a > 1.5) write(c, 'クリック／タップで店頭へ (' + left + ')', w / 2, y + ph - 24, 16, '#dff6ffcc', 'center')
@@ -1345,7 +1335,10 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     bars(c, 16, y, w - 32, view, t, false)
     y += 58
     quitNote(c, 20, y + 4)
-    ar(() => radio(c, 16, y + 36, w - 32, view, 16))
+    // A small map on the left, clear of the crosshair; the radio goes beside it
+    const mapW = 196
+    ar(() => mapPanel(c, 16, y + 22, mapW, Math.min(200, h / 2 - 40 - (y + 22)), view, course, t, 'current', 14))
+    ar(() => radio(c, 16 + mapW + 10, y + 36, w - 42 - mapW, view, 16))
     y += 70
     let used = 0
     ar(() => {
@@ -1375,6 +1368,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     nav(c, 24, topY, 400, view, course)
     wallet(c, right, rightY, colW, view, memo, t, coinSize)
     chain(c, right, rightY + walletH + 12, colW, view, memo, t)
+    // Route map before the banner, so a section banner passes over it. PC: under the nav. Phone: beside the radar.
+    if (phone) mapPanel(c, 24 + 200 + 12, topY + 104 + 62, 236, 220, view, course, t, 'all', 12)
+    else mapPanel(c, 24, topY + 116, 330, Math.min(420, h - 24 - 250 - 56 - (topY + 116)), view, course, t, 'all', 14)
   })
   const mid = w / 2
   clock(c, mid, topY + 4, view, t, tone, 52)
@@ -1436,10 +1432,17 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   if (ended(view.phase)) {
     const r = view.result
     const [title, , color] = endings[(r?.reason ?? view.phase) as Ending] ?? endings.quit
-    shine(c, title, w / 2, 90, 64, color, 'center', w - 80, 18, true)
-    write(c, (r?.earned ?? 0) + ' C', w / 2, 190, 56, gold, 'center')
-    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), w / 2, 270, 34, magenta, 'center')
-    if (t - memo.phaseAt > 1.5) write(c, 'TRIGGER で店頭へ', w / 2, 400, 26, white, 'center')
+    // Tally on the left, the reached point on the route map on the right
+    const lx = (w - 320) / 2
+    shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
+    write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
+    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 270, 34, magenta, 'center')
+    if (t - memo.phaseAt > 1.5) write(c, 'TRIGGER で店頭へ', lx, 400, 26, white, 'center')
+    const reached = Math.min(course.length, r?.distance ?? view.s)
+    const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
+    frame(c, w - 20 - 300, 28, 300, 456, color)
+    pair(c, '到達点', 'REACHED ' + (reached / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
+    drawRouteMap(c, w - 20 - 300 + 5, 60, 290, 418, course, { s: reached, next: passed }, t, { labels: 'all', size: 15 })
     return
   }
   const signal = clamp01(view.signal ?? 1)
@@ -1457,6 +1460,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   ar(() => {
     wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
     chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)
+    // Under the wallet and the chain, above the radio line
+    mapPanel(c, w - 20 - 300, 268, 300, 182, view, course, t, 'current', 18)
   })
   bustRing(c, w / 2, 250, 60, view, t)
   ar(() => popupStack(c, w / 2, 128, view, 2, 28))

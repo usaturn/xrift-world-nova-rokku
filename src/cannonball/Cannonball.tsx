@@ -45,14 +45,17 @@ const inputStale = 250
 /** Development only: &nosit skips sit() to try the board-by-hand fallback */
 const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
-/** Development URL options: ?cannonball=<section id or s> starts there, &seed=<n> fixes the dice */
+/** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice */
 function devOptions() {
   if (!import.meta.env.DEV) return {}
   const query = new URLSearchParams(window.location.search)
   const at = query.get('cannonball')
   const seed = query.get('seed')
   const section = course.sections.find((s) => s.id === at)
-  const from = section ? section.start : at && !Number.isNaN(Number(at)) ? Number(at) : undefined
+  // Added by limits: an event kind (and its ordinal, e.g. limits2) starts 220 m before that event.
+  const [, kind, nth] = /^([a-zA-Z]+)(\d*)$/.exec(at ?? '') ?? []
+  const event = section ? undefined : course.events.filter((e) => e.kind === kind)[Number(nth || 1) - 1]
+  const from = section ? section.start : event ? Math.max(0, event.start - 220) : at && !Number.isNaN(Number(at)) ? Number(at) : undefined
   let state = seed && !Number.isNaN(Number(seed)) ? Number(seed) >>> 0 : null
   // mulberry32
   const random =

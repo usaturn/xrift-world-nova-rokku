@@ -14,7 +14,7 @@ export const courseOrigin: Point = [6000, 0, 0]
 // Constants that the rules (core) and the overlays (hud) must agree on
 // ---------------------------------------------------------------------------
 
-export type CarKind = 'compact' | 'sedan' | 'limo' | 'truck' | 'armored' | 'bike' | 'police'
+export type CarKind = 'compact' | 'sedan' | 'limo' | 'truck' | 'armored' | 'bike' | 'police' | 'limits'
 
 /** Body size in meters: length along -Z, width without mirrors, height. Matches public/cannonball/*.glb */
 export const carSize: Record<CarKind | 'player', { length: number; width: number; height: number }> = {
@@ -25,6 +25,8 @@ export const carSize: Record<CarKind | 'player', { length: number; width: number
   armored: { length: 5.6, width: 2.3, height: 2.56 },
   bike: { length: 2.3, width: 0.85, height: 1.25 },
   police: { length: 4.9, width: 2.2, height: 1.63 },
+  /** Added by limits: the street gang LIMITS' monster car (public/cannonball/limits.glb, limits-b.glb; the head's car is 5.8 m) */
+  limits: { length: 4.9, width: 2.2, height: 2.1 },
   player: { length: 4.3, width: 1.9, height: 1.07 },
 }
 
@@ -93,7 +95,7 @@ export type RoadFrame = { x: number; y: number; z: number; yaw: number }
 /** Street DAK gate across all lanes: adds `bonus` seconds, banks the held cash and repairs the car */
 export type Checkpoint = { s: number; bonus: number }
 
-export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchlight' | 'roadblock' | 'rival' | 'goldTruck'
+export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchlight' | 'roadblock' | 'rival' | 'goldTruck' | 'limits'
 
 /**
  * A scripted stretch of road. core spawns its cars, course builds its structures, hud warns about it.
@@ -154,7 +156,8 @@ export function roadPoint(course: Course, s: number, x: number, up: number, fram
 // ---------------------------------------------------------------------------
 
 /** What a car is doing. 'down' = taken down and spinning out */
-export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down'
+/** 'limits' (added by limits): a LIMITS gang car harassing the player */
+export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down' | 'limits'
 
 export type Car = {
   id: number
@@ -184,6 +187,28 @@ export type Car = {
   full: number
   /** Already skimmed once (a car can be skimmed only once; tethers still work) */
   skimmed: boolean
+  /** Added by limits: the car rides with the street gang LIMITS ('head' = the leader with the gold eye) */
+  gang?: 'member' | 'head'
+}
+
+/** Added by limits: the LIMITS gang event, while it runs and for a few seconds after it ends */
+export type GangView = {
+  /**
+   * 'approach' the pack closes in from behind, 'harass' it tailgates and leans on the player.
+   * Endings: 'shaken' outrun, 'crushed' every member taken down or emptied, 'toll' the player gave in, 'bored' it left
+   */
+  phase: 'approach' | 'harass' | 'shaken' | 'crushed' | 'toll' | 'bored'
+  /** 0..1: how hard the pack is leaning on the player; at 1 it takes its toll */
+  pressure: number
+  /** Members still on the player, and how many came */
+  left: number
+  count: number
+  /** The head (gold eye) rides with this pack */
+  head: boolean
+  /** Seconds since the phase began */
+  age: number
+  /** Copper won (endings 'shaken' / 'crushed') or lost ('toll') */
+  amount: number
 }
 
 export type Phase = 'boarding' | 'countdown' | 'race' | 'goal' | 'wrecked' | 'busted' | 'timeup' | 'quit'
@@ -331,4 +356,6 @@ export interface RunView {
   stats: RunStats
   /** Added by hud (optional): seconds left to board before the run is called off, shown while 'boarding' */
   boardLeft?: number
+  /** Added by limits: the LIMITS gang event, or null */
+  limits?: GangView | null
 }

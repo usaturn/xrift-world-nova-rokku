@@ -121,6 +121,8 @@ type Voices = {
   wind: { filter: BiquadFilterNode; gain: GainNode }
   siren: { tone: OscillatorNode; gain: GainNode; pan: StereoPannerNode }
   bus: { gain: GainNode; filter: BiquadFilterNode }
+  /** Added by limits: the LIMITS pack's open exhausts, panned toward the nearest member */
+  pack: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
   music: Record<Track, { buffer: AudioBuffer | null; source: AudioBufferSourceNode | null; gain: GainNode }>
   started: Set<AudioScheduledSourceNode>
 }
@@ -214,7 +216,24 @@ export function useDriveAudio(enabled: boolean) {
     busFilter.frequency.value = 20000
     busFilter.connect(out)
     const busGain = gain(1, busFilter)
-    for (const node of [low, high, roar, wind, tone, lfo]) {
+    // LIMITS pack: two detuned sawtooths, a lowpass that opens as they close in, a slow wobble on the pitch.
+    const packPan = ctx.createStereoPanner()
+    const packGain = gain(0, packPan)
+    packPan.connect(out)
+    const packFilter = ctx.createBiquadFilter()
+    packFilter.type = 'lowpass'
+    packFilter.frequency.value = 300
+    packFilter.Q.value = 4
+    packFilter.connect(packGain)
+    const packLow = ctx.createOscillator()
+    packLow.type = 'sawtooth'
+    packLow.frequency.value = 52
+    const packHigh = ctx.createOscillator()
+    packHigh.type = 'sawtooth'
+    packHigh.frequency.value = 79
+    packLow.connect(packFilter)
+    packHigh.connect(packFilter)
+    for (const node of [low, high, roar, wind, tone, lfo, packLow, packHigh]) {
       node.start()
       started.add(node)
     }
@@ -226,6 +245,7 @@ export function useDriveAudio(enabled: boolean) {
       wind: { filter: windFilter, gain: windGain },
       siren: { tone, gain: sirenGain, pan },
       bus: { gain: busGain, filter: busFilter },
+      pack: { low: packLow, high: packHigh, filter: packFilter, gain: packGain, pan: packPan },
       music: { run: { buffer: null, source: null, gain: gain(0, busGain) }, final: { buffer: null, source: null, gain: gain(0, busGain) } },
       started,
     }
@@ -359,6 +379,64 @@ export function useDriveAudio(enabled: boolean) {
           note([55, 42, 0.12, 0.15, 0.18, 'sine'])
         }
       }
+      // LIMITS: a two-tone horn, a revving roar, the arrival (horns over a roar) and the toll (a jeering fall).
+      const horn = (at: number, length: number, side: number, pitch = 1) => {
+        const pan = ctx.createStereoPanner()
+        pan.pan.value = side
+        const shape = ctx.createBiquadFilter()
+        shape.type = 'bandpass'
+        shape.frequency.value = 900
+        shape.Q.value = 0.8
+        const gain = ctx.createGain()
+        const t = t0 + at
+        gain.gain.setValueAtTime(0, t)
+        gain.gain.linearRampToValueAtTime(0.09, t + 0.015)
+        gain.gain.setValueAtTime(0.09, t + length - 0.05)
+        gain.gain.linearRampToValueAtTime(0, t + length)
+        for (const f of [349, 440]) {
+          const voice = ctx.createOscillator()
+          voice.type = 'sawtooth'
+          voice.frequency.value = f * pitch
+          play(voice, [gain, shape, pan], t, t + length)
+        }
+      }
+      const rev = (side: number, from = 70, to = 230, length = 0.9) => {
+        const pan = ctx.createStereoPanner()
+        pan.pan.value = side
+        const shape = ctx.createBiquadFilter()
+        shape.type = 'lowpass'
+        shape.frequency.setValueAtTime(400, t0)
+        shape.frequency.exponentialRampToValueAtTime(2400, t0 + length * 0.7)
+        const gain = ctx.createGain()
+        gain.gain.setValueAtTime(0, t0)
+        gain.gain.linearRampToValueAtTime(0.11, t0 + 0.06)
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + length)
+        for (const detune of [0, 7]) {
+          const voice = ctx.createOscillator()
+          voice.type = 'sawtooth'
+          voice.frequency.setValueAtTime(from + detune, t0)
+          voice.frequency.exponentialRampToValueAtTime(to + detune, t0 + length * 0.6)
+          voice.frequency.exponentialRampToValueAtTime(to * 0.7, t0 + length)
+          play(voice, [gain, shape, pan], t0, t0 + length)
+        }
+        burst('lowpass', 1800, 300, length * 0.8, 0.12, side)
+      }
+      const side = Math.max(-1, Math.min(1, strength ?? 0)) * 0.8
+      if (name === 'honk') horn(0, 0.32, side, Math.random() < 0.5 ? 1 : 1.12)
+      if (name === 'roar') rev(side)
+      if (name === 'limits') {
+        rev(0, 55, 260, 1.4)
+        horn(0.25, 0.18, -0.6)
+        horn(0.5, 0.18, 0.6, 1.12)
+        horn(0.75, 0.55, 0)
+      }
+      if (name === 'toll') {
+        note([660, 330, 0.5, 0.06, 0, 'square'])
+        note([520, 260, 0.6, 0.05, 0.15, 'square'])
+        horn(0.5, 0.15, -0.5)
+        horn(0.7, 0.15, 0.5)
+        horn(0.9, 0.4, 0, 1.12)
+      }
       if (name === 'pass') {
         const side = Math.max(-1, Math.min(1, strength ?? 0))
         const level = 0.04 + 0.12 * Math.abs(side)
@@ -415,6 +493,25 @@ export function useDriveAudio(enabled: boolean) {
       }
       voices.siren.gain.gain.setTargetAtTime(ended ? 0 : near * near * 0.06, t, 0.15)
       voices.siren.pan.pan.setTargetAtTime(side, t, 0.1)
+      // LIMITS pack: the nearest member within 120 m.
+      let gang = 0,
+        gangSide = 0
+      for (const car of run.cars) {
+        if (!car.active || !car.gang || car.role === 'down') continue
+        const d = Math.hypot(car.s - view.s, car.x - view.x)
+        const loud = Math.max(0, 1 - d / 120)
+        if (loud > gang) {
+          gang = loud
+          gangSide = Math.max(-1, Math.min(1, (car.x - view.x) / 6))
+        }
+      }
+      const pack = voices.pack
+      const wobble = 1 + 0.06 * Math.sin(t * 5.3) + 0.03 * Math.sin(t * 13.1)
+      pack.low.frequency.setTargetAtTime(48 * wobble * (1 + gang * 0.3), t, 0.05)
+      pack.high.frequency.setTargetAtTime(73 * wobble * (1 + gang * 0.3), t, 0.05)
+      pack.filter.frequency.setTargetAtTime(250 + gang * 1100, t, 0.1)
+      pack.gain.gain.setTargetAtTime(ended ? 0 : gang * gang * 0.12, t, 0.15)
+      pack.pan.pan.setTargetAtTime(gangSide * 0.8, t, 0.1)
       // Music: the final track from s 8600 or after 3 s at heat 4+; back only after 10 s calm before 8600.
       box.hot = view.heat >= 4 ? box.hot + dt : 0
       box.cool = view.s < finalFrom && view.heat < 2.5 ? box.cool + dt : 0

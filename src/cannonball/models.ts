@@ -9,7 +9,58 @@ import type { CarKind } from './types'
 
 /** Props from public/cannonball/props/ used by the game itself (not the scenery) */
 export type Prop = 'blackcar' | 'apc' | 'cash' | 'case' | 'drone'
-export type ModelName = CarKind | 'player' | Prop
+/** The street gang LIMITS' vehicles (added by limits): two member cars, the head's car and the bike */
+export type GangModel = 'limits' | 'limits-b' | 'limits-head' | 'limits-bike'
+export type ModelName = CarKind | 'player' | Prop | GangModel
+
+/** Which LIMITS model a gang car uses: members alternate the coupe and the pickup */
+export function gangModel(car: { kind: CarKind; gang?: 'member' | 'head'; id: number }): GangModel {
+  if (car.kind === 'bike') return 'limits-bike'
+  if (car.gang === 'head') return 'limits-head'
+  return car.id % 2 ? 'limits-b' : 'limits'
+}
+
+/**
+ * Where things sit on each LIMITS model (car group coordinates, -Z forward, meters; see the meshy2 report):
+ * body height, head- and tail-lamp spots [x, y, z], the flat spot for the LIMITS plate [y, z], half the body width
+ */
+export const gangLooks: Record<
+  GangModel,
+  { length: number; height: number; head: [number, number, number][]; tail: [number, number, number][]; plate: [number, number]; half: number }
+> = {
+  limits: {
+    length: 4.9,
+    height: 2.1,
+    head: [[-0.5, 0.55, -2.25], [0.5, 0.55, -2.25]],
+    tail: [[-0.86, 0.85, 2.15], [0.86, 0.85, 2.15]],
+    plate: [1.0, 2.2],
+    half: 1.0,
+  },
+  'limits-b': {
+    length: 5.0,
+    height: 2.6,
+    head: [[-0.6, 0.65, -2.4], [0.6, 0.65, -2.4]],
+    tail: [[-0.62, 1.0, 1.52], [0.62, 1.0, 1.52]],
+    plate: [0.9, 1.53],
+    half: 1.0,
+  },
+  'limits-head': {
+    length: 5.8,
+    height: 2.3,
+    head: [[-0.55, 0.55, -2.75], [0.55, 0.55, -2.75]],
+    tail: [[-0.7, 0.8, 2.3], [0.7, 0.8, 2.3]],
+    plate: [1.0, 2.3],
+    half: 1.0,
+  },
+  'limits-bike': {
+    length: 2.5,
+    height: 1.43,
+    head: [[0, 0.68, -1.05]],
+    tail: [[0.12, 0.72, 1.0]],
+    plate: [0.55, 1.05],
+    half: 0.28,
+  },
+}
 
 /** First mesh of the GLB (baked), and the whole scene for single-instance props with several parts */
 export type Model = { geometry: T.BufferGeometry; material: T.Material; loaded: boolean; scene: T.Object3D | null }
@@ -25,7 +76,7 @@ const isProp = (name: ModelName): name is Prop => name in props
 
 type Look = { length: number; width: number; height: number; paint: string; glass: string; cabin: [number, number] }
 // Cabin = [start, end] as fractions of the length from the front.
-const looks: Record<CarKind | 'player', Look> = {
+const looks: Record<CarKind | 'player' | GangModel, Look> = {
   player: { length: 4.3, width: 1.95, height: 1.07, paint: '#15161d', glass: '#ff5a2a', cabin: [0.42, 0.62] },
   compact: { length: 3.4, width: 1.8, height: 1.7, paint: '#d8c7a6', glass: '#24323e', cabin: [0.2, 0.85] },
   sedan: { length: 4.8, width: 2.0, height: 1.3, paint: '#c9cdd6', glass: '#1d2b3a', cabin: [0.3, 0.78] },
@@ -34,21 +85,26 @@ const looks: Record<CarKind | 'player', Look> = {
   armored: { length: 5.6, width: 2.3, height: 2.5, paint: '#545a60', glass: '#1a2026', cabin: [0.1, 0.4] },
   bike: { length: 2.3, width: 0.7, height: 1.2, paint: '#e6edf2', glass: '#3fd2ff', cabin: [0.3, 0.55] },
   police: { length: 4.9, width: 2.2, height: 1.6, paint: '#16171c', glass: '#1a2230', cabin: [0.3, 0.75] },
+  limits: { length: 4.9, width: 2.2, height: 1.5, paint: '#101208', glass: '#9dff1a', cabin: [0.45, 0.7] },
+  'limits-b': { length: 5.0, width: 2.2, height: 1.8, paint: '#101208', glass: '#9dff1a', cabin: [0.3, 0.55] },
+  'limits-head': { length: 5.8, width: 2.3, height: 1.5, paint: '#14110a', glass: '#ffc83a', cabin: [0.45, 0.7] },
+  'limits-bike': { length: 2.5, width: 0.7, height: 1.2, paint: '#101208', glass: '#9dff1a', cabin: [0.3, 0.55] },
 }
 
-function stand(kind: CarKind | 'player') {
+function stand(kind: CarKind | 'player' | GangModel) {
   const { length, width, height, paint, glass, cabin } = looks[kind]
   const b = new Batch()
   const body = kind === 'truck' || kind === 'armored' || kind === 'compact' ? height * 0.75 : height * 0.55
-  const lift = kind === 'bike' ? 0.3 : 0.25
+  const lift = kind === 'bike' || kind === 'limits-bike' ? 0.3 : 0.25
   // Front is -Z, rear +Z, ground at y = 0.
   b.box(0, lift + (body - lift) / 2, 0, width, body - lift, length, paint)
   const z0 = -length / 2 + cabin[0] * length,
     z1 = -length / 2 + cabin[1] * length
   b.box(0, body + (height - body) / 2, (z0 + z1) / 2, width * 0.86, height - body, z1 - z0, glass)
-  for (const sx of kind === 'bike' ? [0] : [-1, 1])
+  const bike = kind === 'bike' || kind === 'limits-bike'
+  for (const sx of bike ? [0] : [-1, 1])
     for (const sz of [-1, 1])
-      b.box(sx * (width / 2 - 0.12), 0.33, sz * length * 0.32, kind === 'bike' ? 0.14 : 0.26, 0.66, 0.66, '#0b0b0e')
+      b.box(sx * (width / 2 - 0.12), 0.33, sz * length * 0.32, bike ? 0.14 : 0.26, 0.66, 0.66, '#0b0b0e')
   return b.finish()
 }
 

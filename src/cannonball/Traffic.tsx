@@ -6,12 +6,12 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
 import { course } from './course'
-import { glowTexture, useModel } from './models'
+import { gangLooks, gangModel, glowTexture, useModel, type GangModel } from './models'
 import type { Run, Vehicle } from './run'
 import { carSize, roadPoint, type CarKind, type RoadFrame } from './types'
 
-type Fleet = CarKind | 'blackcar'
-const kindList: Fleet[] = ['compact', 'sedan', 'limo', 'truck', 'armored', 'bike', 'police', 'blackcar']
+type Fleet = CarKind | 'blackcar' | GangModel
+const kindList: Fleet[] = ['compact', 'sedan', 'limo', 'truck', 'armored', 'bike', 'police', 'blackcar', 'limits', 'limits-b', 'limits-head', 'limits-bike']
 const capacity = 56
 const lampCapacity = capacity * 4
 
@@ -24,8 +24,9 @@ const lampSpot: Record<CarKind, { y: number; x: number; size: number }> = {
   armored: { y: 0.9, x: 0.4, size: 0.5 },
   bike: { y: 0.75, x: 0, size: 0.35 },
   police: { y: 0.65, x: 0.4, size: 0.45 },
+  limits: { y: 0.4, x: 0.39, size: 0.5 },
 }
-const heights: Record<CarKind, number> = { compact: 1.6, sedan: 1.0, limo: 1.0, truck: 1.6, armored: 1.4, bike: 0.9, police: 1.05 }
+const heights: Record<CarKind, number> = { compact: 1.6, sedan: 1.0, limo: 1.0, truck: 1.6, armored: 1.4, bike: 0.9, police: 1.05, limits: 2.1 }
 const roofs = Object.fromEntries(Object.entries(carSize).map(([kind, size]) => [kind, size.height])) as Record<CarKind, number>
 
 const tail = new T.Color('#ff1a2e'),
@@ -35,7 +36,12 @@ const tail = new T.Color('#ff1a2e'),
   blue = new T.Color('#2a60ff').multiplyScalar(2.2),
   amber = new T.Color('#ffa020').multiplyScalar(1.6),
   gold = new T.Color('#ffd040').multiplyScalar(1.4),
-  dark = new T.Color(0.05, 0.05, 0.1)
+  dark = new T.Color(0.05, 0.05, 0.1),
+  // LIMITS: toxic yellow-green xenon headlights (flashed to pass), the head's gold eye, exhaust flames
+  xenon = new T.Color('#e4ff9a').multiplyScalar(1.6),
+  acid = new T.Color('#a8ff1e').multiplyScalar(1.5),
+  eye = new T.Color('#ffc02a').multiplyScalar(2),
+  flame = new T.Color('#ff8a1e').multiplyScalar(1.4)
 // Instance colors multiply the model's texture.
 const paints = {
   plain: new T.Color(1, 1, 1),
@@ -45,6 +51,7 @@ const paints = {
   escort: new T.Color(1, 1, 1),
   armoredUnit: new T.Color('#8a9096'),
   narukami: new T.Color('#7f8f58'),
+  limits: new T.Color(1, 1, 1),
 }
 
 function Fleet({ kind, meshes }: { kind: Fleet; meshes: MutableRefObject<Partial<Record<Fleet, T.InstancedMesh>>> }) {
@@ -110,7 +117,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
       }
       for (const car of run.cars as Vehicle[]) {
         if (!car.active) continue
-        const fleet: Fleet = car.paint === 'escort' ? 'blackcar' : car.kind
+        const fleet: Fleet = car.gang ? gangModel(car) : car.paint === 'escort' ? 'blackcar' : car.kind
         const mesh = meshes.current[fleet]
         if (!mesh) continue
         roadPoint(course, car.s, car.x, 0, frame, point)
@@ -133,13 +140,29 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         const size = carSize[car.kind]
         const spot = lampSpot[car.kind]
         const behind = car.s < run.view.s - 1
+        const speeding = car.speed > speeds[car.id] + 0.02
         const braking = car.speed < speeds[car.id] - 0.05 || car.speed < 1
         speeds[car.id] = car.speed
         const z = behind ? -size.length / 2 - 0.05 : size.length / 2 + 0.05
         const y = heights[car.kind] * spot.y
         const tint = behind ? head : braking ? brake : tail
         const sides = spot.x === 0 ? [0] : [-1, 1]
-        for (const side of sides) addLamp(side * size.width * spot.x, y, z, spot.size * (behind ? 1.3 : 1), tint)
+        if (car.gang) {
+          // LIMITS: flash the headlights at the player (bursts of passing), gold eye on the head, flames when roaring.
+          const look = gangLooks[gangModel(car)]
+          const on = car.role === 'limits' && car.job >= 0 && car.met
+          const passing = on && Math.floor(t * 0.9 + car.id * 0.37) % 2 === 0 && Math.floor(t * 10 + car.id) % 3 !== 0
+          if (behind) for (const [x, ly, lz] of look.head) addLamp(x, ly, lz - 0.05, passing ? 2.6 : 0.7, passing ? xenon : acid)
+          else for (const [x, ly, lz] of look.tail) addLamp(x, ly, lz + 0.05, 0.55, braking ? brake : tail)
+          if (car.gang === 'head') {
+            const pulse = 0.6 + 0.4 * Math.sin(t * 6)
+            addLamp(0, 0.5, -look.length / 2 + 0.12, 1.1 * pulse + (passing ? 0.8 : 0), eye)
+            addLamp(0, look.height + 0.35, 0.3, 0.9 * pulse, eye)
+          }
+          if (!behind && (speeding || car.job === -2) && Math.random() < 0.7)
+            for (const side of car.kind === 'bike' ? [0.15] : [-0.55, 0.55])
+              addLamp(side, 0.42, look.length / 2 + 0.25, 0.45 + Math.random() * 0.5, Math.random() < 0.5 ? flame : acid)
+        } else for (const side of sides) addLamp(side * size.width * spot.x, y, z, spot.size * (behind ? 1.3 : 1), tint)
         // Indicators: amber at the corners on the side the car is moving to.
         if (car.blink !== 0 && Math.floor(t * 3) % 2 === 0) {
           const x = car.blink * size.width * 0.5

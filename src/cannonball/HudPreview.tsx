@@ -69,6 +69,7 @@ const purse: Record<CarKind, [number, number]> = {
   armored: [60, 90],
   bike: [1, 3],
   police: [0, 0],
+  limits: [14, 22],
 }
 const paint: Record<CarKind, string> = {
   compact: '#3b6fd0',
@@ -78,6 +79,7 @@ const paint: Record<CarKind, string> = {
   armored: '#7a2a20',
   bike: '#d03b6b',
   police: '#e8eef8',
+  limits: '#b6ff1f',
 }
 const grades: [Grade, number][] = [
   ['D', 0],
@@ -282,7 +284,8 @@ function createRun(s0: number, ending: Ending) {
       earned,
       penalty: held - kept,
       reason,
-      distance: travel,
+      // Like run.ts: the distance from the start, so the result map marks the right spot
+      distance: reason === 'goal' ? course.length : Math.min(course.length, Math.round(s0 + travel)),
       snatches: view.stats.skims + view.stats.tethers,
       best,
       bonus,

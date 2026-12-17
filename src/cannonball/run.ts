@@ -14,6 +14,7 @@ import {
   type Checkpoint,
   type Course,
   type CourseEvent,
+  type GangView,
   type Grade,
   type Look,
   type Phase,
@@ -54,6 +55,11 @@ export type Cue =
   // Added by core: a car swishing past (strength = side, -1 left .. 1 right) and a jamming burst
   | 'pass'
   | 'jam'
+  // Added by limits: the gang shows up, a horn (strength = side), an engine roar (side), the toll is taken
+  | 'limits'
+  | 'honk'
+  | 'roar'
+  | 'toll'
 
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
@@ -109,6 +115,45 @@ export const tuning = {
   wideSkim: 2.4,
   /** Scales every payout. Lower it if the shared bank fills too fast (spec 2.16) */
   payoutScale: 1,
+  /** The street gang LIMITS (added by limits) */
+  limits: {
+    /** m/s: the pack's top speed (nitro outruns it, full throttle does not), the leaving roar, accel / brake (m/s²) */
+    top: 75,
+    leave: 84,
+    /** m/s: catching up when left behind, and while the player burns nitro */
+    chase: 80,
+    boosted: 72,
+    accel: 7,
+    brake: 14,
+    /** Tailgating gap (m, bumper to bumper) and seconds between nudges */
+    gap: 1.6,
+    nudge: [3.5, 6] as [number, number],
+    /** A member this far behind (m) for `lose` seconds gives up; before it has met the player, `far` */
+    shake: 40,
+    far: 150,
+    lose: 1.2,
+    /** Seconds of harassment before the pack gets bored and leaves */
+    harass: 32,
+    /** Pressure per second with one member on the player, per extra member, falling when none is close */
+    rise: 0.05,
+    extra: 0.03,
+    fall: 0.1,
+    /** Pressure per nudge from behind, per side bump, per ram while tethered */
+    bump: 0.07,
+    side: 0.05,
+    ram: 0.04,
+    /** Share of the held copper the pack takes when pressure reaches 1 (at least tollMin), and the damage */
+    toll: 0.4,
+    tollMin: 6,
+    tollDamage: 0.12,
+    /** Closing speed (m/s) at which a tailgater rear-ending a braking player wrecks itself, or one hitting traffic */
+    brakeCheck: 7,
+    smash: 8,
+    /** Shoves from the player that knock a member out */
+    dents: 3,
+    /** Heat per second while the pack is on the player (the noise draws Black Hound) */
+    heat: 0.03,
+  },
 }
 
 /** Kept for the renderers: top speeds in m/s */
@@ -136,6 +181,7 @@ export const kinds: Record<CarKind, KindSpec> = {
   armored: { speed: [26, 26], cash: [40, 40], skim: 0, drain: 8, tetherHeat: 0.4, steer: 1.4 },
   bike: { speed: [32, 40], cash: [1, 3], skim: 1, drain: 4, tetherHeat: 0.1, steer: 4.5 },
   police: { speed: [28, 32], cash: [0, 0], skim: 0, drain: 0, tetherHeat: 0, steer: 5.5 },
+  limits: { speed: [60, 66], cash: [14, 22], skim: 3, drain: 10, tetherHeat: 0.1, steer: 5 },
 }
 
 /** Police tiers: Black Hound highway patrol, armored unit, N◎VA army Narukami */
@@ -148,7 +194,7 @@ const levelNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '
 /** Pursuers allowed at each wanted level */
 const pursuitCap = [0, 1, 2, 2, 3, 3]
 
-type Traffic = Exclude<CarKind, 'police'>
+type Traffic = Exclude<CarKind, 'police' | 'limits'>
 type Zone = { density: number; pace: number; mix: Record<Traffic, number>; patrol: number }
 const mix = (compact: number, sedan: number, limo: number, truck: number, armored: number, bike: number) => ({
   compact,
@@ -195,10 +241,12 @@ const defaults = {
     { kind: 'tutorial', start: 0, end: 1400 },
     { kind: 'bikes', start: 2200, end: 2800 },
     { kind: 'fortress', start: 3650, end: 4150 },
+    { kind: 'limits', start: 4400, end: 5300 },
     { kind: 'convoy', start: 5500, end: 6900 },
     { kind: 'searchlight', start: 5900, end: 6500 },
     { kind: 'roadblock', start: 6000, end: 6700 },
     { kind: 'rival', start: 7100, end: 8700 },
+    { kind: 'limits', start: 7150, end: 8700 },
     { kind: 'searchlight', start: 9300, end: 9900 },
     { kind: 'roadblock', start: 9400, end: 10100 },
     { kind: 'goldTruck', start: 11000, end: 11900 },
@@ -279,7 +327,7 @@ export function towers(event: CourseEvent) {
 // ---------------------------------------------------------------------------
 
 /** How a car is painted (InstancedMesh color): escorts black, military trucks olive, the gold truck gold */
-export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial'
+export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits'
 
 export type Vehicle = Car & {
   length: number
@@ -316,6 +364,19 @@ export type Vehicle = Car & {
   /** Payout factor (gold truck 2) and tether limit (s) */
   pay: number
   limit: number
+  /**
+   * LIMITS: 0 tailgates, 1 rides alongside leaning in, 2 cuts in ahead and brake-checks, 3 hangs back (the head),
+   * -1 drops back beaten or shaken off, -2 roars away ahead, -3 out of the event
+   */
+  job: number
+  /** LIMITS: step within the job, seconds in it, seconds to the next horn */
+  stage: number
+  timer: number
+  honk: number
+  /** LIMITS: seconds spent far behind, whether it has reached the player, shoves taken from the player */
+  lost: number
+  met: boolean
+  dents: number
 }
 
 export type Loot = { car: number; kind: 'cash' | 'case'; count: number; id: number }
@@ -403,6 +464,13 @@ export function createRun(
     paint: 'plain',
     pay: 1,
     limit: tuning.tether.limit,
+    job: 0,
+    stage: 0,
+    timer: 0,
+    honk: 0,
+    lost: 0,
+    met: false,
+    dents: 0,
   }))
   const view: RunView = {
     phase: 'boarding',
@@ -439,6 +507,7 @@ export function createRun(
     radio: null,
     hint: null,
     stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
+    limits: null,
   }
   let skipped = false
   const run: Run = {
@@ -485,6 +554,21 @@ export function createRun(
   let droneX = 0
   let endSpeed = 0
   let snatchHint = false
+  // LIMITS: the pack on the player (one at a time), whether the head was beaten, horn spacing
+  type Pack = {
+    event: CourseEvent
+    members: Vehicle[]
+    first: boolean
+    head: Vehicle | null
+    defeated: number
+    pressure: number
+    phase: GangView['phase']
+    age: number
+    amount: number
+  }
+  let pack: Pack | null = null
+  let headDown = false
+  let honkClock = 0
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
   const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
   const radioSaid = new Set<RadioKey>()
@@ -616,6 +700,10 @@ export function createRun(
     car.paint = kind === 'truck' && course.sectionAt(s).id === 'base' && random() < 0.6 ? 'military' : 'plain'
     car.pay = 1
     car.limit = kind === 'armored' ? tuning.tether.long : tuning.tether.limit
+    car.gang = undefined
+    car.job = car.stage = car.timer = car.lost = car.dents = 0
+    car.honk = between([1, 3])
+    car.met = false
     // Half the bikes ride the lane line.
     if (kind === 'bike' && random() < 0.5) car.x += course.laneWidth * 0.5 * (lane === course.lanes - 1 ? -1 : 1)
     return car
@@ -1111,10 +1199,11 @@ export function createRun(
           } else {
             view.speed *= 0.93
             view.comboTime = Math.max(0, view.comboTime - 1)
-            hurt(0.04, false)
+            hurt(car.role === 'limits' ? 0.02 : 0.04, false)
             emit('bump')
           }
           if (playerPushed) addHeat(police ? 0.3 : 0.05)
+          if (car.role === 'limits') shoved(car, playerPushed)
         }
       } else if (dx > 0) {
         // Rear-ended the car ahead.
@@ -1129,7 +1218,12 @@ export function createRun(
           hurt((0.06 + 0.004 * impact) * (view.boosting ? 1.5 : 1), true)
           emit('crash', impact)
           addHeat(police ? 0.3 : 0.05)
+          if (car.role === 'limits' && pack) pack.pressure += tuning.limits.bump
         }
+      } else if (car.role === 'limits' && car.job >= 0) {
+        // A LIMITS tailgater nudging the bumper, or ploughing into a brake check.
+        view.s = car.s + halfL
+        rammed(car, car.speed - view.speed, racing)
       } else {
         // Hit from behind.
         view.s = car.s + halfL
@@ -1157,6 +1251,25 @@ export function createRun(
           break
         }
         cop.speed = Math.min(cop.speed, other.speed - 1)
+      }
+    }
+    // LIMITS members plough into traffic they did not see coming (the player swerved round it at the last moment).
+    for (const member of cars) {
+      if (!member.active || member.role !== 'limits') continue
+      for (const other of cars) {
+        if (!other.active || other === member || other.role === 'down' || other.gang) continue
+        const dx = other.s - member.s
+        if (dx <= 0 || dx >= (other.length + member.length) / 2) continue
+        if (Math.abs(other.x - member.x) >= (other.width + member.width) / 2 - 0.2) continue
+        // Only a member the player has blinded (a tailgater who saw nothing past the player's tail) or just shoved
+        // smashes into it; the others are skilled enough to get away with being held up.
+        if (member.met && member.react > 0 && member.speed - other.speed > gangTune.smash) {
+          other.speed = Math.max(0, other.speed - 6)
+          crush(member, 'SMASHED')
+          break
+        }
+        member.speed = Math.min(member.speed, other.speed - 1)
+        member.x += Math.sign(member.x - other.x || 1) * 0.08
       }
     }
     threat(dt)
@@ -1301,7 +1414,11 @@ export function createRun(
     if (tutorial === 1) tutorial = 2
     // How the car reacts (spec 2.14)
     car.base = car.speed
-    if (car.kind === 'compact') car.react = 2
+    if (car.gang) {
+      // A LIMITS member does not take it lying down: it rams back.
+      car.ram = 1.1
+      emit('honk', Math.sign(car.x - view.x))
+    } else if (car.kind === 'compact') car.react = 2
     else if (car.kind === 'limo' || car.kind === 'bike') car.react = car.limit + 1
     else if (car.kind === 'sedan') {
       const direction = view.x < car.x ? 1 : -1
@@ -1349,17 +1466,18 @@ export function createRun(
       gap > reach.tetherBreak
     )
       return release()
-    // Armored transports ram the player every 2 s while hooked.
-    if (car.kind === 'armored') {
+    // Armored transports ram the player every 2 s while hooked, LIMITS members every 1.5 s.
+    if (car.kind === 'armored' || car.gang) {
       car.ram -= dt
       if (car.ram <= 0) {
-        car.ram = 2
+        car.ram = car.gang ? 1.5 : 2
         car.x += Math.sign(view.x - car.x) * 0.6
         if (gap <= 1.5) {
           view.x += Math.sign(view.x - car.x) * 1.5
           run.car.lat = Math.sign(view.x - car.x) * 4
-          hurt(0.06, false)
-          popup('crash', 'RAM', '輸送車の体当たり')
+          hurt(car.gang ? 0.04 : 0.06, false)
+          popup('crash', 'RAM', car.gang ? 'LIMITS の体当たり' : '輸送車の体当たり')
+          if (car.gang && pack) pack.pressure += tuning.limits.ram
           emit('bump')
         }
       }
@@ -1403,7 +1521,8 @@ export function createRun(
       popup('jackpot', `JACKPOT +${paid} C`, '紅蓮の輸送車を空にした', car.id)
       emit('jackpot')
       fling(car, 'case', 4)
-    } else {
+    } else if (car.gang) emptied(car)
+    else {
       popup('bonus', 'EMPTY', undefined, car.id)
       emit('empty')
       if (car.role === 'gold') fling(car, 'case', 2)
@@ -1482,6 +1601,11 @@ export function createRun(
           popup('warning', 'SEARCHLIGHT', '発見された')
           emit('heat', Math.floor(view.heat))
         })
+      } else if (kind === 'limits') {
+        if (event.state === 0 && view.phase === 'race' && view.s >= start && !pack) {
+          event.state = 1
+          startPack(event)
+        } else if (event.state === 0 && view.s > end) event.state = 9
       } else if (kind === 'roadblock') roadblock(event)
       else if (kind === 'goldTruck') {
         if (event.state === 0 && view.s >= start - 300) {
@@ -1516,8 +1640,9 @@ export function createRun(
       const openX = course.laneX(event.lane)
       // Pursuers through a closed lane hit the barricade, also the ones following the player through it.
       for (const car of cars)
-        if (car.active && car.role === 'pursuit' && car.s >= line - 1 && car.s - car.speed * 0.05 < line && Math.abs(car.x - openX) > event.width / 2)
-          takedown(car)
+        if (car.active && (car.role === 'pursuit' || car.role === 'limits') && car.s >= line - 1 && car.s - car.speed * 0.05 < line && Math.abs(car.x - openX) > event.width / 2)
+          if (car.role === 'limits') crush(car, 'BARRICADE')
+          else takedown(car)
     }
     if (event.state === 1) {
       if (view.roadblock) view.roadblock.s = line
@@ -1541,6 +1666,461 @@ export function createRun(
     }
     // The barricade stays up while pursuers that can still score a takedown (within 150 m) come through.
     if (event.state === 2 && view.roadblock?.s === line && view.s > line + 150) view.roadblock = null
+  }
+
+  // --- the street gang LIMITS (added by limits) -------------------------------------
+  // A pack rolls up from behind, tailgates, leans in from the side and brake-checks from ahead. Pressure builds
+  // while members are on the player; at 1 they take a toll. Outrun them (nitro), make them crash (swerve round
+  // traffic, brake-check, shove into the barrier, lead them into a roadblock) or rob them (skim, tether).
+
+  const gangTune = tuning.limits
+  const hints = ['ニトロで LIMITS を振り切れ', '前の車の直前で車線を変え、ぶつけさせろ', '横に並んだ LIMITS は TAP で奪い返せる']
+
+  function riding(car: Vehicle) {
+    return car.active && car.role === 'limits' && car.job >= 0
+  }
+
+  /** The side of the player with room for a car alongside, keeping `side` when it still fits */
+  function roomySide(car: Vehicle) {
+    const beside = (car.width + player.width) / 2 + 0.8
+    const left = view.x - beside >= -course.edge,
+      right = view.x + beside <= course.edge
+    if (car.side < 0 ? left : right) return car.side
+    return left ? -1 : right ? 1 : car.side
+  }
+
+  function startPack(event: CourseEvent) {
+    // The first LIMITS stretch of the course sends scouts; later ones bring the head.
+    const first = event.start === course.events.find((e) => e.kind === 'limits')?.start
+    // Three scouts the first time; later the head with three cars and a bike.
+    const lineup: [CarKind, 'member' | 'head', number][] = first
+      ? [
+          ['limits', 'member', 0],
+          ['limits', 'member', 1],
+          ['limits', 'member', 2],
+        ]
+      : [
+          ['limits', 'member', 0],
+          ['limits', 'member', 1],
+          ['bike', 'member', 2],
+          ['limits', 'member', 1],
+          ['limits', 'head', 3],
+        ]
+    const members: Vehicle[] = []
+    let head: Vehicle | null = null
+    const home = laneOf(view.x)
+    lineup.forEach(([kind, rank, job], i) => {
+      const lane = clamp(home + [0, -1, 1, 1, 0][i], 0, course.lanes - 1)
+      let s = view.s - 60 - i * 12
+      for (let k = 0; k < 4 && !free(s, course.laneX(lane), 14); k++) s -= 9
+      const car = spawn(kind, s, lane, 'limits', Math.min(gangTune.leave, view.speed + 16))
+      if (!car) return
+      car.gang = rank
+      car.paint = 'limits'
+      car.job = job
+      car.side = job === 1 ? (members.some((m) => m.job === 1) ? 1 : -1) : i % 2 ? 1 : -1
+      car.scan = 1
+      car.base = view.speed
+      car.honk = between([0.5, 2])
+      if (kind === 'bike') car.cash = car.full = integer([10, 14])
+      if (rank === 'head') {
+        car.cash = car.full = 40
+        car.pay = 1.5
+        car.limit = tuning.tether.long
+        car.length = 5.8
+        head = car
+      }
+      members.push(car)
+    })
+    if (!members.length) return
+    pack = { event, members, first, head, defeated: 0, pressure: 0, phase: 'approach', age: 0, amount: 0 }
+    popup('warning', 'LIMITS 接近', head ? 'STREET GANG — HEAD' : 'STREET GANG')
+    emit('limits')
+    talk(head ? 'limitsHead' : 'limits')
+  }
+
+  /** The nearest car ahead of a LIMITS member in its path, not counting the pack */
+  function trafficAhead(car: Vehicle, lookahead: number) {
+    let leader: Vehicle | null = null
+    let gap = lookahead
+    for (const other of cars) {
+      if (!other.active || other === car || other.gang) continue
+      const d = other.s - car.s
+      if (d <= 0 || d >= gap || Math.abs(other.x - car.x) > (other.width + car.width) / 2 + 0.3) continue
+      gap = d
+      leader = other
+    }
+    return { leader, gap: leader ? gap - (leader.length + car.length) / 2 : Infinity }
+  }
+
+  /** Free road ahead (m) in the lane at x for a LIMITS member, or -1 when a car is alongside there */
+  function roomAhead(car: Vehicle, x: number) {
+    let room = 200
+    for (const other of cars) {
+      if (!other.active || other === car || other.gang || other.role === 'down') continue
+      if (Math.abs(other.x - x) >= (other.width + car.width) / 2 + 0.3) continue
+      const ds = other.s - car.s
+      const reach = (other.length + car.length) / 2
+      if (Math.abs(ds) < reach + 2) return -1
+      if (ds > 0) room = Math.min(room, ds - reach)
+    }
+    return room
+  }
+
+  /** Steering for a LIMITS member (see Vehicle.job) */
+  function steerLimits(car: Vehicle, dt: number) {
+    const dx = car.s - view.s
+    const beside = (car.width + player.width) / 2
+    const contact = (car.length + player.length) / 2
+    // What the driver sees of the player's speed lags a little: a sudden brake catches a tailgater out.
+    car.base += (view.speed - car.base) * Math.min(1, dt / 0.35)
+    const seen = car.base
+    car.timer -= dt
+    let target = seen
+    let goalX = car.x
+    let blind = false
+    let steer = 6
+    if (car.job === -1) {
+      // Beaten or shaken off: drop back toward the edge and fall out of sight.
+      target = Math.max(12, view.speed - 20)
+      goalX = course.laneX(car.x < 0 ? 0 : course.lanes - 1)
+    } else if (car.job === -2 || car.job === -3) {
+      // Leaving with a roar, round the player.
+      target = gangTune.leave
+      if (Math.abs(car.x - view.x) < beside + 1 && dx > -25 && dx < contact + 4)
+        goalX = clamp(view.x + (car.x >= view.x ? 1 : -1) * (beside + 1.6), -course.edge, course.edge)
+      if (Math.abs(goalX) >= course.edge - 0.01) goalX = view.x - Math.sign(goalX) * (beside + 1.6)
+    } else if (dx < -14 && car.job !== 3) {
+      // Closing in: in the player's lane for the tailgater, the lane beside for the others.
+      target = view.speed + (dx < -40 ? 16 : 9)
+      if (car.job === 0) goalX = view.x
+      else {
+        car.side = roomySide(car)
+        goalX = view.x + car.side * (beside + 1.4)
+      }
+    } else if (car.job === 0) {
+      // Tailgate bumper to bumper, headlights flashing; every few seconds a nudge.
+      steer = 6.5
+      if (car.timer <= 0) {
+        car.stage = car.stage ? 0 : 1
+        car.timer = car.stage ? 0.9 : between(gangTune.nudge)
+      }
+      const want = -(contact + (car.stage ? -0.6 : gangTune.gap))
+      target = seen + clamp((want - dx) * 1.5, -10, 9)
+      goalX = view.x
+      // Right behind the player it sees only the player's tail, and still for a moment after the player swerves.
+      if (dx > -12 && Math.abs(car.x - view.x) < 1.6) car.react = 0.45
+      blind = car.react > 0
+    } else if (car.job === 1) {
+      // Alongside: hold a little off, then lean in (幅寄せ). A second car on the same side flanks behind.
+      if (car.timer <= 0) {
+        car.stage = car.stage ? 0 : 1
+        car.timer = car.stage ? 1.1 : between([1.2, 2.4])
+        car.side = roomySide(car)
+      }
+      let flank = 0
+      for (const other of pack?.members ?? [])
+        if (other !== car && riding(other) && other.job === 1 && other.side === car.side && other.id < car.id) flank++
+      const want = -flank * 9
+      target = seen + clamp((want - dx) * 1.2, -7, 7)
+      goalX = view.x + car.side * (beside + (car.stage ? -0.3 : 1.1))
+    } else if (car.job === 2) {
+      // Get past, cut in, brake-check, pull away, again.
+      const ahead = dx > contact + 6
+      if (dx < -(contact + 4) && car.stage !== 0) car.stage = 0
+      if (car.stage === 0) {
+        car.side = roomySide(car)
+        target = view.speed + 9
+        goalX = view.x + car.side * (beside + 1.3)
+        if (ahead) {
+          car.stage = 1
+          car.timer = 0.7
+          emit('roar', clamp((car.x - view.x) / 6, -1, 1))
+        }
+      } else if (car.stage === 1) {
+        target = view.speed + 2
+        goalX = view.x
+        if (car.timer <= 0) {
+          car.stage = 2
+          car.timer = 1.3
+        }
+      } else if (car.stage === 2) {
+        target = view.speed - 11
+        goalX = view.x
+        if (car.timer <= 0) {
+          car.stage = 3
+          car.timer = 2.6
+          emit('roar', 0)
+        }
+      } else {
+        target = dx < 26 ? view.speed + 7 : view.speed
+        if (car.timer <= 0) car.stage = ahead ? 1 : 0
+        car.timer = car.stage === 1 ? 0.7 : car.timer
+      }
+    } else {
+      // The head hangs back in the middle of it all, until the members thin out.
+      target = seen + clamp((-16 - dx) * 0.8, -8, 8)
+      goalX = view.x + car.side * 2.2
+    }
+    // Traffic ahead: take a free lane or brake. A tailgater sees nothing past the player's tail.
+    car.react = Math.max(0, car.react - dt)
+    // Traffic ahead: move to the lane with the most room, or brake. A tailgater sees nothing past the player's tail.
+    const look = blind ? 3 : Math.max(30, (car.speed - 15) * 1.6)
+    const { leader, gap } = trafficAhead(car, look)
+    let emergency = false
+    // Room needed to move across into a lane: enough to close on traffic there for about a second.
+    const need = 12 + Math.max(0, car.speed - 25) * 0.6
+    // Traffic makes way for the gang: the car ahead signals and pulls over to a free lane.
+    if (leader && leader.role === 'traffic' && gap < 45 && car.job >= 0 && leader.blink === 0 && leader.lane === leader.goal) {
+      const ways = [-1, 1].filter((d) => canEnter(leader, leader.lane + d))
+      if (ways.length) signal(leader, ways[Math.floor(random() * ways.length)], 0.2)
+    }
+    if (leader && gap < look) {
+      let best = NaN,
+        most = Math.max(gap + 6, Math.min(need, 60))
+      for (const x of [car.x - course.laneWidth, car.x + course.laneWidth]) {
+        if (Math.abs(x) > course.edge + 0.5) continue
+        const room = roomAhead(car, clamp(x, -course.edge, course.edge))
+        if (room > most || (room === most && Math.abs(x - goalX) < Math.abs(best - goalX))) {
+          best = x
+          most = room
+        }
+      }
+      if (!Number.isNaN(best)) goalX = best
+      else if (gap < 15) target = Math.min(target, leader.speed - 2)
+      // Never faster than it can still stop behind the car ahead (braking hard) while it moves across.
+      const cap = leader.speed + Math.sqrt(2 * 28 * Math.max(0, gap - 2))
+      if (cap < target) target = cap
+      emergency = target < car.speed - 3
+    } else if (!blind && Math.abs(goalX - car.x) > 0.6) {
+      const across = car.x + Math.sign(goalX - car.x) * Math.min(course.laneWidth, Math.abs(goalX - car.x))
+      if (roomAhead(car, clamp(across, -course.edge, course.edge)) < need) goalX = car.x
+    }
+    goalX = clamp(goalX, -course.edge, course.edge)
+    // Before reaching the player the pack comes up fast. After that it catches up when left behind, but the
+    // nitro outruns it.
+    const top =
+      car.job === -2 || car.job === -3 || (!car.met && dx < -25)
+        ? gangTune.leave
+        : car.job < 0
+          ? gangTune.top
+          : view.boosting
+            ? gangTune.boosted
+            : dx < -15
+              ? gangTune.chase
+              : gangTune.top
+    target = clamp(target, 0, top)
+    car.desired = target
+    const rate = target > car.speed ? (car.job < -1 || dx < -15 ? 11 : gangTune.accel) : emergency ? 30 : gangTune.brake
+    car.speed = approach(car.speed, target, rate * dt)
+    car.lat = approach(car.lat, clamp((goalX - car.x) * 2.4, -steer, steer), 20 * dt)
+    car.x = clamp(car.x + car.lat * dt, -course.edge, course.edge)
+  }
+
+  /** A member is out: a takedown the player earned, if it happened in sight after the pack reached them */
+  function crush(car: Vehicle, label: string) {
+    if (car.role === 'down') return
+    if (view.tether?.car === car.id) release()
+    const counted = car.job >= 0
+    const loot = Math.ceil(car.cash * 0.5)
+    car.role = 'down'
+    car.spin = 2
+    car.threat = 0
+    car.locked = false
+    car.job = -3
+    if (pack && counted && pack.members.includes(car)) pack.defeated++
+    // Only a member still on the player, beaten in sight, pays out.
+    if (!counted || view.phase !== 'race' || Math.abs(car.s - view.s) > 150 || !car.met) return
+    if (car.gang === 'head') headDown = true
+    view.stats.takedowns++
+    const paid = payout(5 + loot)
+    car.cash = 0
+    car.hit = 0
+    chain(2)
+    gainNitro(0.25)
+    addHeat(0.15)
+    popup('takedown', `${label} +${paid} C`, car.gang === 'head' ? 'LIMITS HEAD DOWN' : 'LIMITS DOWN', car.id)
+    emit('takedown')
+    fling(car, 'cash', 3)
+  }
+
+  /** Emptied through a tether: the member drops back with nothing */
+  function emptied(car: Vehicle) {
+    if (pack && car.job >= 0 && pack.members.includes(car)) pack.defeated++
+    if (car.gang === 'head') headDown = true
+    car.job = -1
+    popup('jackpot', 'むしり返した!', car.gang === 'head' ? 'LIMITS ヘッドの財布' : 'LIMITS の財布を空にした', car.id)
+    emit('jackpot')
+    chain(1)
+    fling(car, car.gang === 'head' ? 'case' : 'cash', 2)
+  }
+
+  /** Side contact with a member: the player shoving it (into the barrier) or the member leaning in */
+  function shoved(car: Vehicle, byPlayer: boolean) {
+    if (car.job < 0) return
+    if (byPlayer) {
+      car.dents++
+      car.react = 0.8
+      if (Math.abs(car.x) >= course.edge - 0.3) crush(car, 'WALL SLAM')
+      else if (car.dents >= gangTune.dents) crush(car, 'KNOCKOUT')
+      else {
+        car.stage = 0
+        car.timer = 1.2
+      }
+    } else if (pack) {
+      // Leaned in once: back off and try again in a moment.
+      pack.pressure += gangTune.side
+      car.stage = 0
+      car.timer = between([1.4, 2.6])
+      emit('honk', Math.sign(car.x - view.x))
+    }
+  }
+
+  /** A tailgater touched the rear bumper: a nudge, or a crash into a brake check */
+  function rammed(car: Vehicle, closing: number, racing: boolean) {
+    if (!racing) {
+      car.speed = Math.min(car.speed, view.speed - 2)
+      return
+    }
+    if (closing >= gangTune.brakeCheck) {
+      view.speed += 2
+      run.car.shake = 1
+      hurt(0.05, false)
+      emit('crash', closing)
+      crush(car, 'BRAKE CHECK')
+      return
+    }
+    view.speed += 1.5
+    car.speed = Math.min(car.speed, view.speed - 2)
+    car.stage = 0
+    car.timer = between(gangTune.nudge)
+    if (invulnerable > 0) return
+    invulnerable = 0.4
+    run.car.shake = Math.max(run.car.shake, 0.8)
+    hurt(0.025, false)
+    view.comboTime = Math.max(0, view.comboTime - 0.5)
+    if (pack) pack.pressure += gangTune.bump
+    emit('bump')
+    emit('honk', 0)
+  }
+
+  function finish(p: Pack, phase: GangView['phase']) {
+    p.phase = phase
+    p.age = 0
+    p.amount = 0
+    if (phase === 'crushed') {
+      const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
+      p.amount = paid
+      chain(3)
+      gainNitro(0.3)
+      popup('jackpot', 'LIMITS 返り討ち!', `+${paid} C`)
+      emit('jackpot')
+      talk('limitsCrushed', false)
+    } else if (phase === 'shaken') {
+      const paid = payout(5 + 3 * p.defeated)
+      p.amount = paid
+      gainNitro(0.25)
+      popup('bonus', 'SHAKE OFF', `LIMITS を振り切った +${paid} C`)
+      emit('checkpoint')
+      talk('limitsShaken', false)
+    } else if (phase === 'toll') {
+      const held = Math.max(0, view.cash - view.sent)
+      const take = Math.min(held, Math.max(gangTune.tollMin, Math.ceil(held * gangTune.toll)))
+      view.cash -= take
+      p.amount = take
+      if (take <= 0) view.nitro = Math.max(0, view.nitro - 0.3)
+      emit('toll')
+      talk('limitsToll', false)
+      // A beating, never the wreck itself: the gang wants the car on the road for next time.
+      const beating = Math.min(gangTune.tollDamage + (take > 0 ? 0 : 0.08), Math.max(0, 0.9 - view.damage))
+      hurt(beating, true, take > 0 ? `通行料 -${take} C` : 'LIMITS')
+    } else {
+      popup('miss', 'LIMITS 離脱', '群れが去っていく')
+      emit('roar', 0)
+      talk('limitsBored', false)
+    }
+    for (const car of p.members) if (riding(car)) car.job = phase === 'toll' || phase === 'bored' ? -2 : -1
+  }
+
+  /** The pack's pressure, departures, the head stepping in and the endings; mirrored into view.limits */
+  function gang(dt: number) {
+    const p = pack
+    honkClock -= dt
+    if (!p) {
+      view.limits = null
+      return
+    }
+    p.age += dt
+    const live = p.phase === 'approach' || p.phase === 'harass'
+    if (live && view.phase === 'race') {
+      let left = 0,
+        close = 0,
+        members = 0
+      for (const car of p.members) {
+        if (car.job < 0) continue
+        if (!car.active || car.role !== 'limits') {
+          car.job = -3
+          continue
+        }
+        const dx = car.s - view.s
+        if (!car.met && dx > -18) car.met = true
+        car.lost = dx < -(car.met ? gangTune.shake : gangTune.far) ? car.lost + dt : 0
+        if (car.lost > gangTune.lose) {
+          car.job = -1
+          if (car.met) popup('near', 'SHAKE', 'LIMITS 脱落', car.id)
+          continue
+        }
+        left++
+        if (car.gang !== 'head') members++
+        if (car.job !== 3 && Math.abs(dx) < 10 && Math.abs(car.x - view.x) < 4.4) close++
+        // Horns and roars while on the player.
+        car.honk -= dt
+        if (car.met && Math.abs(dx) < 30 && car.honk <= 0 && honkClock <= 0) {
+          car.honk = between([2, 4.2])
+          honkClock = 0.6
+          emit(random() < 0.7 ? 'honk' : 'roar', clamp((car.x - view.x) / 6, -1, 1))
+        }
+      }
+      // The head steps in when its members thin out.
+      const head = p.head
+      if (head && head.job === 3 && riding(head) && members <= 1 && p.phase === 'harass') {
+        head.job = 1
+        head.stage = 0
+        head.timer = 0.5
+        popup('warning', 'LIMITS HEAD', '金の目が前に出る')
+        emit('roar', 0)
+        talk('limitsHeadUp', false)
+      }
+      if (p.phase === 'approach' && p.members.some((car) => car.met && car.job >= 0)) {
+        p.phase = 'harass'
+        p.age = 0
+        emit('roar', 0)
+        talk('limitsTaunt', false)
+      }
+      if (p.phase === 'harass') {
+        const rise = close ? (gangTune.rise + gangTune.extra * (close - 1)) * (view.boosting ? 0.25 : 1) : -gangTune.fall
+        p.pressure = clamp(p.pressure + rise * dt, 0, 1)
+        addHeat(gangTune.heat * dt, false)
+        if (p.first) view.hint = hints[Math.floor(p.age / 5) % hints.length]
+      }
+      if (left === 0) finish(p, p.defeated >= p.members.length ? 'crushed' : 'shaken')
+      else if (p.pressure >= 1) finish(p, 'toll')
+      else if ((p.phase === 'harass' && p.age > gangTune.harass) || view.s > p.event.end + 500) finish(p, 'bored')
+    } else if (!live && p.age > 4.5) {
+      pack = null
+      view.limits = null
+      return
+    }
+    let left = 0
+    for (const car of p.members) if (riding(car)) left++
+    const shown = (view.limits ??= { phase: p.phase, pressure: 0, left: 0, count: 0, head: false, age: 0, amount: 0 })
+    shown.phase = p.phase
+    shown.pressure = p.pressure
+    shown.left = left
+    shown.count = p.members.length
+    shown.head = !!p.head
+    shown.age = p.age
+    shown.amount = p.amount
   }
 
   // --- flow -----------------------------------------------------------------------
@@ -1584,7 +2164,8 @@ export function createRun(
     const higher = grades[grades.findIndex(([g]) => g === grade) - 1]
     let title: string | undefined
     if (earned > 0) {
-      if (view.stats.takedowns >= 3 || maxHeat >= 5) title = 'HOUND BAITER'
+      if (headDown) title = 'LIMITS BREAKER'
+      else if (view.stats.takedowns >= 3 || maxHeat >= 5) title = 'HOUND BAITER'
       else if (view.stats.near >= 30) title = 'NEURO DRIVER'
       else if (bonus >= earned * 0.35) title = 'SPEED STAR'
       else if (view.cash >= earned * 0.7) title = 'CASH HUNTER'
@@ -1694,13 +2275,16 @@ export function createRun(
         if (car.spin <= 0) car.active = false
         continue
       }
-      if (car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort') steerPolice(car, dt)
+      if (car.role === 'limits') steerLimits(car, dt)
+      else if (car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort') steerPolice(car, dt)
       else steerTraffic(car, dt)
       car.s += car.speed * dt
       car.yaw = approach(car.yaw, car.speed > 1 ? Math.atan2(car.lat, car.speed) : 0, 1.2 * dt)
       const dx = car.s - view.s
-      const behind = car.role === 'pursuit' ? 200 : tuning.despawnBehind
-      if (dx < -behind || dx > tuning.spawnAhead[1] + 80 || car.s > course.length + 40) {
+      const gang = car.role === 'limits'
+      const behind = car.role === 'pursuit' || (gang && car.job >= 0) ? 200 : tuning.despawnBehind
+      const ahead = gang && car.job === -2 ? 220 : tuning.spawnAhead[1] + 80
+      if (dx < -behind || dx > ahead || car.s > course.length + 40) {
         car.active = false
         car.locked = false
       }
@@ -1744,6 +2328,7 @@ export function createRun(
     scan(dt, controls.look)
     if (tetherable()) lastTetherable = run.t
     drain(dt)
+    gang(dt)
     progress(dt)
     view.action = hint()
   }

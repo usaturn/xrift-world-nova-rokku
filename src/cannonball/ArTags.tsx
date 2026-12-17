@@ -28,6 +28,7 @@ import {
 import { course as defaultCourse } from './course'
 import { blink, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, red, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
+import { acid, gild, paintBanner, paintGangTag, paintPressure } from './limitsArt'
 import { arLayer, carSize, reach, roadPoint, type Car, type Popup, type RoadFrame, type RunView } from './types'
 
 const boards = 12
@@ -199,13 +200,15 @@ function hide<T extends Mesh | Points>(object: T, order: number) {
 }
 
 const pursuer = (car: Car) => car.kind === 'police' && car.role !== 'down'
+/** LIMITS members get a board from behind as well, like pursuers */
+const gangster = (car: Car) => !!car.gang && car.role === 'limits'
 const special = (car: Car) => car.kind === 'armored' || car.role === 'jackpot' || car.role === 'gold' || car.role === 'rival'
 
 /** Smaller = shown first: locked, pursuers, transports / gold / rivals, high value, then nearest */
 function priority(car: Car, view: RunView) {
   const near = Math.abs(car.s - view.s) / 1000
   if (car.locked || car.id === view.target) return near
-  if (pursuer(car)) return 1 + near
+  if (pursuer(car) || gangster(car)) return 1 + near
   if (special(car)) return 2 + near
   if (car.scan >= 1 && car.cash >= 6) return 3 + near
   return 4 + near
@@ -253,6 +256,22 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     const drone = canvasBoard()
     const droneLabel = hide(new Mesh(unitPlane, overlay(new MeshBasicMaterial({ map: drone.map, fog: false }))), 1060)
     root.add(droneLabel)
+    // LIMITS: the big warning banner and the pressure strip, floating in front of the driver.
+    const wide = (width: number, height: number) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const pen = canvas.getContext('2d')!
+      const map = new CanvasTexture(canvas)
+      map.colorSpace = SRGBColorSpace
+      map.minFilter = LinearFilter
+      map.generateMipmaps = false
+      const mesh = hide(new Mesh(unitPlane, overlay(new MeshBasicMaterial({ map, fog: false }))), 1100)
+      root.add(mesh)
+      return { pen, map, mesh, at: -9, key: '' }
+    }
+    const banner = wide(1024, 200)
+    const strip = wide(1024, 64)
 
     const stripMaterial = overlay(
       new ShaderMaterial({
@@ -324,6 +343,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       drone,
       droneLabel,
       droneAt: -9,
+      banner,
+      strip,
+      up: new Vector3(),
       strips,
       stripMaterial,
       tether,
@@ -357,6 +379,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       }
       parts.drone.map.dispose()
       parts.droneLabel.material.dispose()
+      for (const b of [parts.banner, parts.strip]) {
+        b.map.dispose()
+        b.mesh.material.dispose()
+      }
       parts.stripMaterial.dispose()
       parts.tether.material.dispose()
       for (const a of parts.arrows) a.material.dispose()
@@ -389,9 +415,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         if (!car.active || car.role === 'down') continue
         const ds = car.s - view.s
         const locked = car.locked || car.id === view.target
-        if (!(locked ? ds >= -12 : pursuer(car) ? ds >= -60 : ds >= 8) || ds > 180) continue
+        if (!(locked ? ds >= -12 : pursuer(car) || gangster(car) ? ds >= -60 : ds >= 8) || ds > 180) continue
         // Scanned cars that turn out empty show EMPTY for 0.8 s, then drop out.
-        if (car.scan >= 1 && car.cash <= 0 && !pursuer(car) && !locked) {
+        if (car.scan >= 1 && car.cash <= 0 && !pursuer(car) && !gangster(car) && !locked) {
           const since = empty.get(car.id) ?? t
           empty.set(car.id, since)
           if (t - since > 0.8) continue
@@ -441,7 +467,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       u.police.value = police ? 1 : 0
       u.flash.value = car.hit < 0.5 ? 1 - car.hit / 0.5 : 0
       u.alpha.value = fade
-      ;(u.color.value as Color).set(police || car.role === 'rival' ? red : car.role === 'tutorial' || car.role === 'gold' ? gold : car.scan >= 1 && car.cash > 0 ? gold : cyan)
+      ;(u.color.value as Color).set(
+        car.gang ? (car.gang === 'head' ? gild : acid) : police || car.role === 'rival' ? red : car.role === 'tutorial' || car.role === 'gold' ? gold : car.scan >= 1 && car.cash > 0 ? gold : cyan,
+      )
 
       // Width keeps the board at a similar size on screen; it floats 1.6 m above the roof.
       const lw = Math.min(6.5, Math.max(1.2, dist * 0.06)) * tall
@@ -455,7 +483,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       const popup = popupFor(view, car.id)
       const ds = car.s - view.s
       const note = ready ? 'TAP' : locked ? 'LOCK ' + Math.max(0, Math.round(ds)) + 'm' : ''
+      const pressure = car.gang ? (view.limits?.pressure ?? 0) : 0
       const key = [
+        car.gang ? Math.floor(pressure * 8) + (pressure > 0.6 && blink(t, 3 + pressure * 5) ? 'p' : 'q') + Math.floor(t / 2.2) : '',
         car.kind,
         car.role,
         car.tier,
@@ -470,7 +500,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       if (key !== board.key && t - board.paintedAt >= 0.1) {
         board.key = key
         board.paintedAt = t
-        paintTag(board.pen, car, popup, t, note, ready)
+        if (car.gang) paintGangTag(board.pen, car, popup, t, note, ready, pressure)
+        else paintTag(board.pen, car, popup, t, note, ready)
         board.map.needsUpdate = true
       }
     })
@@ -491,6 +522,47 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         parts.droneAt = t
         paintDrone(parts.drone.pen, t)
         parts.drone.map.needsUpdate = true
+      }
+    }
+
+    // LIMITS banner (big, upper middle) and pressure strip (lower middle), sized to the view.
+    const gang = racing || view.limits ? view.limits : null
+    const fovY = 'fov' in camera ? ((camera.fov as number) * Math.PI) / 180 : 1.2
+    const reachD = 8
+    const halfH = reachD * Math.tan(fovY / 2)
+    const halfW = halfH * (size.width / Math.max(1, size.height))
+    const up = parts.up.set(0, 1, 0).applyQuaternion(face)
+    const bw = Math.min(halfW * 1.84, halfH * 1.7)
+    const placeBoard = (b: typeof parts.banner, height: number, rise: number, visible: boolean) => {
+      b.mesh.visible = visible
+      if (!visible) return
+      b.mesh.position.copy(eye).addScaledVector(ahead, reachD).addScaledVector(up, halfH * rise)
+      b.mesh.quaternion.copy(face)
+      b.mesh.scale.set(bw, height, 1)
+      b.mesh.material.opacity = Math.max(0.35, layer)
+    }
+    const bannerOn = !!gang && (gang.phase === 'approach' ? true : gang.phase === 'harass' ? gang.age < 2.5 : gang.age < 3.5)
+    // Portrait phones stack the HUD over the top half: there the warning goes low, over the wheel.
+    const portrait = size.width < size.height
+    placeBoard(parts.banner, (bw * 200) / 1024, portrait ? -0.52 : 0.24, bannerOn)
+    if (gang && bannerOn) {
+      const key = gang.phase + Math.floor(gang.age * 20) + (blink(t, 3) ? 'a' : 'b') + gang.left
+      if (key !== parts.banner.key && t - parts.banner.at >= 0.05) {
+        parts.banner.key = key
+        parts.banner.at = t
+        paintBanner(parts.banner.pen, gang, t)
+        parts.banner.map.needsUpdate = true
+      }
+    }
+    const stripOn = !!gang && gang.phase === 'harass' && view.phase === 'race'
+    placeBoard(parts.strip, bw / 16, portrait ? -0.74 : -0.42, stripOn)
+    if (gang && stripOn) {
+      const key = Math.floor(gang.pressure * 50) + (blink(t, 3 + gang.pressure * 6) ? 'a' : 'b')
+      if (key !== parts.strip.key && t - parts.strip.at >= 0.08) {
+        parts.strip.key = key
+        parts.strip.at = t
+        paintPressure(parts.strip.pen, gang, t)
+        parts.strip.map.needsUpdate = true
       }
     }
 

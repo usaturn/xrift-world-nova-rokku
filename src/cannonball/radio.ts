@@ -16,13 +16,24 @@ export type RadioKey =
   | 'goal'
   | 'busted'
   | 'wrecked'
+  // Added by limits: the street gang LIMITS
+  | 'limits'
+  | 'limitsHead'
+  | 'limitsTaunt'
+  | 'limitsHeadUp'
+  | 'limitsShaken'
+  | 'limitsCrushed'
+  | 'limitsToll'
+  | 'limitsBored'
 
 const period = 'アフター・ピリオド',
   leon = '“バイ=バイ”レオーン',
   tuner = 'マッド・チューナー',
   destruct = 'デストラクト',
   miroir = '“鉄壁の”ミロワール',
-  hound = '交通機動隊の無線'
+  hound = '交通機動隊の無線',
+  gang = 'LIMITS の無線',
+  head = 'LIMITS ヘッド'
 
 export const radio: Record<RadioKey, { who: string; text: string }> = {
   countdown: { who: period, text: '館山港で待つ。手ぶらで来るなよ' },
@@ -39,4 +50,12 @@ export const radio: Record<RadioKey, { who: string; text: string }> = {
   goal: { who: period, text: '上出来だ。今夜はこれで XYZ' },
   busted: { who: period, text: '捕まったか。手持ちは諦めろ' },
   wrecked: { who: tuner, text: '車は直してやる。次は壊すな' },
+  limits: { who: destruct, text: '後ろに LIMITS だ。煽られても焦るな' },
+  limitsHead: { who: head, text: 'いい車だな。この道の主に挨拶しな' },
+  limitsTaunt: { who: gang, text: 'おっせえな！ 道を空けろよ、お宝カー' },
+  limitsHeadUp: { who: head, text: 'ガキどもは下がってな。俺がやる' },
+  limitsShaken: { who: destruct, text: '振り切った。今ごろ連中は大荒れだ' },
+  limitsCrushed: { who: destruct, text: 'LIMITS を返り討ちか。今夜の噂になるぞ' },
+  limitsToll: { who: gang, text: '通行料はもらった。また遊ぼうぜ' },
+  limitsBored: { who: gang, text: 'つまんねえ車だ。行くぞ、野郎ども' },
 }

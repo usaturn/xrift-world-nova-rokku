@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
 import { course, searchlightTower } from './course'
+import { LimitsGang } from './Limits'
 import { glowTexture, useModel } from './models'
 import { beamX, towers, type Run } from './run'
 import { roadPoint, type RoadFrame } from './types'
@@ -155,6 +156,7 @@ export function Hazards({ run }: { run: Run }) {
 
   return (
     <group>
+      <LimitsGang run={run} />
       <group ref={drone} visible={false}>
         {droneBody}
         {[-1, 1].map((side) => (
