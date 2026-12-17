@@ -13,7 +13,13 @@ import {
   slashTime,
 } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
-import { stars, ayaCount, ayaTotal, lightStars, starMode, starSize } from '../src/stars.ts'
+import { stars, starCount, starTotal, lightStars, starMode as modeFor, starSize } from '../src/stars.ts'
+
+// DEAD SIGNAL's guard: all of Aya's stars, whatever else is lit
+const deadSignalGuard = { artist: '結城あや', only: false, tint: '#ff5cbd' }
+const starMode = (lit) => modeFor(lit, deadSignalGuard)
+const ayaCount = (lit) => starCount(lit, '結城あや')
+const ayaTotal = starTotal('結城あや')
 import { streets } from '../src/harpo/streets.ts'
 import { kiosks, walls } from '../src/layout.ts'
 
@@ -229,8 +235,8 @@ test('invalid shared scores cannot crowd out a real run or break the display', (
 })
 
 test('pavement inlays respond to crossing, ignore overflight and teleports, and count distinct Aya stars per visit', () => {
-  const others = stars.filter((star) => !star.aya)
-  const aya = stars.filter((star) => star.aya)
+  const others = stars.filter((star) => star.name !== '結城あや')
+  const aya = stars.filter((star) => star.name === '結城あや')
   const start = new Set()
   const place = ({ x, z }) => ({ x, y: 0, z })
   let lit = others.reduce((old, star) => lightStars(old, place(star)), start)
