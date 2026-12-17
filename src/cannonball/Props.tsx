@@ -237,4 +237,3 @@ function AirCars({ model, track }: { model: Model; track: Tracker }) {
     </>
   )
 }
-
