@@ -1,7 +1,7 @@
 // Moving lights: searchlights over the base and the Fesslar gate, the lighthouse on the headland
 // and the base radar. Beams fade with distance from the camera instead of relying on fog.
 import { useFrame } from '@react-three/fiber'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
 import { marks, sample } from './course'
 import { groundAt } from './road'
@@ -160,6 +160,15 @@ export function Beacons({ track }: { track: Tracker }) {
           }),
       ),
     [list],
+  )
+  useEffect(
+    () => () => {
+      for (const g of geometries) g.dispose()
+      for (const m of materials) m.dispose()
+      ferris.geometry.dispose()
+      ferris.material.dispose()
+    },
+    [geometries, materials, ferris],
   )
   const radarAt = useMemo(() => at(radar.s, radar.x, radar.up), [])
   const tmp = useMemo(() => ({ d: new T.Vector3(), down: new T.Vector3(0, -1, 0) }), [])

@@ -1,7 +1,7 @@
 // Night sky and sea that follow the camera: stars, the moon, distant city glow on the horizon,
 // and a rippling sea with the moon's path of light on it.
 import { useFrame } from '@react-three/fiber'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
 import { SEA, course } from './course'
 
@@ -175,6 +175,13 @@ export function CourseSky({ track }: { track: Tracker }) {
         toneMapped: false,
       }),
     [],
+  )
+  useEffect(
+    () => () => {
+      sky.dispose()
+      water.dispose()
+    },
+    [sky, water],
   )
   useFrame(({ clock, scene }) => {
     const t = clock.elapsedTime

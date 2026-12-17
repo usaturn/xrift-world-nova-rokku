@@ -1,7 +1,7 @@
 // Oncoming traffic on the far carriageway: only their lights, as streams of headlights
 // coming at the player (and tail lights once they have passed). Purely scenery.
 import { useFrame } from '@react-three/fiber'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
 import { random } from '../build'
 import { PRE, POST, length, sample } from './course'
@@ -72,6 +72,7 @@ export function Oncoming({ track }: { track: Tracker }) {
       }),
     [],
   )
+  useEffect(() => () => material.dispose(), [material])
   const tmp = useMemo(() => ({ f: { x: 0, y: 0, z: 0, yaw: 0 } as RoadFrame, m: new T.Matrix4(), q: new T.Quaternion(), p: new T.Vector3(), k: new T.Vector3(), up: new T.Vector3(0, 1, 0) }), [])
   useFrame((_, delta) => {
     const inst = mesh.current
