@@ -1,0 +1,1748 @@
+// Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
+// x lateral, + = right): no three.js, no React, no XRift. One RunView is mutated in place every tick and
+// read by the HUD, the AR tags, the renderers and the sound.
+import type { StarMode } from '../stars'
+import { radio, type RadioKey } from './radio'
+import {
+  carSize,
+  reach,
+  sideGap,
+  type ActionHint,
+  type Car,
+  type CarKind,
+  type CarRole,
+  type Checkpoint,
+  type Course,
+  type CourseEvent,
+  type Grade,
+  type Look,
+  type Phase,
+  type PopupKind,
+  type Rank,
+  type RoadFrame,
+  type RunView,
+  type SectionId,
+} from './types'
+
+export type Cue =
+  | 'count'
+  | 'go'
+  | 'lock'
+  | 'snatch'
+  | 'perfect'
+  | 'near'
+  | 'combo'
+  | 'clamp'
+  | 'drain'
+  | 'empty'
+  | 'jackpot'
+  | 'miss'
+  | 'crash'
+  | 'bump'
+  | 'scrape'
+  | 'checkpoint'
+  | 'section'
+  | 'nitro'
+  | 'heat'
+  | 'warning'
+  | 'takedown'
+  | 'tick'
+  | 'goal'
+  | 'wrecked'
+  | 'busted'
+  | 'timeup'
+  // Added by core: a car swishing past (strength = side, -1 left .. 1 right) and a jamming burst
+  | 'pass'
+  | 'jam'
+
+/** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
+export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
+
+export type RunOptions = {
+  random?: () => number
+  /** Development: start the race at this distance instead of the garage, with 45 s on the clock */
+  from?: number
+}
+
+// ---------------------------------------------------------------------------
+// Tuning: every number the rules use, in one place
+// ---------------------------------------------------------------------------
+
+export const tuning = {
+  /** m/s: full throttle (stick forward), cruise (stick neutral), nitro */
+  full: 70,
+  cruise: 60,
+  boost: 86,
+  /** m/s²: nitro acceleration, slowing down to the target, braking */
+  boostAccel: 18,
+  overspeed: 6,
+  brake: 24,
+  /** Lateral target speed = right × (steer + steerGain × min(v / full, 1)), at most lateralAccel m/s² */
+  steer: 4.5,
+  steerGain: 4.5,
+  lateralAccel: 30,
+  /** Visual heading offset (radians) */
+  yawLimit: (4 * Math.PI) / 180,
+  wallDrag: 10,
+  wallDamage: 0.06,
+  wallBreaksCombo: 0.5,
+  /** Top speed × (1 - damageSlow × damage) */
+  damageSlow: 0.15,
+  countdown: 3,
+  resultTime: 5,
+  skipAfter: 1.5,
+  popupLife: 2.6,
+  radioLife: 4,
+  capacity: 56,
+  spawnAhead: [410, 450] as [number, number],
+  despawnBehind: 80,
+  scan: { ahead: 120, behind: 10, side: 9.5, rate: 0.67, gaze: 2.5, drone: 0.5 },
+  gazeCone: (15 * Math.PI) / 180,
+  lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
+  combo: { window: 4, late: 3.5, dance: 6, pass: 0.3 },
+  tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
+  nitro: { start: 0.5, tap: 0.3, burn: 1.5, bank: 3, min: 0.15, hold: 0.34, slipstream: 0.08 },
+  heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
+  heatHold: 4,
+  heatDecay: 0.08,
+  /** Skim gap with the finisher star, or with the dance star while boosting */
+  wideSkim: 2.4,
+  /** Scales every payout. Lower it if the shared bank fills too fast (spec 2.16) */
+  payoutScale: 1,
+}
+
+/** Kept for the renderers: top speeds in m/s */
+export const topSpeed = tuning.full
+export const boostSpeed = tuning.boost
+
+type KindSpec = {
+  /** m/s range before the section's pace */
+  speed: [number, number]
+  cash: [number, number]
+  /** Copper per skim (0 = cannot be skimmed) */
+  skim: number
+  /** Copper per second through a tether */
+  drain: number
+  tetherHeat: number
+  /** Lateral speed while changing lanes (m/s) */
+  steer: number
+}
+
+export const kinds: Record<CarKind, KindSpec> = {
+  compact: { speed: [22, 28], cash: [2, 4], skim: 1, drain: 5, tetherHeat: 0.15, steer: 2.4 },
+  sedan: { speed: [24, 31], cash: [4, 7], skim: 1, drain: 6, tetherHeat: 0.15, steer: 2.8 },
+  limo: { speed: [27, 33], cash: [12, 20], skim: 2, drain: 9, tetherHeat: 0.3, steer: 1.8 },
+  truck: { speed: [18, 23], cash: [6, 10], skim: 2, drain: 6, tetherHeat: 0.15, steer: 1.3 },
+  armored: { speed: [26, 26], cash: [40, 40], skim: 0, drain: 8, tetherHeat: 0.4, steer: 1.4 },
+  bike: { speed: [32, 40], cash: [1, 3], skim: 1, drain: 4, tetherHeat: 0.1, steer: 4.5 },
+  police: { speed: [28, 32], cash: [0, 0], skim: 0, drain: 0, tetherHeat: 0, steer: 5.5 },
+}
+
+/** Police tiers: Black Hound highway patrol, armored unit, N◎VA army Narukami */
+const tiers = [
+  { top: 76, threat: 0.45, name: 'BLACK HOUND', sub: '追跡車接近' },
+  { top: 64, threat: 0.6, name: '機装対策課', sub: '重装甲車 前方' },
+  { top: 84, threat: 0.9, name: '鳴雷', sub: 'N◎VA 軍 高速追跡車' },
+]
+const levelNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '鳴雷']
+/** Pursuers allowed at each wanted level */
+const pursuitCap = [0, 1, 2, 2, 3, 3]
+
+type Traffic = Exclude<CarKind, 'police'>
+type Zone = { density: number; pace: number; mix: Record<Traffic, number>; patrol: number }
+const mix = (compact: number, sedan: number, limo: number, truck: number, armored: number, bike: number) => ({
+  compact,
+  sedan,
+  limo,
+  truck,
+  armored,
+  bike,
+})
+/** Cars per km across the four lanes, speed factor, kind ratios and patrols (spec 2.14, 2.12) */
+const zones: Record<SectionId, Zone> = {
+  kisara: { density: 16, pace: 0.85, mix: mix(5, 4, 1, 1, 0, 1), patrol: 0 },
+  midnight: { density: 18, pace: 1.1, mix: mix(2, 4, 1, 3, 0, 1), patrol: 0 },
+  gate: { density: 22, pace: 1, mix: mix(2, 3, 3, 1, 0, 0), patrol: 1 },
+  temple: { density: 14, pace: 1.05, mix: mix(1, 3, 4, 1, 0, 2), patrol: 0 },
+  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2 },
+  port: { density: 26, pace: 0.9, mix: mix(1, 2, 2, 5, 1, 0), patrol: 1 },
+}
+
+const grades: [Grade, number][] = [
+  ['NEURO', 450],
+  ['S', 300],
+  ['A', 180],
+  ['B', 90],
+  ['C', 30],
+  ['D', 0],
+]
+
+// ---------------------------------------------------------------------------
+// Course data the rules need. course.ts fills these; until it does, the spec's tables stand in.
+// ---------------------------------------------------------------------------
+
+const defaults = {
+  startClock: 40,
+  checkpoints: [
+    { s: 1400, bonus: 42 },
+    { s: 3300, bonus: 44 },
+    { s: 5400, bonus: 34 },
+    { s: 7000, bonus: 36 },
+    { s: 8800, bonus: 30 },
+    { s: 10500, bonus: 27 },
+  ] as Checkpoint[],
+  events: [
+    { kind: 'tutorial', start: 0, end: 1400 },
+    { kind: 'bikes', start: 2200, end: 2800 },
+    { kind: 'fortress', start: 3650, end: 4150 },
+    { kind: 'convoy', start: 5500, end: 6900 },
+    { kind: 'searchlight', start: 5900, end: 6500 },
+    { kind: 'roadblock', start: 6000, end: 6700 },
+    { kind: 'rival', start: 7100, end: 8700 },
+    { kind: 'searchlight', start: 9300, end: 9900 },
+    { kind: 'roadblock', start: 9400, end: 10100 },
+    { kind: 'goldTruck', start: 11000, end: 11900 },
+  ] as CourseEvent[],
+  ranks: { kisara: 'red', midnight: 'yellow', gate: 'green', temple: 'yellow', base: 'white', port: 'white' } as Record<
+    SectionId,
+    Rank
+  >,
+  looks: {
+    kisara: { background: '#07040f', fog: '#2a1240', density: 0.0045, accent: '#ff3fb4' },
+    midnight: { background: '#03050c', fog: '#0b1224', density: 0.0036, accent: '#3ef4ff' },
+    gate: { background: '#0a0806', fog: '#2a2214', density: 0.0042, accent: '#ffc24a' },
+    temple: { background: '#020d10', fog: '#0c2a2e', density: 0.0034, accent: '#3fffd0' },
+    base: { background: '#080b0d', fog: '#1c2629', density: 0.0046, accent: '#e8f4ff' },
+    port: { background: '#100803', fog: '#2e1a08', density: 0.005, accent: '#ff9a2e' },
+  } as Record<SectionId, Look>,
+}
+
+function mixHex(a: string, b: string, t: number) {
+  const pa = parseInt(a.slice(1), 16),
+    pb = parseInt(b.slice(1), 16)
+  const channel = (shift: number) => Math.round(((pa >> shift) & 255) * (1 - t) + ((pb >> shift) & 255) * t)
+  return '#' + ((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, '0')
+}
+
+/** Fills in any course member that course.ts does not provide yet, in place. Returns the same course */
+export function complete(course: Course): Course {
+  const c = course as Partial<Course> & Pick<Course, 'sections' | 'frame' | 'laneX' | 'length' | 'sectionAt'>
+  for (const section of c.sections) {
+    const s = section as Partial<typeof section> & typeof section
+    s.rank ??= defaults.ranks[s.id]
+    s.look ??= defaults.looks[s.id]
+  }
+  c.pre ??= 320
+  c.post ??= 560
+  c.sample ??= (s: number, out: RoadFrame) => c.frame(s, out)
+  c.checkpoints ??= defaults.checkpoints
+  c.startClock ??= defaults.startClock
+  c.events ??= defaults.events
+  c.garage ??= { s: -30, x: c.laneX(1) }
+  c.lookAt ??= (s: number, out: Look) => {
+    const list = c.sections
+    let i = list.findIndex((section) => s < section.end)
+    if (i < 0) i = list.length - 1
+    const here = list[i]
+    let other = here,
+      t = 0
+    if (i > 0 && s < here.start + 150) {
+      other = list[i - 1]
+      t = 0.5 - (s - here.start) / 300
+    } else if (i < list.length - 1 && s > here.end - 150) {
+      other = list[i + 1]
+      t = 0.5 - (here.end - s) / 300
+    }
+    out.background = mixHex(here.look.background, other.look.background, t)
+    out.fog = mixHex(here.look.fog, other.look.fog, t)
+    out.accent = mixHex(here.look.accent, other.look.accent, t)
+    out.density = here.look.density * (1 - t) + other.look.density * t
+    return out
+  }
+  return course
+}
+
+/** Lateral offset (m) of searchlight k's beam on the road at run time t (spec 2.15) */
+export function beamX(k: number, t: number) {
+  return 7 * Math.sin((2 * Math.PI * t) / 3.2 + 1.3 * k)
+}
+
+/** Searchlight towers of an event: s = start + 75 + 150k while < end */
+export function towers(event: CourseEvent) {
+  const list: number[] = []
+  for (let s = event.start + 75; s < event.end; s += 150) list.push(s)
+  return list
+}
+
+// ---------------------------------------------------------------------------
+// Run state
+// ---------------------------------------------------------------------------
+
+/** How a car is painted (InstancedMesh color): escorts black, military trucks olive, the gold truck gold */
+export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial'
+
+export type Vehicle = Car & {
+  length: number
+  width: number
+  lane: number
+  goal: number
+  /** Lateral velocity (m/s) and body yaw offset from the road (radians) for the renderers */
+  lat: number
+  yaw: number
+  desired: number
+  /** Seconds to the next voluntary lane change, and seconds of blinking left before moving */
+  restless: number
+  warn: number
+  /** Escorts: the transport they guard */
+  ward: number
+  /** Player-relative s on the previous tick, to catch overtakes */
+  dx: number
+  /** Seconds since the player last touched this car */
+  touched: number
+  /** Pursuers: order of arrival and job (0 pins, 1 boxes in ahead, 2+ pins the other side) */
+  slot: number
+  rank: number
+  /** Side a pursuer works (+1 right of the player, -1 left) */
+  side: number
+  /** Seconds left: spinning out after a takedown, reacting to a tether, jammed */
+  spin: number
+  react: number
+  jammed: number
+  /** Armored transports: seconds to the next ram while tethered */
+  ram: number
+  /** Speed when a reaction started */
+  base: number
+  paint: Paint
+  /** Payout factor (gold truck 2) and tether limit (s) */
+  pay: number
+  limit: number
+}
+
+export type Loot = { car: number; kind: 'cash' | 'case'; count: number; id: number }
+
+export type Run = {
+  view: RunView
+  /** The same objects as view.cars, with the AI state the renderers need */
+  cars: Vehicle[]
+  /** Player's lateral velocity, heading offset (+ = turning right), and effects for the car body */
+  car: { lat: number; yaw: number; braking: boolean; scraping: number; shake: number; spin: number }
+  /** Seconds since the run ended, or -1 */
+  ended: number
+  /** Seconds since the run was created; searchlights and other clocks follow it */
+  t: number
+  /** Cash and cases flying from a car to the player, newest last (Loot.tsx consumes them) */
+  loot: Loot[]
+  begin(): void
+  tick(dt: number, controls: Controls): void
+  /** Tap / click / trigger: skip the result, tether, jam or nitro (spec 2.8) */
+  action(): void
+  quit(): void
+  /** Raise a popup from outside the rules (boarding hints) */
+  say(kind: PopupKind, text: string, sub?: string): void
+  /** True once the result has been on screen long enough, or was skipped */
+  done(): boolean
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const approach = (v: number, target: number, rate: number) =>
+  v < target ? Math.min(target, v + rate) : Math.max(target, v - rate)
+const player = carSize.player
+
+export function createRun(
+  course: Course,
+  bank: number,
+  mode: StarMode,
+  emit: (cue: Cue, strength?: number) => void,
+  options: RunOptions = {},
+): Run {
+  complete(course)
+  const random = options.random ?? Math.random
+  const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
+  const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
+  const invincible = mode === 'invincible'
+  const checkpoints = course.checkpoints
+  const garage = course.garage
+
+  const cars: Vehicle[] = Array.from({ length: tuning.capacity }, (_, id) => ({
+    id,
+    kind: 'sedan',
+    s: 0,
+    x: 0,
+    speed: 0,
+    cash: 0,
+    scan: 0,
+    locked: false,
+    hit: Infinity,
+    threat: 0,
+    active: false,
+    role: 'traffic',
+    tier: 0,
+    blink: 0,
+    full: 0,
+    skimmed: false,
+    length: 4,
+    width: 2,
+    lane: 0,
+    goal: 0,
+    lat: 0,
+    yaw: 0,
+    desired: 0,
+    restless: 0,
+    warn: 0,
+    ward: -1,
+    dx: 0,
+    touched: Infinity,
+    slot: 0,
+    rank: 0,
+    side: 1,
+    spin: 0,
+    react: 0,
+    jammed: 0,
+    ram: 2,
+    base: 0,
+    paint: 'plain',
+    pay: 1,
+    limit: tuning.tether.limit,
+  }))
+  const view: RunView = {
+    phase: 'boarding',
+    countdown: tuning.countdown,
+    elapsed: 0,
+    clock: course.startClock,
+    s: garage.s,
+    x: garage.x,
+    speed: 0,
+    maxSpeed: tuning.full,
+    nitro: tuning.nitro.start,
+    boosting: false,
+    damage: 0,
+    cash: 0,
+    bank,
+    combo: 0,
+    comboTime: 0,
+    multiplier: 1,
+    heat: 0,
+    cars,
+    target: -1,
+    popups: [],
+    section: course.sectionAt(0),
+    checkpoint: checkpoints[0]?.s ?? course.length,
+    mode,
+    sent: 0,
+    next: 0,
+    tether: null,
+    action: 'none',
+    bust: 0,
+    signal: 1,
+    roadblock: null,
+    drone: null,
+    radio: null,
+    hint: null,
+    stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
+  }
+  let skipped = false
+  const run: Run = {
+    view,
+    cars,
+    car: { lat: 0, yaw: 0, braking: false, scraping: 0, shake: 0, spin: 0 },
+    ended: -1,
+    t: 0,
+    loot: [],
+    begin,
+    tick,
+    action,
+    quit,
+    say: (kind, text, sub) => popup(kind, text, sub),
+    done: () => skipped || run.ended >= tuning.resultTime,
+  }
+
+  let popupId = 0
+  let lootId = 0
+  let spawned = 0
+  let burst = 0 // seconds of nitro banked from taps
+  let invulnerable = 0
+  let scrapeCue = 0
+  let walled = 0 // seconds of continuous wall contact
+  let bestCombo = 0
+  let carry = 0 // fractional copper owed to the player
+  let heatQuiet = 0
+  let maxHeat = 0
+  let lastLevel = 0
+  let pursuitClock = 4
+  let spawnClock = 0
+  let lockAge = 0
+  let lastTetherable = -Infinity
+  let tetherCooldown = 0
+  let drainCarry = 0
+  let drainSound = 0
+  let neuroShown = false
+  let tetherTook = 0 // tethers that took cash
+  let lastTick = -1
+  let warnedDamage = false
+  let warnedBox = 0
+  let earlyThrottle = false
+  let tutorial = 0
+  let droneX = 0
+  let endSpeed = 0
+  let snatchHint = false
+  const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
+  const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
+  const radioSaid = new Set<RadioKey>()
+
+  // --- small helpers ------------------------------------------------------
+
+  function popup(kind: PopupKind, text: string, sub?: string, car?: number) {
+    view.popups.push({ id: popupId++, kind, text, sub, age: 0, car })
+    if (view.popups.length > 8) view.popups.shift()
+  }
+
+  function talk(key: RadioKey, once = true) {
+    if (once && radioSaid.has(key)) return
+    radioSaid.add(key)
+    view.radio = { ...radio[key], age: 0 }
+  }
+
+  function zone(s: number) {
+    return zones[course.sectionAt(s).id]
+  }
+
+  function laneOf(x: number) {
+    return clamp(Math.round(x / course.laneWidth + (course.lanes - 1) / 2), 0, course.lanes - 1)
+  }
+
+  function addHeat(amount: number, scaled = true) {
+    const factor = scaled ? tuning.heatRank[view.section.rank] : 1
+    view.heat = clamp(view.heat + amount * factor, 0, 5)
+    maxHeat = Math.max(maxHeat, view.heat)
+    heatQuiet = 0
+  }
+
+  function multiplier() {
+    return (1 + 0.15 * Math.min(view.combo, 10)) * (1 + 0.1 * Math.floor(view.heat))
+  }
+
+  /** Pays `base` copper times the multiplier; fractions carry over. Returns the whole copper paid */
+  function payout(base: number, factor = 1, minimum = 0) {
+    const raw = base * multiplier() * factor * tuning.payoutScale + carry
+    let whole = Math.floor(raw)
+    carry = raw - whole
+    if (whole < minimum) {
+      whole = minimum
+      carry = 0
+    }
+    view.cash += whole
+    return whole
+  }
+
+  function comboWindow() {
+    if (mode === 'dance') return tuning.combo.dance
+    return view.s >= (course.sections.find((section) => section.id === 'temple')?.start ?? Infinity)
+      ? tuning.combo.late
+      : tuning.combo.window
+  }
+
+  function chain(count: number) {
+    const before = view.combo
+    view.combo += count
+    view.comboTime = comboWindow()
+    bestCombo = Math.max(bestCombo, view.combo)
+    if (Math.floor(view.combo / 5) > Math.floor(before / 5)) {
+      popup('combo', `${view.combo} COMBO`, `×${multiplier().toFixed(2)}`)
+      emit('combo', view.combo)
+    }
+  }
+
+  function breakCombo() {
+    view.combo = 0
+    view.comboTime = 0
+  }
+
+  function gainNitro(amount: number) {
+    view.nitro = Math.min(1, view.nitro + amount)
+  }
+
+  function fling(car: Vehicle, kind: Loot['kind'], count: number) {
+    run.loot.push({ car: car.id, kind, count, id: lootId++ })
+    if (run.loot.length > 16) run.loot.shift()
+  }
+
+  // --- traffic ------------------------------------------------------------
+
+  function free(s: number, x: number, gap: number, except?: Vehicle) {
+    for (const car of cars)
+      if (car.active && car !== except && car.role !== 'down' && Math.abs(car.s - s) < gap && Math.abs(car.x - x) < 2.6)
+        return false
+    return true
+  }
+
+  function spawn(kind: CarKind, s: number, lane: number, role: CarRole, speed?: number): Vehicle | null {
+    const car = cars.find((c) => !c.active)
+    if (!car) return null
+    const spec = kinds[kind]
+    const size = carSize[kind]
+    car.kind = kind
+    car.role = role
+    car.active = true
+    car.s = s
+    car.lane = car.goal = lane
+    car.x = course.laneX(lane)
+    car.length = size.length
+    car.width = size.width
+    car.desired = speed ?? between(spec.speed) * zone(s).pace
+    car.speed = car.desired
+    car.cash = car.full = integer(spec.cash)
+    car.scan = 0
+    car.locked = false
+    car.hit = Infinity
+    car.threat = 0
+    car.tier = 0
+    car.blink = 0
+    car.skimmed = false
+    car.lat = 0
+    car.yaw = 0
+    car.restless = between([6, 15])
+    car.warn = 0
+    car.ward = -1
+    car.dx = s - view.s
+    car.touched = Infinity
+    car.slot = 0
+    car.rank = spawned++
+    car.side = random() < 0.5 ? -1 : 1
+    car.spin = 0
+    car.react = 0
+    car.jammed = 0
+    car.ram = 2
+    car.base = car.speed
+    car.paint = kind === 'truck' && course.sectionAt(s).id === 'base' && random() < 0.6 ? 'military' : 'plain'
+    car.pay = 1
+    car.limit = kind === 'armored' ? tuning.tether.long : tuning.tether.limit
+    // Half the bikes ride the lane line.
+    if (kind === 'bike' && random() < 0.5) car.x += course.laneWidth * 0.5 * (lane === course.lanes - 1 ? -1 : 1)
+    return car
+  }
+
+  function escort(ward: Vehicle, offset: number, lane: number) {
+    const lanes = [lane, ward.lane - 1, ward.lane + 1].filter((l) => l >= 0 && l < course.lanes)
+    const car = spawn('sedan', ward.s + offset, lanes[0], 'escort', ward.speed)
+    if (!car) return
+    car.ward = ward.id
+    car.paint = 'escort'
+    car.cash = car.full = 0
+  }
+
+  function pick(z: Zone): Traffic {
+    const entries = Object.entries(z.mix) as [Traffic, number][]
+    let roll = random() * entries.reduce((sum, [, weight]) => sum + weight, 0)
+    for (const [kind, weight] of entries) {
+      roll -= weight
+      if (roll <= 0 && weight > 0) return kind
+    }
+    return 'sedan'
+  }
+
+  function density(s: number) {
+    const z = zone(s)
+    return course.sectionAt(s).id === 'midnight' && s >= 4200 ? 24 : z.density
+  }
+
+  function blockedAt(s: number) {
+    return events.some((e) => e.kind === 'roadblock' && e.state < 2 && s > e.end - 300 && s < e.end + 40)
+  }
+
+  function addTraffic(s: number, lane: number, speed?: number) {
+    const kind = pick(zone(s))
+    const car = spawn(kind, s, lane, 'traffic', speed)
+    if (car && kind === 'armored') escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
+    return car
+  }
+
+  function populate(dt: number) {
+    spawnClock -= dt
+    if (spawnClock > 0) return
+    let count = 0
+    for (const car of cars) if (car.active && car.role === 'traffic') count++
+    if (count >= density(view.s + 200) * 0.53) return
+    // Faster cars come up from behind when the player dawdles.
+    const fromBehind = view.speed < 24 && random() < 0.4
+    const s = fromBehind ? view.s - tuning.despawnBehind + 10 : view.s + between(tuning.spawnAhead)
+    if (s > course.length - 30 || s < 40 || blockedAt(s)) return
+    const lane = integer([0, course.lanes - 1])
+    if (!free(s, course.laneX(lane), 24)) return
+    addTraffic(s, lane, fromBehind ? Math.max(view.speed + 10, 30) : undefined)
+    spawnClock = 0.12
+  }
+
+  function fill(from: number) {
+    // Traffic already on the road, leaving the start clear.
+    const spacing = 1000 / density(from + 100)
+    for (let s = Math.max(from + 60, 50); s < from + tuning.spawnAhead[0]; s += spacing) {
+      const lane = integer([0, course.lanes - 1])
+      if (!free(s, course.laneX(lane), 20) || blockedAt(s)) continue
+      addTraffic(s + random() * spacing * 0.5, lane)
+    }
+  }
+
+  function leaderOf(car: Vehicle, lookahead: number, x = car.x) {
+    let best: Vehicle | null = null
+    let gap = lookahead
+    for (const other of cars) {
+      if (!other.active || other === car) continue
+      const d = other.s - car.s
+      if (d <= 0 || d >= gap || Math.abs(other.x - x) > (other.width + car.width) / 2 + 0.3) continue
+      gap = d
+      best = other
+    }
+    return { leader: best, gap: best ? gap - (best.length + car.length) / 2 : Infinity }
+  }
+
+  /** May a car move into this lane? Not into the lane right beside the player (spec 2.14) */
+  function canEnter(car: Vehicle, lane: number, ignorePlayer = false) {
+    if (lane < 0 || lane >= course.lanes) return false
+    const x = course.laneX(lane)
+    if (!free(car.s, x, 9 + car.length, car)) return false
+    if (ignorePlayer) return true
+    return !(Math.abs(view.s - car.s) < 6 + (car.length + player.length) / 2 && Math.abs(view.x - x) < 2.8)
+  }
+
+  function signal(car: Vehicle, direction: number, warning: number) {
+    car.blink = direction
+    car.warn = warning
+  }
+
+  function steerTraffic(car: Vehicle, dt: number) {
+    const spec = kinds[car.kind]
+    let target = car.desired
+    const tethered = view.tether?.car === car.id
+    if (car.react > 0) {
+      car.react -= dt
+      if (car.kind === 'compact') target = Math.min(target, car.base - 8)
+      if (car.kind === 'limo') target = 38
+    }
+    // Follow the car ahead, and the player when the player is ahead in the same lane.
+    const { leader, gap } = leaderOf(car, 70)
+    const playerAhead = view.s > car.s && Math.abs(view.x - car.x) < (car.width + player.width) / 2 + 0.3
+    const playerGap = playerAhead ? view.s - car.s - (player.length + car.length) / 2 : Infinity
+    const safe = 7 + car.speed * 0.45
+    if (leader && gap < safe) target = Math.min(target, leader.speed - (safe - gap) * 0.4)
+    if (playerGap < safe) target = Math.min(target, view.speed - (safe - playerGap) * 0.4)
+    // Lane changes are signalled 1.2 s ahead.
+    car.restless -= dt
+    const road = view.roadblock
+    if (car.warn > 0) {
+      car.warn -= dt
+      if (car.warn <= 0) {
+        const lane = car.lane + car.blink
+        // A truck reacting to a tether swerves in regardless of the player beside it.
+        if (canEnter(car, lane, car.kind === 'truck' && car.react > 0)) car.goal = lane
+        else car.blink = 0
+      }
+    } else if (car.lane === car.goal && car.blink === 0) {
+      const stuck = leader && gap < safe * 1.6 && leader.speed < car.desired - 2
+      const merging = road && car.s > road.s - 260 && car.s < road.s && car.lane !== road.lane
+      if (merging) {
+        const direction = Math.sign(road.lane - car.lane)
+        if (canEnter(car, car.lane + direction)) signal(car, direction, 0.6)
+      } else if (stuck || car.restless <= 0) {
+        car.restless = between([6, 15])
+        const options = [-1, 1].filter((d) => canEnter(car, car.lane + d))
+        if (options.length) signal(car, options[Math.floor(random() * options.length)], 1.2)
+      }
+    }
+    car.speed = approach(car.speed, Math.max(0, target), (target < car.speed ? 8 : 2.5) * dt)
+    let goalX = course.laneX(car.goal)
+    // Bikes ride the lane lines; a tethered limo or bike weaves.
+    if (car.kind === 'bike' && car.lane === car.goal) goalX = car.x + (goalX - car.x) * 0.02
+    if ((tethered || car.react > 0) && (car.kind === 'limo' || car.kind === 'bike'))
+      goalX += Math.sin(run.t * 3 + car.id) * 1
+    const steer = car.react > 0 && car.kind === 'truck' ? 3 : spec.steer
+    car.lat = approach(car.lat, clamp((goalX - car.x) * 2, -steer, steer), 12 * dt)
+    car.x = clamp(car.x + car.lat * dt, -course.edge, course.edge)
+    if (car.lane !== car.goal && Math.abs(course.laneX(car.goal) - car.x) < 0.3) {
+      car.lane = car.goal
+      car.blink = 0
+    }
+  }
+
+  // --- police ---------------------------------------------------------------
+
+  function steerPolice(car: Vehicle, dt: number) {
+    const dx = car.s - view.s
+    const tier = tiers[car.tier]
+    const top = tier.top - (car.jammed > 0 ? 15 : 0)
+    car.jammed = Math.max(0, car.jammed - dt)
+    let target = car.desired
+    let goalX = car.x
+    const beside = (car.width + player.width) / 2
+    if (car.role === 'pursuit') {
+      const cap = pursuitCap[Math.min(5, Math.floor(view.heat))]
+      if (car.slot >= cap && car.kind === 'police') {
+        // Over the cap: brake at 6 m/s² and drop out of sight.
+        car.speed = Math.max(0, car.speed - 6 * dt)
+        target = car.speed
+      } else if (car.tier === 1) {
+        // Armored unit: sits in the traffic ahead and closes the player's lane, then rams alongside.
+        if (dx > 4) {
+          goalX = dx < 140 ? view.x : car.x
+          target = dx < 70 ? Math.max(Math.min(20, view.speed), view.speed - 12) : dx < 140 ? 34 : 30
+        } else if (dx > -8) {
+          goalX = view.x + car.side * (beside - 0.4)
+          target = view.speed
+        } else target = top
+      } else {
+        // The side away from the nearer barrier, so the push drives the player into the wall.
+        if (dx < -12 || car.slot !== 0) car.side = car.slot === 0 ? (view.x <= 0 ? 1 : -1) : view.x <= 0 ? -1 : 1
+        if (car.slot === 0) car.side = view.x <= 0 ? 1 : -1
+        car.restless -= dt
+        if (car.restless < -3) car.restless = 3.5 + random() * 2.5
+        const easing = car.restless <= 0
+        const ahead = car.slot === 1
+        if (dx < -12) {
+          // Catch up in the player's lane, then swing out.
+          target = dx < -40 ? Math.min(top, view.speed + 14) : Math.min(top, view.speed + 6)
+          goalX = dx < -30 ? view.x : view.x + car.side * (beside + 0.8)
+        } else if (ahead && dx < 14) {
+          // Get past the player, then cut in.
+          target = Math.min(top, view.speed + 7)
+          goalX = view.x + car.side * (beside + 0.6)
+        } else if (ahead) {
+          // In the player's lane ahead: brake to box the player in.
+          target = dx < 40 ? Math.max(18, view.speed - (easing ? 2 : 6)) : view.speed
+          goalX = view.x
+        } else if (easing) {
+          target = view.speed - 3
+          goalX = view.x + car.side * (beside + 2.4)
+        } else {
+          // Alongside: hold level and lean in toward the barrier.
+          target = view.speed + clamp(-dx * 0.9, -5, 5)
+          goalX = view.x + car.side * (beside - 0.15)
+        }
+      }
+      // Blocked ahead (25 m, more at a high closing speed): take a free neighbouring lane. Close to the
+      // player a pursuer with no way round ploughs on and gets taken down; out of sight it brakes.
+      const look = Math.max(25, (car.speed - 20) * 1.1)
+      const { leader, gap } = leaderOf(car, look, car.x)
+      if (leader && gap < look && leader.role !== 'pursuit') {
+        const left = car.x - course.laneWidth,
+          right = car.x + course.laneWidth
+        const room = (x: number) => Math.abs(x) <= course.edge && free(car.s + gap / 2, x, gap / 2 + 8, car)
+        if (room(left) && Math.abs(left - goalX) <= Math.abs(right - goalX)) goalX = left
+        else if (room(right)) goalX = right
+        else if (room(left)) goalX = left
+        else if (Math.abs(dx) > 60 || car.tier === 1) target = Math.min(target, leader.speed - 2)
+      }
+      target = Math.min(target, top)
+    } else if (car.role === 'escort') {
+      const ward = cars[car.ward]
+      if (ward && ward.active && ward.role !== 'down') {
+        target = ward.speed + clamp(ward.s - 12 - car.s, -6, 6)
+        goalX = ward.x + (car.x < ward.x ? -1 : 1) * course.laneWidth
+        goalX = clamp(goalX, -course.edge, course.edge)
+      } else car.role = 'traffic'
+    } else if (car.role === 'patrol') {
+      const { leader, gap } = leaderOf(car, 40)
+      if (leader && gap < 20) target = Math.min(target, leader.speed)
+      goalX = course.laneX(car.goal)
+    }
+    goalX = clamp(goalX, -course.edge, course.edge)
+    // A pursuer that overshot a player who has slowed right down backs up to them (up to 6 m/s).
+    const floor = car.role === 'pursuit' && car.kind === 'police' && dx > 8 && dx < 120 && view.speed < 12 ? -6 : 0
+    if (floor < 0) target = Math.min(target, view.speed - 6)
+    if (car.role !== 'pursuit' || car.slot < pursuitCap[Math.min(5, Math.floor(view.heat))] || car.kind !== 'police')
+      car.speed = approach(car.speed, Math.max(floor, target), (target < car.speed ? 12 : 9) * dt)
+    // Cutting in ahead and the heavy armored unit steer slowly, so the player can dodge them.
+    const steer = car.role === 'pursuit' && ((car.slot === 1 && dx > 0) || car.tier === 1) ? (car.tier === 1 ? 2.5 : 3.5) : kinds.police.steer
+    car.lat = approach(car.lat, clamp((goalX - car.x) * 2.5, -steer, steer), 20 * dt)
+    car.x = clamp(car.x + car.lat * dt, -course.edge, course.edge)
+  }
+
+  function police(dt: number) {
+    pursuitClock -= dt
+    const level = Math.min(5, Math.floor(view.heat))
+    const cap = pursuitCap[level]
+    const pursuers = cars
+      .filter((car) => car.active && car.role === 'pursuit' && car.kind === 'police')
+      .sort((a, b) => a.rank - b.rank)
+    pursuers.forEach((car, slot) => (car.slot = slot))
+    for (const car of cars) {
+      if (!car.active || car.role !== 'pursuit' || car.s - view.s > -200) continue
+      car.active = false
+      if (car.slot < cap || car.kind !== 'police') {
+        popup('bonus', 'ESCAPED', '追跡を振り切った')
+        emit('checkpoint')
+      }
+    }
+    const section = view.section.id
+    const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
+    if (chasing < cap && pursuitClock <= 0 && section !== 'kisara') {
+      const index = chasing
+      const tier = index === 2 ? (level >= 5 && (section === 'base' || section === 'port') ? 2 : level >= 4 ? 1 : 0) : 0
+      const lane = laneOf(view.x)
+      const car =
+        tier === 1
+          ? spawn('police', view.s + 260, integer([0, course.lanes - 1]), 'pursuit', 30)
+          : free(view.s - 110, course.laneX(lane), 20)
+            ? spawn('police', view.s - 110, lane, 'pursuit', Math.min(tiers[tier].top, view.speed + 14))
+            : null
+      if (car) {
+        car.tier = tier
+        car.cash = car.full = 0
+        car.restless = 4 + random() * 2
+        car.rank = -1000 + spawned // keep arrival order ahead of converted patrols
+        popup('warning', tiers[tier].name, tiers[tier].sub)
+        emit('warning')
+      }
+      pursuitClock = Math.max(2, 6 - view.heat)
+    }
+    // Patrols cruise without chasing until the wanted level rises.
+    let patrolling = 0
+    for (const car of cars) if (car.active && car.role === 'patrol') patrolling++
+    if (patrolling < zone(view.s).patrol && random() < dt * 0.3) {
+      const lane = integer([0, course.lanes - 1])
+      const s = view.s + tuning.spawnAhead[0] - 20
+      if (s < course.length - 50 && !blockedAt(s) && free(s, course.laneX(lane), 25)) {
+        const car = spawn('police', s, lane, 'patrol', 30)
+        if (car) car.cash = car.full = 0
+      }
+    }
+    if (view.heat >= 2.5)
+      for (const car of cars)
+        if (car.active && car.role === 'patrol' && Math.abs(car.s - view.s) < 60) {
+          car.role = 'pursuit'
+          car.rank = spawned++
+        }
+    // SSS drone ahead from level 3.
+    if (level >= 3) {
+      if (!view.drone) {
+        popup('warning', 'SSS DRONE', '追跡ドローン')
+        emit('warning')
+        droneX = view.x
+      }
+      droneX += (view.x - droneX) * Math.min(1, dt * 1.5)
+      view.drone = { s: view.s + 40, x: droneX, h: 8 }
+    } else view.drone = null
+  }
+
+  function takedown(car: Vehicle) {
+    if (car.role === 'down') return
+    if (view.tether?.car === car.id) release()
+    car.role = 'down'
+    car.spin = 2
+    car.threat = 0
+    car.locked = false
+    // Only a crash the player can see counts as their takedown.
+    if (view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
+    view.stats.takedowns++
+    const paid = payout(6)
+    chain(2)
+    gainNitro(0.25)
+    addHeat(0.3)
+    popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
+    emit('takedown')
+  }
+
+  // --- the player's car -------------------------------------------------------
+
+  function hurt(amount: number, crash: boolean, text?: string) {
+    view.damage = Math.min(invincible ? 0.95 : 1, view.damage + amount)
+    run.car.shake = Math.max(run.car.shake, crash ? 1 : 0.5)
+    if (crash) {
+      breakCombo()
+      popup('crash', text ?? 'CRASH', `損傷 ${Math.round(view.damage * 100)}%`)
+    }
+    if (view.damage >= 0.75 && !warnedDamage) {
+      warnedDamage = true
+      popup('warning', 'DAMAGE', '車体損傷 危険')
+      emit('warning')
+    }
+    if (view.damage < 0.6) warnedDamage = false
+    if (view.damage >= 1) end('wrecked')
+  }
+
+  function drive(dt: number, controls: Controls) {
+    const racing = view.phase === 'race'
+    const forward = racing ? controls.forward : 0
+    const right = racing ? controls.right : 0
+    // Nitro: taps bank burn time; Shift / B burns while held.
+    burst = Math.max(0, burst - dt)
+    const holding = racing && controls.nitro && view.nitro > 0
+    if (holding) view.nitro = Math.max(0, view.nitro - tuning.nitro.hold * dt)
+    const was = view.boosting
+    view.boosting = racing && (burst > 0 || holding)
+    if (view.boosting && !was && burst <= 0) {
+      popup('nitro', 'NITRO')
+      emit('nitro')
+    }
+    const slow = 1 - tuning.damageSlow * view.damage
+    run.car.braking = forward < -0.3 || run.ended >= 0
+    if (run.ended >= 0) {
+      // Endings: the goal and time up coast down over 2 s, a wreck spins out, a bust stops hard.
+      const rate = view.phase === 'busted' ? 30 : view.phase === 'wrecked' ? 25 : endSpeed / 2
+      view.speed = Math.max(0, view.speed - rate * dt)
+      if (view.phase === 'wrecked' && run.ended < 1.5) run.car.spin += dt * 7 * (1 - run.ended / 1.5)
+    } else if (!racing) view.speed = 0
+    else if (view.boosting) {
+      const limit = tuning.boost * slow
+      view.speed =
+        view.speed > limit ? Math.max(limit, view.speed - tuning.overspeed * dt) : Math.min(limit, view.speed + tuning.boostAccel * dt)
+    } else if (forward < -0.3) view.speed = Math.max(0, view.speed - tuning.brake * dt)
+    else {
+      const vt = (forward > 0.3 ? tuning.full : tuning.cruise) * slow
+      if (view.speed > vt) view.speed = Math.max(vt, view.speed - tuning.overspeed * dt)
+      else view.speed = Math.min(vt, view.speed + (4 + 12 * (1 - view.speed / vt)) * dt)
+    }
+    view.maxSpeed = tuning.full * slow
+
+    // Lateral: steer toward a lateral speed; less authority at walking pace.
+    const authority =
+      (tuning.steer + tuning.steerGain * Math.min(view.speed / tuning.full, 1)) * (view.speed < 10 ? view.speed / 10 : 1)
+    run.car.lat = approach(run.car.lat, right * authority, tuning.lateralAccel * dt)
+    view.x += run.car.lat * dt
+    const yaw = clamp(Math.atan2(run.car.lat, Math.max(view.speed, 1)), -tuning.yawLimit, tuning.yawLimit)
+    run.car.yaw = approach(run.car.yaw, yaw, 0.6 * dt)
+    run.car.scraping = Math.max(0, run.car.scraping - dt * 3)
+    if (Math.abs(view.x) > course.edge) {
+      view.x = Math.sign(view.x) * course.edge
+      run.car.lat = -Math.sign(view.x) * 1.2
+      if (racing) {
+        view.speed = Math.max(0, view.speed - tuning.wallDrag * dt)
+        run.car.scraping = 1
+        walled += dt
+        if (walled >= tuning.wallBreaksCombo && view.combo > 0) breakCombo()
+        scrapeCue -= dt
+        if (scrapeCue <= 0) {
+          emit('scrape')
+          scrapeCue = 0.22
+        }
+        hurt(tuning.wallDamage * dt, false)
+      }
+    } else walled = 0
+    view.s += view.speed * dt
+    run.car.shake = Math.max(0, run.car.shake - dt * 2.5)
+    view.stats.topSpeed = Math.max(view.stats.topSpeed, view.speed)
+    // Slipstream: following a car in the same lane fills the nitro.
+    if (racing && !view.boosting) {
+      for (const car of cars) {
+        if (!car.active || car.role === 'down') continue
+        const gap = car.s - view.s - (car.length + player.length) / 2
+        if (gap > 4 && gap < 20 && Math.abs(car.x - view.x) < 1.2) {
+          gainNitro(tuning.nitro.slipstream * dt)
+          break
+        }
+      }
+    }
+  }
+
+  // --- overtakes, snatches and collisions --------------------------------------
+
+  function passed(car: Vehicle) {
+    const dy = car.x - view.x
+    const gap = sideGap(view, car)
+    const rel = view.speed - car.speed
+    if (gap < 4) emit('pass', Math.sign(dy) * clamp(1 - gap / 4, 0.1, 1))
+    if (car.touched < 1 || gap < -0.05) return
+    const boosting = view.boosting
+    const wide = mode === 'finisher' || (mode === 'dance' && boosting)
+    const scanned = car.scan >= 1 || (mode === 'dance' && boosting)
+    const skim = kinds[car.kind].skim
+    if (scanned && car.cash > 0 && skim > 0 && !car.skimmed && gap <= (wide ? tuning.wideSkim : reach.skim) && rel >= 4) {
+      const neuro = gap <= reach.neuro
+      const take = Math.min(car.cash, skim * (car.role === 'tutorial' ? 2 : 1))
+      car.cash -= take
+      car.skimmed = true
+      car.hit = 0
+      const paid = payout(take, (neuro ? (mode === 'finisher' ? 3 : 2) : 1) * car.pay, 1)
+      view.stats.skims++
+      if (neuro) view.stats.neuro++
+      chain(neuro ? 2 : 1)
+      gainNitro(neuro ? 0.2 : 0.05)
+      addHeat(car.kind === 'limo' ? 0.2 : 0.1)
+      popup(neuro ? 'perfect' : 'snatch', neuro ? 'ニューロ!' : `SNATCH +${paid} C`, neuro ? `+${paid} C` : undefined, car.id)
+      emit(neuro ? 'perfect' : 'snatch', view.combo)
+      fling(car, 'cash', neuro ? 3 : 1)
+      snatchHint = true
+      return
+    }
+    if (gap <= reach.near && rel >= 8) {
+      const neuro = gap <= reach.neuro
+      chain(neuro ? 2 : 1)
+      const fortress = view.signal < 0.5 ? 2 : 1
+      gainNitro((neuro ? 0.2 : 0.1) * (boosting ? 2 : 1) * fortress)
+      view.stats.near++
+      if (neuro) view.stats.neuro++
+      popup(neuro ? 'perfect' : 'near', neuro ? 'ニューロ!' : 'NEAR MISS', undefined, car.id)
+      emit(neuro ? 'perfect' : 'near')
+      return
+    }
+    if (view.combo > 0) view.comboTime = Math.min(comboWindow(), view.comboTime + tuning.combo.pass)
+  }
+
+  function collide(dt: number) {
+    invulnerable -= dt
+    const racing = view.phase === 'race'
+    for (const car of cars) {
+      if (!car.active || car.role === 'down') continue
+      const dx = car.s - view.s
+      const dy = car.x - view.x
+      car.touched += dt
+      if (car.dx > 0 && dx <= 0 && racing) passed(car)
+      car.dx = dx
+      const halfL = (car.length + player.length) / 2
+      const halfW = (car.width + player.width) / 2
+      if (Math.abs(dx) >= halfL || Math.abs(dy) >= halfW) continue
+      const depthS = halfL - Math.abs(dx)
+      const depthX = halfW - Math.abs(dy)
+      const away = dy > 0 ? -1 : 1
+      const police = car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort'
+      // Who moved into whom: the player's lateral velocity toward the car.
+      const playerPushed = run.car.lat * -away > 1
+      car.touched = 0
+      if (Math.abs(dy) > halfW * 0.55 || depthX < depthS * 0.3 || car.kind === 'bike') {
+        // Side contact: both bounce apart.
+        view.x += away * (depthX * 0.6 + 0.05)
+        car.x -= away * (depthX * 0.4 + 0.05)
+        run.car.lat = away * 5
+        car.lat = -away * 3
+        if (invulnerable <= 0 && racing) {
+          invulnerable = 0.4
+          if (car.tier === 1 && car.role === 'pursuit') {
+            view.speed *= 0.85
+            hurt(0.12, true, 'RAM')
+            emit('crash', 20)
+          } else {
+            view.speed *= 0.93
+            view.comboTime = Math.max(0, view.comboTime - 1)
+            hurt(0.04, false)
+            emit('bump')
+          }
+          if (playerPushed) addHeat(police ? 0.3 : 0.05)
+        }
+      } else if (dx > 0) {
+        // Rear-ended the car ahead.
+        const impact = Math.max(0, view.speed - car.speed)
+        view.s = car.s - halfL
+        const after = Math.max(car.speed - 6, 15)
+        view.speed = Math.min(view.speed, after)
+        car.speed = Math.max(car.speed + impact * 0.25, view.speed + 3)
+        if (view.tether) release()
+        if (invulnerable <= 0 && racing) {
+          invulnerable = 0.6
+          hurt((0.06 + 0.004 * impact) * (view.boosting ? 1.5 : 1), true)
+          emit('crash', impact)
+          addHeat(police ? 0.3 : 0.05)
+        }
+      } else {
+        // Hit from behind.
+        view.s = car.s + halfL
+        view.speed += 5
+        car.speed = Math.min(car.speed, view.speed - 6)
+        if (invulnerable <= 0 && racing) {
+          invulnerable = 0.4
+          hurt(0.03, false)
+          emit('bump')
+        }
+      }
+    }
+    if (!racing) return
+    // Pursuers and escorts that ram other cars are taken down.
+    for (const cop of cars) {
+      if (!cop.active || (cop.role !== 'pursuit' && cop.role !== 'escort')) continue
+      for (const other of cars) {
+        if (!other.active || other === cop || other.role === 'down') continue
+        const dx = other.s - cop.s
+        if (dx <= 0 || dx >= (other.length + cop.length) / 2) continue
+        if (Math.abs(other.x - cop.x) >= (other.width + cop.width) / 2 - 0.2) continue
+        if (cop.speed - other.speed > 6) {
+          other.speed = Math.max(0, other.speed - 6)
+          takedown(cop)
+          break
+        }
+        cop.speed = Math.min(cop.speed, other.speed - 1)
+      }
+    }
+    threat(dt)
+  }
+
+  function threat(dt: number) {
+    let boxing = 0
+    for (const car of cars)
+      if (car.active && car.role === 'pursuit' && Math.abs(car.s - view.s) <= 8 && Math.abs(car.x - view.x) <= 4.5) boxing++
+    let bust = 0
+    for (const car of cars) {
+      if (!car.active || car.role !== 'pursuit') {
+        if (car.kind === 'police') car.threat = 0
+        continue
+      }
+      const close = Math.abs(car.s - view.s) <= 8 && Math.abs(car.x - view.x) <= 4.5 && view.speed <= car.speed + 2
+      if (close) car.threat += tiers[car.tier].threat * (boxing >= 2 || view.speed < 22 ? 1.5 : 1) * dt
+      else car.threat -= 0.35 * dt
+      car.threat = clamp(car.threat, 0, invincible ? 0.9 : 1)
+      bust = Math.max(bust, car.threat)
+    }
+    view.bust = bust
+    warnedBox -= dt
+    if (bust > 0.45 && warnedBox <= 0) {
+      warnedBox = 3
+      popup('warning', 'BOXED IN', '包囲されています')
+      emit('warning')
+    }
+    if (bust >= 1 && !invincible) end('busted')
+  }
+
+  // --- scan, lock and the action ------------------------------------------------
+
+  function scan(dt: number, look: number | null) {
+    const gaze = look ?? 0
+    const rate = tuning.scan.rate * (view.drone ? tuning.scan.drone : 1)
+    const current = view.target >= 0 ? cars[view.target] : null
+    let best: Vehicle | null = null
+    let bestScore = 0
+    let currentScore = 0
+    for (const car of cars) {
+      car.locked = false
+      if (!car.active || car.role === 'down') continue
+      const dx = car.s - view.s
+      const dy = car.x - view.x
+      const seen = Math.abs(Math.atan2(dy, Math.max(dx, 0.5)) - gaze) < tuning.gazeCone
+      if (car.kind !== 'police' && car.scan < 1 && dx < tuning.scan.ahead && dx > -tuning.scan.behind && Math.abs(dy) < tuning.scan.side)
+        car.scan = Math.min(1, car.scan + rate * (seen ? tuning.scan.gaze : 1) * dt)
+      if (view.phase !== 'race' || car.kind === 'police' || car.cash <= 0) continue
+      if (dx < -tuning.lock.behind || dx > tuning.lock.ahead || Math.abs(dy) > tuning.lock.side) continue
+      const score = (car.cash * (seen ? 2 : 1)) / (1 + Math.max(dx, 0) / 20 + Math.abs(dy) / 3.6)
+      if (car === current) currentScore = score
+      if (score > bestScore) {
+        best = car
+        bestScore = score
+      }
+    }
+    lockAge += dt
+    let target: Vehicle | null = current && currentScore > 0 ? current : null
+    if (!target) {
+      target = best
+      lockAge = 0
+    } else if (best && best !== target && bestScore > currentScore * tuning.lock.ratio && lockAge >= tuning.lock.hold) {
+      target = best
+      lockAge = 0
+    }
+    if (target) target.locked = true
+    if (target && target.id !== view.target) emit('lock')
+    view.target = target ? target.id : -1
+  }
+
+  function tetherable() {
+    if (view.phase !== 'race' || view.tether || tetherCooldown > 0 || view.target < 0) return null
+    const car = cars[view.target]
+    const dx = car.s - view.s
+    if (dx < -reach.tetherBehind || dx > reach.tetherAhead || sideGap(view, car) > reach.tetherGap) return null
+    return car
+  }
+
+  function jammable() {
+    if (view.phase !== 'race' || view.nitro < 0.25) return null
+    for (const car of cars)
+      if (car.active && car.role === 'pursuit' && car.threat >= 0.3 && Math.hypot(car.s - view.s, car.x - view.x) <= 12) return car
+    return null
+  }
+
+  function hint(): ActionHint {
+    if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
+    if (view.phase !== 'race') return 'none'
+    if (tetherable()) return 'tether'
+    if (jammable()) return 'jam'
+    return 'nitro'
+  }
+
+  function action() {
+    const kind = hint()
+    if (kind === 'skip') {
+      skipped = true
+      return
+    }
+    if (kind === 'none') return
+    if (kind === 'tether') return hook(tetherable()!)
+    if (kind === 'jam') {
+      const car = jammable()!
+      view.nitro -= 0.25
+      car.threat = car.tier === 2 ? car.threat / 2 : 0
+      car.jammed = 3
+      popup('bonus', 'JAMMED', '追跡車の電子系を妨害', car.id)
+      emit('jam')
+      return
+    }
+    // Nitro, unless a tether was possible a moment ago (a late tap on a phone should not fire nitro).
+    if (run.t - lastTetherable < tuning.tether.miss) {
+      popup('miss', 'MISS')
+      emit('miss')
+      return
+    }
+    if (view.nitro < tuning.nitro.min) {
+      emit('empty')
+      return
+    }
+    const use = Math.min(tuning.nitro.tap, view.nitro)
+    view.nitro -= use
+    burst = Math.min(tuning.nitro.bank, burst + (tuning.nitro.burn * use) / tuning.nitro.tap)
+    if (!view.boosting) {
+      popup('nitro', 'NITRO')
+      emit('nitro')
+      view.boosting = true
+    }
+    if (tutorial === 2) tutorial = 3
+  }
+
+  function hook(car: Vehicle) {
+    view.tether = { car: car.id, time: 0, limit: car.limit, taken: 0, neuro: false }
+    neuroShown = false
+    drainCarry = 0
+    addHeat(kinds[car.kind].tetherHeat)
+    chain(1)
+    view.stats.tethers++
+    emit('clamp')
+    car.hit = 0
+    if (tutorial === 1) tutorial = 2
+    // How the car reacts (spec 2.14)
+    car.base = car.speed
+    if (car.kind === 'compact') car.react = 2
+    else if (car.kind === 'limo' || car.kind === 'bike') car.react = car.limit + 1
+    else if (car.kind === 'sedan') {
+      const direction = view.x < car.x ? 1 : -1
+      if (canEnter(car, car.lane + direction, true)) signal(car, direction, 0.15)
+    } else if (car.kind === 'truck' && random() < 0.4) {
+      car.react = 2
+      signal(car, Math.sign(view.x - car.x) || 1, 0.6)
+    } else if (car.kind === 'armored') {
+      car.ram = 2
+      for (const guard of cars)
+        if (guard.active && guard.role === 'escort' && guard.ward === car.id) {
+          guard.role = 'pursuit'
+          guard.rank = spawned++
+          guard.restless = 4
+        }
+    }
+  }
+
+  function release() {
+    const tether = view.tether
+    if (!tether) return
+    view.tether = null
+    tetherCooldown = tuning.tether.cooldown
+    if (tether.taken > 0) {
+      tetherTook++
+      popup('snatch', `+${tether.taken} C`, 'TETHER', tether.car)
+    }
+  }
+
+  function drain(dt: number) {
+    tetherCooldown = Math.max(0, tetherCooldown - dt)
+    const tether = view.tether
+    if (!tether) return
+    const car = cars[tether.car]
+    tether.time += dt
+    const dx = car.s - view.s
+    const gap = sideGap(view, car)
+    if (
+      !car.active ||
+      car.role === 'down' ||
+      view.phase !== 'race' ||
+      tether.time >= tether.limit ||
+      dx > 18 ||
+      dx < -30 ||
+      gap > reach.tetherBreak
+    )
+      return release()
+    // Armored transports ram the player every 2 s while hooked.
+    if (car.kind === 'armored') {
+      car.ram -= dt
+      if (car.ram <= 0) {
+        car.ram = 2
+        car.x += Math.sign(view.x - car.x) * 0.6
+        if (gap <= 1.5) {
+          view.x += Math.sign(view.x - car.x) * 1.5
+          run.car.lat = Math.sign(view.x - car.x) * 4
+          hurt(0.06, false)
+          popup('crash', 'RAM', '輸送車の体当たり')
+          emit('bump')
+        }
+      }
+    }
+    if (tether.time < tuning.tether.flight) return
+    const aligned = Math.abs(dx) <= 3
+    const neuro = aligned && gap <= reach.neuro
+    let rate: number
+    if (car.kind === 'armored') rate = mode === 'finisher' || gap <= 1 ? 8 : 2
+    else rate = kinds[car.kind].drain * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
+    if (car.role === 'gold') rate = 8 * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
+    if (neuro) rate *= mode === 'finisher' ? 3 : 2
+    tether.neuro = neuro
+    if (neuro && !neuroShown) {
+      neuroShown = true
+      view.stats.neuro++
+      popup('perfect', 'ニューロ!', 'DRAIN ×2', car.id)
+      emit('perfect')
+    }
+    drainCarry += rate * dt
+    drainSound -= dt
+    while (drainCarry >= 1 && car.cash > 0) {
+      drainCarry -= 1
+      car.cash -= 1
+      tether.taken += payout(1, car.pay)
+      if (drainSound <= 0) {
+        drainSound = 1 / Math.min(tuning.tether.drainSounds, rate)
+        emit('drain', rate)
+        fling(car, 'cash', 1)
+      }
+    }
+    if (car.cash > 0) return
+    // Emptied.
+    chain(1)
+    gainNitro(0.05)
+    if (car.kind === 'armored') {
+      view.stats.jackpots++
+      const paid = payout(20)
+      addHeat(1)
+      chain(2)
+      popup('jackpot', `JACKPOT +${paid} C`, '紅蓮の輸送車を空にした', car.id)
+      emit('jackpot')
+      fling(car, 'case', 4)
+    } else {
+      popup('bonus', 'EMPTY', undefined, car.id)
+      emit('empty')
+      if (car.role === 'gold') fling(car, 'case', 2)
+    }
+    release()
+  }
+
+  // --- scripted stretches --------------------------------------------------------
+
+  function scripted(dt: number) {
+    for (const event of events) {
+      const { kind, start, end } = event
+      if (kind === 'tutorial') {
+        // Practice marks at s 150, 550 and 1000, in the lane beside the player.
+        const marks = [150, 550, 1000]
+        if (event.state < marks.length && view.s >= marks[event.state] - 330 && view.s < end) {
+          const s = marks[event.state]
+          const lane = clamp(laneOf(view.x) + (random() < 0.5 ? -1 : 1), 0, course.lanes - 1)
+          const kindOf: CarKind = event.state === 1 ? 'limo' : 'sedan'
+          const car = spawn(kindOf, Math.max(s, view.s + 120), lane, 'tutorial', event.state === 1 ? 30 : 24)
+          if (car) {
+            car.paint = 'tutorial'
+            car.cash = car.full = car.cash * 2
+            car.scan = 1
+          }
+          event.state++
+        }
+        if (view.phase === 'race') {
+          if (tutorial === 0 && (snatchHint || view.s > 520)) tutorial = 1
+          if (tutorial === 1 && view.s > 980) tutorial = 2
+          if (tutorial === 2 && view.s > end) tutorial = 3
+          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んで TAP。張り付くほど多く吸える', '何もない所で TAP するとニトロ']
+          view.hint = view.s < end ? (hints[tutorial] ?? null) : null
+          if (view.s > 60) talk('tutorial')
+        }
+      } else if (kind === 'bikes') {
+        if (event.state === 0 && view.s >= start - 330) {
+          event.state = 1
+          for (let i = 0; i < 6; i++) {
+            const car = spawn('bike', Math.max(start, view.s + 200) + i * 14 + random() * 6, i % course.lanes, 'traffic')
+            if (car) car.x = course.laneX(car.lane) + (random() - 0.5) * course.laneWidth
+          }
+        }
+      } else if (kind === 'fortress') {
+        const inside = view.s >= start && view.s <= end
+        view.signal = approach(view.signal, inside ? 0 : 1, dt / (inside ? 0.3 : 0.6))
+        if (view.s > start - 250 && view.s < start) talk('tunnel')
+        if (event.state === 0 && inside) {
+          event.state = 1
+          popup('warning', 'NO SIGNAL', 'FORTRESS')
+          emit('section')
+        } else if (event.state === 1 && view.s > end) {
+          event.state = 2
+          popup('bonus', 'SIGNAL RESTORED', 'AR 復帰')
+          emit('section')
+          view.heat = Math.max(0, view.heat - 1.5)
+        }
+      } else if (kind === 'convoy') {
+        if (event.state === 0 && view.s >= start) {
+          event.state = 1
+          const lane = integer([0, course.lanes - 1])
+          const car = spawn('armored', view.s + 350, lane, 'jackpot', 26)
+          if (car) {
+            escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
+            escort(car, 12, lane < course.lanes - 1 ? lane + 1 : lane - 1)
+          }
+          talk('convoy')
+        }
+      } else if (kind === 'searchlight') {
+        if (view.phase !== 'race' || view.s < start - 10 || view.s > end + 10) continue
+        towers(event).forEach((s, k) => {
+          if (Math.abs(view.s - s) >= 4 || Math.abs(view.x - beamX(k, run.t)) >= 3) return
+          if (run.t - (lights.get(s) ?? -Infinity) < 2) return
+          lights.set(s, run.t)
+          addHeat(0.6, false)
+          popup('warning', 'SEARCHLIGHT', '発見された')
+          emit('heat', Math.floor(view.heat))
+        })
+      } else if (kind === 'roadblock') roadblock(event)
+      else if (kind === 'goldTruck') {
+        if (event.state === 0 && view.s >= start - 300) {
+          event.state = 1
+          const car = spawn('truck', Math.max(start, view.s + 300), integer([0, course.lanes - 1]), 'gold', 22)
+          if (car) {
+            car.paint = 'gold'
+            car.cash = car.full = 20
+            car.pay = 2
+            car.limit = tuning.tether.long
+          }
+        }
+      }
+    }
+  }
+
+  function roadblock(event: (typeof events)[number]) {
+    const line = event.end
+    if (event.state === 0 && view.s >= event.start) {
+      event.state = 1
+      event.lane = integer([0, course.lanes - 1])
+      event.width = view.heat >= 3 ? 2.4 : course.laneWidth
+      view.roadblock = { s: line, lane: event.lane, width: event.width }
+      // Clear the stretch out of sight so the barricade is not jammed with traffic.
+      for (const car of cars)
+        if (car.active && car.role === 'traffic' && car.s > line - 300 && car.s < line + 40 && car.s - view.s > 150) car.active = false
+      popup('warning', `検問 ${Math.round(line - view.s)}m`, `開いている車線 ${event.lane + 1}`)
+      emit('warning')
+    }
+    if (event.state === 1) {
+      if (view.roadblock) view.roadblock.s = line
+      const openX = course.laneX(event.lane)
+      // Pursuers through a closed lane hit the barricade.
+      for (const car of cars)
+        if (car.active && car.role === 'pursuit' && car.s >= line - 1 && car.s - car.speed * 0.05 < line && Math.abs(car.x - openX) > event.width / 2)
+          takedown(car)
+      if (view.s >= line) {
+        event.state = 2
+        const heat = course.sectionAt(line).id === 'base' ? 0.8 : 0.5
+        const clear = Math.abs(view.x - openX) <= event.width / 2 - player.width / 2 + 0.3
+        if (clear) {
+          const paid = payout(10)
+          chain(3)
+          popup('jackpot', '検問突破!', `+${paid} C`)
+          emit('jackpot')
+        } else {
+          view.speed = Math.min(view.speed, 10)
+          hurt(0.35, true, 'BARRICADE')
+          emit('crash', 40)
+        }
+        addHeat(heat, false)
+      }
+    }
+    if (event.state === 2 && view.roadblock?.s === line && view.s > line + 30) view.roadblock = null
+  }
+
+  // --- flow -----------------------------------------------------------------------
+
+  function begin() {
+    if (view.phase !== 'boarding') return
+    if (options.from !== undefined) {
+      const from = clamp(options.from, 0, course.length - 50)
+      for (const car of cars) car.active = false
+      view.s = from
+      view.x = course.laneX(1)
+      view.clock = 45
+      view.next = checkpoints.findIndex((cp) => cp.s > from)
+      if (view.next < 0) view.next = checkpoints.length
+      view.section = course.sectionAt(from)
+      for (const event of events) if (event.end < from || (event.kind !== 'roadblock' && event.start < from)) event.state = 9
+      fill(from)
+    }
+    view.phase = 'countdown'
+    view.countdown = tuning.countdown
+    talk('countdown')
+    emit('count')
+  }
+
+  function end(reason: Phase) {
+    if (run.ended >= 0) return
+    release()
+    run.ended = 0
+    endSpeed = view.speed
+    view.phase = reason
+    view.boosting = false
+    view.target = -1
+    view.hint = null
+    for (const car of cars) car.locked = false
+    const held = view.cash - view.sent
+    const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
+    const kept = Math.floor(held * rate)
+    const bonus = reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.3 ? 10 : 0) : 0
+    const earned = Math.max(0, Math.round(view.sent + kept + bonus))
+    const grade = grades.find(([, min]) => earned >= min)![0]
+    const higher = grades[grades.findIndex(([g]) => g === grade) - 1]
+    let title: string | undefined
+    if (earned > 0) {
+      if (view.stats.takedowns >= 3 || maxHeat >= 5) title = 'HOUND BAITER'
+      else if (view.stats.near >= 30) title = 'NEURO DRIVER'
+      else if (bonus >= earned * 0.35) title = 'SPEED STAR'
+      else if (view.cash >= earned * 0.7) title = 'CASH HUNTER'
+    }
+    view.result = {
+      earned,
+      penalty: held - kept,
+      reason,
+      distance: Math.round(clamp(view.s, 0, course.length)),
+      snatches: view.stats.skims + tetherTook,
+      best: bestCombo,
+      bonus,
+      sent: view.sent,
+      held: kept,
+      grade,
+      title,
+      next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
+    }
+    if (reason === 'goal') {
+      popup('bonus', 'XYZ', 'TATEYAMA PORT')
+      talk('goal', false)
+    }
+    if (reason === 'wrecked') {
+      popup('crash', 'FLATLINE', '大破')
+      talk('wrecked', false)
+    }
+    if (reason === 'busted') {
+      popup('warning', 'BUSTED', '確保')
+      talk('busted', false)
+    }
+    if (reason === 'timeup') popup('warning', 'TIME UP', '時間切れ')
+    if (reason !== 'quit') emit(reason as Cue)
+  }
+
+  function quit() {
+    if (run.ended < 0) end('quit')
+    skipped = true
+  }
+
+  function progress(dt: number) {
+    if (view.phase !== 'race') return
+    view.elapsed += dt
+    view.clock = Math.max(0, view.clock - dt)
+    view.comboTime = Math.max(0, view.comboTime - dt)
+    if (view.comboTime <= 0) view.combo = 0
+    // Heat cools after 6 quiet seconds; at the base and the port it stays at 1 or above.
+    heatQuiet += dt
+    if (heatQuiet > tuning.heatHold) {
+      const floor = view.section.id === 'base' || view.section.id === 'port' ? Math.min(view.heat, 1) : 0
+      view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
+    }
+    const level = Math.floor(view.heat)
+    if (level > lastLevel) {
+      popup('warning', `HEAT ${level}`, levelNames[level])
+      emit('heat', level)
+      if (level >= 4) talk('heat4')
+    }
+    lastLevel = level
+    const section = course.sectionAt(view.s)
+    if (section !== view.section) {
+      view.section = section
+      popup('section', section.name, section.caption)
+      emit('section')
+      if (section.id !== 'kisara') talk(section.id as RadioKey)
+    }
+    // DAK gates: more time, bank the held cash, patch the car.
+    while (view.next < checkpoints.length && view.s >= checkpoints[view.next].s) {
+      const checkpoint = checkpoints[view.next]
+      if (view.clock < 5) {
+        const paid = payout(5)
+        chain(2)
+        popup('bonus', 'ギリギリ!', `+${paid} C`)
+      }
+      view.clock += checkpoint.bonus
+      popup('checkpoint', `+${checkpoint.bonus} EXTEND`, 'DAK')
+      const held = view.cash - view.sent
+      if (held > 0) {
+        view.sent = view.cash
+        popup('bonus', `送金 +${held} C`, 'DAK TRANSFER')
+        talk('dak', false)
+      }
+      view.damage = Math.max(0, view.damage - 0.15)
+      gainNitro(0.1)
+      emit('checkpoint')
+      view.next++
+    }
+    view.checkpoint = checkpoints[view.next]?.s ?? course.length
+    view.multiplier = Math.round(multiplier() * 100) / 100
+    const second = Math.ceil(view.clock)
+    if (view.clock < 10 && second !== lastTick) {
+      lastTick = second
+      emit('tick', view.clock)
+    }
+    if (view.s >= course.length) end('goal')
+    else if (view.clock <= 0) end('timeup')
+  }
+
+  function traffic(dt: number) {
+    for (const car of cars) {
+      if (!car.active) continue
+      car.hit += dt
+      if (car.role === 'down') {
+        car.spin -= dt
+        car.yaw += dt * 9
+        car.speed = Math.max(0, car.speed - 18 * dt)
+        car.s += car.speed * dt
+        if (car.spin <= 0) car.active = false
+        continue
+      }
+      if (car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort') steerPolice(car, dt)
+      else steerTraffic(car, dt)
+      car.s += car.speed * dt
+      car.yaw = approach(car.yaw, car.speed > 1 ? Math.atan2(car.lat, car.speed) : 0, 1.2 * dt)
+      const dx = car.s - view.s
+      const behind = car.role === 'pursuit' ? 200 : tuning.despawnBehind
+      if (dx < -behind || dx > tuning.spawnAhead[1] + 80 || car.s > course.length + 40) {
+        car.active = false
+        car.locked = false
+      }
+    }
+  }
+
+  function tick(rawDt: number, controls: Controls) {
+    const dt = clamp(rawDt, 0, 0.05)
+    run.t += dt
+    for (const p of view.popups) p.age += dt
+    while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()
+    if (view.radio) {
+      view.radio.age += dt
+      if (view.radio.age > tuning.radioLife) view.radio = null
+    }
+    if (view.phase === 'countdown') {
+      const before = Math.ceil(view.countdown)
+      view.countdown = Math.max(0, view.countdown - dt)
+      if (controls.forward > 0.3 && view.countdown > 0.6) earlyThrottle = true
+      if (view.countdown <= 0) {
+        view.phase = 'race'
+        popup('section', view.section.name, view.section.caption)
+        emit('go')
+        // Rocket start: throttle opened in the last moment of the countdown, not held all along.
+        if (controls.forward > 0.3 && !earlyThrottle) {
+          gainNitro(0.34)
+          popup('nitro', 'ROCKET START', 'NITRO +')
+          emit('nitro')
+        }
+      } else if (Math.ceil(view.countdown) < before) emit('count')
+    }
+    if (run.ended >= 0) run.ended += dt
+    drive(dt, controls)
+    if (view.phase === 'race') {
+      populate(dt)
+      police(dt)
+    }
+    scripted(dt)
+    traffic(dt)
+    collide(dt)
+    scan(dt, controls.look)
+    if (tetherable()) lastTetherable = run.t
+    drain(dt)
+    progress(dt)
+    view.action = hint()
+  }
+
+  fill(garage.s)
+  return run
+}

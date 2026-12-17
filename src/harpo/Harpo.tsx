@@ -1,10 +1,11 @@
-import { useState, type ComponentType } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
 import { ayaCount, starMode, type StarMode } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
+import { Cannonball } from '../cannonball/Cannonball'
 
 export const harpoZ = shopCenter(5)
 export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 270 }
@@ -23,7 +24,10 @@ export type Game = {
   subtitle: string
   instructions: string
   art: string
-  start: TeleportDestination
+  /** Where the run starts. Omit when the game places the player itself (Cannonball seats them in a car) */
+  start?: TeleportDestination
+  /** Played far from Rokku: the street's rain is silenced while it runs */
+  away?: boolean
   Play: ComponentType<PlayProps>
 }
 
@@ -37,7 +41,20 @@ const games: Game[] = [
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
   },
+  {
+    title: 'CANNONBALL MIDNIGHT',
+    id: 'cannonball',
+    art: 'harpo/cannonball.webp',
+    subtitle: '真夜中の強奪行',
+    instructions: '横をかすめて奪え  /  並んで TAP でテザー  /  DAK で送金  /  ジャンプで降車',
+    away: true,
+    Play: Cannonball,
+  },
 ]
+
+// Development: ?cannonball opens the arcade with Cannonball selected and starts it after 1.5 s.
+const autoStart = () => import.meta.env.DEV && new URLSearchParams(window.location.search).has('cannonball')
+const firstGame = () => (autoStart() ? Math.max(0, games.findIndex((game) => game.id === 'cannonball')) : 0)
 
 // Game selection, wallet and placement belong to the arcade, outside individual runs.
 export function useHarpo(sound: boolean, position: Point, scale: number, lit: ReadonlySet<number>) {
@@ -45,7 +62,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const [bank, setBank] = useState(0)
   // A new run restores the last remaining special charges for the selected game.
   const [stock, setStock] = useState<Record<string, number>>({})
-  const [selected, select] = useState(0)
+  const [selected, select] = useState(firstGame)
   // Only the stars at the start count. A change during play applies to the next run.
   const mode = starMode(lit)
   const [run, play] = useState<{ mode: StarMode } | null>(null)
@@ -55,9 +72,14 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
   }
   function start() {
-    move(game.start)
+    if (game.start) move(game.start)
     play({ mode })
   }
+  useEffect(() => {
+    if (!autoStart()) return
+    const timer = setTimeout(() => play((current) => current ?? { mode: undefined }), 1500)
+    return () => clearTimeout(timer)
+  }, [])
   function finish(earned: number, remaining?: number) {
     if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
     setBank((value) => value + earned)
@@ -67,6 +89,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   }
   return {
     playing: !!run,
+    away: !!run && !!game.away,
     arcade: run ? (
       <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
     ) : (

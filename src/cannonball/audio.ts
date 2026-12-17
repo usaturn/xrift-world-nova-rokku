@@ -1,0 +1,461 @@
+// Cannonball sound (design spec, chapter 5): synthesized engine, wind, siren and cues through the world's
+// shared AudioContext (never closed or suspended here), plus the two BGM loops when their files load.
+// Everything stays silent when `enabled` is false.
+import { useWorldAudio, useXRift } from '@xrift/world-components'
+import { useCallback, useEffect, useMemo } from 'react'
+import { AudioLoader } from 'three'
+import { tuning, type Cue, type Run } from './run'
+
+// Frequency sweep, duration, gain, start offset and waveform for each note.
+type Note = [number, number, number, number, number?, OscillatorType?]
+const tones: Partial<Record<Cue, Note[]>> = {
+  count: [[470, 470, 0.16, 0.08]],
+  go: [
+    [940, 940, 0.5, 0.09],
+    [470, 470, 0.5, 0.05],
+  ],
+  lock: [[1600, 2400, 0.05, 0.025, 0, 'square']],
+  perfect: [
+    [1319, 1319, 0.08, 0.07],
+    [1760, 1760, 0.08, 0.07, 0.07],
+    [2637, 2637, 0.4, 0.07, 0.14],
+  ],
+  clamp: [
+    [120, 60, 0.25, 0.22, 0, 'sine'],
+    [900, 300, 0.08, 0.05, 0, 'square'],
+  ],
+  empty: [
+    [880, 880, 0.1, 0.05],
+    [587, 587, 0.22, 0.05, 0.1],
+  ],
+  jackpot: [
+    [1047, 1047, 0.1, 0.07],
+    [1319, 1319, 0.1, 0.07, 0.08],
+    [1568, 1568, 0.1, 0.07, 0.16],
+    [2093, 2093, 0.5, 0.08, 0.24],
+    [3136, 3136, 0.6, 0.03, 0.32],
+    [4186, 4186, 0.5, 0.02, 0.4],
+  ],
+  miss: [[110, 95, 0.22, 0.07, 0, 'square']],
+  crash: [
+    [140, 38, 0.55, 0.2, 0, 'sawtooth'],
+    [90, 30, 0.7, 0.16, 0.02],
+  ],
+  bump: [[190, 70, 0.2, 0.13, 0, 'sawtooth']],
+  takedown: [
+    [120, 40, 0.5, 0.18, 0, 'sawtooth'],
+    [880, 880, 0.1, 0.06, 0.12],
+    [1320, 1320, 0.3, 0.06, 0.22],
+  ],
+  checkpoint: [
+    [659, 659, 0.11, 0.06],
+    [880, 880, 0.11, 0.06, 0.09],
+    [1319, 1319, 0.45, 0.07, 0.18],
+    [1047, 1047, 0.6, 0.03, 0.3],
+    [1568, 1568, 0.6, 0.03, 0.3],
+  ],
+  section: [
+    [2400, 300, 0.06, 0.04, 0, 'square'],
+    [1800, 600, 0.05, 0.03, 0.07, 'square'],
+  ],
+  nitro: [[180, 760, 0.55, 0.05, 0, 'sawtooth']],
+  heat: [
+    [880, 660, 0.17, 0.05, 0, 'square'],
+    [880, 660, 0.17, 0.05, 0.22, 'square'],
+  ],
+  warning: [
+    [740, 740, 0.12, 0.045, 0, 'square'],
+    [740, 740, 0.12, 0.045, 0.18, 'square'],
+  ],
+  jam: [[3000, 200, 0.35, 0.05, 0, 'square']],
+  goal: [
+    [523, 523, 0.14, 0.07],
+    [659, 659, 0.14, 0.07, 0.13],
+    [784, 784, 0.14, 0.07, 0.26],
+    [1047, 1047, 0.9, 0.08, 0.39],
+    [1319, 1319, 0.9, 0.04, 0.39],
+  ],
+  wrecked: [
+    [320, 45, 1.0, 0.13, 0, 'sawtooth'],
+    [1000, 1000, 1.6, 0.05, 0.6],
+  ],
+  busted: [
+    [700, 950, 0.3, 0.07, 0, 'square'],
+    [950, 700, 0.3, 0.07, 0.3, 'square'],
+    [196, 98, 1.1, 0.1, 0.6],
+  ],
+  timeup: [
+    [220, 220, 0.9, 0.09, 0, 'square'],
+    [165, 165, 0.9, 0.05, 0, 'sawtooth'],
+  ],
+}
+// Cues that also get a burst of filtered noise: [filter type, from Hz, to Hz, duration, gain]
+const hiss: Partial<Record<Cue, [BiquadFilterType, number, number, number, number]>> = {
+  near: ['bandpass', 500, 2600, 0.25, 0.22],
+  clamp: ['highpass', 3000, 1500, 0.12, 0.2],
+  crash: ['lowpass', 2400, 300, 0.6, 0.35],
+  bump: ['lowpass', 1800, 400, 0.22, 0.2],
+  scrape: ['highpass', 2600, 1800, 0.18, 0.07],
+  nitro: ['bandpass', 600, 3200, 0.7, 0.18],
+  takedown: ['lowpass', 2200, 250, 0.5, 0.3],
+  wrecked: ['lowpass', 2000, 200, 1.2, 0.3],
+  section: ['bandpass', 4000, 800, 0.12, 0.08],
+}
+
+const musicLevel = 0.23
+/** Both loops are 64 bars at 174 BPM; loop over whole bars to keep the seam on the beat */
+const bpm = 174,
+  bars = 64,
+  loopStart = 0
+const loopEnd = loopStart + (bars * 240) / bpm
+/** The final track takes over from here on (200 m before the base) */
+const finalFrom = 8600
+const gearTop = [0, 26, 40, 52, 64, tuning.boost + 6]
+
+type Track = 'run' | 'final'
+type Voices = {
+  ctx: AudioContext
+  out: GainNode
+  noise: AudioBuffer
+  engine: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; boost: GainNode }
+  wind: { filter: BiquadFilterNode; gain: GainNode }
+  siren: { tone: OscillatorNode; gain: GainNode; pan: StereoPannerNode }
+  bus: { gain: GainNode; filter: BiquadFilterNode }
+  music: Record<Track, { buffer: AudioBuffer | null; source: AudioBufferSourceNode | null; gain: GainNode }>
+  started: Set<AudioScheduledSourceNode>
+}
+
+export function useDriveAudio(enabled: boolean) {
+  const { getContext, getDestination } = useWorldAudio()
+  const { baseUrl } = useXRift()
+  const box = useMemo(
+    () => ({
+      voices: null as Voices | null,
+      track: 'run' as Track,
+      playing: false,
+      hot: 0,
+      cool: 0,
+      last: 0,
+      duck: 0,
+      combo: 0,
+    }),
+    [],
+  )
+
+  useEffect(() => {
+    if (!enabled) return
+    const ctx = getContext()
+    const out = ctx.createGain()
+    out.gain.value = 1
+    out.connect(getDestination())
+    const started = new Set<AudioScheduledSourceNode>()
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
+    const data = noise.getChannelData(0)
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+
+    const gain = (value: number, to: AudioNode = out) => {
+      const node = ctx.createGain()
+      node.gain.value = value
+      node.connect(to)
+      return node
+    }
+    const noiseSource = () => {
+      const source = ctx.createBufferSource()
+      source.buffer = noise
+      source.loop = true
+      return source
+    }
+    // Engine: a sawtooth and a square through a lowpass that opens with the revs; a noise layer for nitro.
+    const engineGain = gain(0)
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = 600
+    filter.Q.value = 3
+    filter.connect(engineGain)
+    const low = ctx.createOscillator()
+    low.type = 'square'
+    const high = ctx.createOscillator()
+    high.type = 'sawtooth'
+    low.connect(filter)
+    high.connect(filter)
+    const boostGain = gain(0)
+    const boostFilter = ctx.createBiquadFilter()
+    boostFilter.type = 'bandpass'
+    boostFilter.frequency.value = 1800
+    boostFilter.connect(boostGain)
+    const roar = noiseSource()
+    roar.connect(boostFilter)
+    // Wind rises with the square of the speed.
+    const windGain = gain(0)
+    const windFilter = ctx.createBiquadFilter()
+    windFilter.type = 'bandpass'
+    windFilter.frequency.value = 700
+    windFilter.Q.value = 0.6
+    windFilter.connect(windGain)
+    const wind = noiseSource()
+    wind.connect(windFilter)
+    // Siren: 700 / 950 Hz alternating every 0.5 s, panned toward the nearest pursuer.
+    const pan = ctx.createStereoPanner()
+    const sirenGain = gain(0, pan)
+    pan.connect(out)
+    const tone = ctx.createOscillator()
+    tone.type = 'triangle'
+    tone.frequency.value = 825
+    const lfo = ctx.createOscillator()
+    lfo.type = 'square'
+    lfo.frequency.value = 1
+    const depth = ctx.createGain()
+    depth.gain.value = 125
+    lfo.connect(depth).connect(tone.frequency)
+    tone.connect(sirenGain)
+    // Music bus: ducking gain, then a lowpass that closes in the tunnel.
+    const busFilter = ctx.createBiquadFilter()
+    busFilter.type = 'lowpass'
+    busFilter.frequency.value = 20000
+    busFilter.connect(out)
+    const busGain = gain(1, busFilter)
+    for (const node of [low, high, roar, wind, tone, lfo]) {
+      node.start()
+      started.add(node)
+    }
+    const voices: Voices = {
+      ctx,
+      out,
+      noise,
+      engine: { low, high, filter, gain: engineGain, boost: boostGain },
+      wind: { filter: windFilter, gain: windGain },
+      siren: { tone, gain: sirenGain, pan },
+      bus: { gain: busGain, filter: busFilter },
+      music: { run: { buffer: null, source: null, gain: gain(0, busGain) }, final: { buffer: null, source: null, gain: gain(0, busGain) } },
+      started,
+    }
+    box.voices = voices
+    let active = true
+    const loader = new AudioLoader()
+    for (const name of ['run', 'final'] as const)
+      loader.load(
+        baseUrl + 'cannonball/' + name + '.mp3',
+        (buffer) => {
+          if (!active) return
+          voices.music[name].buffer = buffer
+          // Loaded after the start: join in from here.
+          if (box.playing) startTrack(voices, name, name === box.track ? musicLevel : 0)
+        },
+        undefined,
+        // A missing or broken file only means no music.
+        () => undefined,
+      )
+    return () => {
+      active = false
+      box.voices = null
+      for (const node of started) {
+        try {
+          node.stop()
+        } catch {
+          // already stopped
+        }
+        node.disconnect()
+      }
+      started.clear()
+      out.disconnect()
+    }
+  }, [enabled, getContext, getDestination, baseUrl, box])
+
+  const cue = useCallback(
+    (name: Cue, strength?: number) => {
+      const voices = box.voices
+      if (!voices) return
+      const { ctx, out, started } = voices
+      const t0 = ctx.currentTime
+      const bus = voices.bus.gain.gain
+      if (name === 'count' && !box.playing) {
+        // The run theme starts from its head with the countdown.
+        box.playing = true
+        for (const track of ['run', 'final'] as const) startTrack(voices, track, track === box.track ? musicLevel : 0)
+      }
+      if (name === 'crash') {
+        bus.cancelScheduledValues(t0)
+        bus.setValueAtTime(0.5, t0)
+        bus.setTargetAtTime(1, t0 + 0.5, 0.15)
+      }
+      if (name === 'goal' || name === 'wrecked' || name === 'busted' || name === 'timeup') {
+        box.playing = false
+        const fade = name === 'goal' ? 0.5 : 0.13
+        for (const track of Object.values(voices.music)) {
+          track.gain.gain.cancelScheduledValues(t0)
+          track.gain.gain.setTargetAtTime(0, t0, fade)
+        }
+      }
+      const play = (voice: AudioScheduledSourceNode, chain: AudioNode[], at: number, until: number) => {
+        let node: AudioNode = voice
+        for (const next of chain) node = node.connect(next)
+        node.connect(out)
+        started.add(voice)
+        voice.onended = () => {
+          started.delete(voice)
+          voice.disconnect()
+          for (const next of chain) next.disconnect()
+        }
+        voice.start(at)
+        voice.stop(until)
+      }
+      const note = ([from, to, duration, level, delay = 0, type = 'triangle']: Note, pitch = 1) => {
+        const voice = ctx.createOscillator()
+        const gain = ctx.createGain()
+        const t = t0 + delay
+        voice.type = type
+        voice.frequency.setValueAtTime(from * pitch, t)
+        voice.frequency.exponentialRampToValueAtTime(to * pitch, t + duration)
+        gain.gain.setValueAtTime(0, t)
+        gain.gain.linearRampToValueAtTime(level, t + 0.006)
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+        play(voice, [gain], t, t + duration)
+      }
+      const burst = (type: BiquadFilterType, from: number, to: number, duration: number, level: number, side = 0) => {
+        const voice = ctx.createBufferSource()
+        voice.buffer = voices.noise
+        const filter = ctx.createBiquadFilter()
+        filter.type = type
+        filter.Q.value = type === 'bandpass' ? 1.4 : 0.7
+        filter.frequency.setValueAtTime(from, t0)
+        filter.frequency.exponentialRampToValueAtTime(to, t0 + duration)
+        const gain = ctx.createGain()
+        gain.gain.setValueAtTime(level, t0)
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration)
+        const pan = ctx.createStereoPanner()
+        pan.pan.value = side
+        voice.connect(filter).connect(gain).connect(pan).connect(out)
+        started.add(voice)
+        voice.onended = () => {
+          started.delete(voice)
+          voice.disconnect()
+          filter.disconnect()
+          gain.disconnect()
+          pan.disconnect()
+        }
+        voice.start(t0, Math.random())
+        voice.stop(t0 + duration)
+      }
+      // Combo-tuned snatch: up a semitone per link, at most an octave.
+      if (name === 'snatch') {
+        const pitch = Math.pow(2, Math.min(12, strength ?? 0) / 12)
+        note([660, 660, 0.07, 0.07], pitch)
+        note([880, 880, 0.22, 0.06, 0.06], pitch)
+      }
+      if (name === 'drain') {
+        box.combo = (box.combo + 1) % 2
+        note([box.combo ? 1800 : 2400, box.combo ? 1800 : 2400, 0.05, 0.035, 0, 'sine'])
+      }
+      if (name === 'combo') {
+        const high = (strength ?? 0) % 10 === 0 ? 1.5 : 1
+        note([784, 784, 0.09, 0.05], high)
+        note([1175, 1175, 0.2, 0.05, 0.07], high)
+      }
+      if (name === 'tick') {
+        note([2000, 2000, 0.03, 0.05, 0, 'square'])
+        // A heartbeat under the last five seconds.
+        if ((strength ?? 10) < 5) {
+          note([60, 45, 0.12, 0.2, 0, 'sine'])
+          note([55, 42, 0.12, 0.15, 0.18, 'sine'])
+        }
+      }
+      if (name === 'pass') {
+        const side = Math.max(-1, Math.min(1, strength ?? 0))
+        const level = 0.04 + 0.12 * Math.abs(side)
+        burst('bandpass', 1400, 500, 0.22, level, Math.sign(side) * 0.8)
+      }
+      for (const n of tones[name] ?? []) note(n)
+      const hissing = hiss[name]
+      if (hissing) burst(...hissing)
+    },
+    [box],
+  )
+
+  // Per frame: engine, wind, siren, music choice and ducking.
+  const update = useCallback(
+    (run: Run) => {
+      const voices = box.voices
+      if (!voices) return
+      const { view } = run
+      const t = voices.ctx.currentTime
+      const dt = Math.min(0.1, Math.max(0, t - box.last))
+      box.last = t
+      const v = view.speed
+      let gear = 1
+      while (gear < gearTop.length - 1 && v > gearTop[gear]) gear++
+      const rpm = Math.min(1, (v - gearTop[gear - 1]) / (gearTop[gear] - gearTop[gear - 1]))
+      const idle = view.phase === 'boarding' ? 0 : view.phase === 'countdown' ? 0.15 + 0.25 * Math.sin(t * 9) ** 2 : 0
+      const revs = Math.max(idle, rpm)
+      const pitch = (70 + revs * 150) * (view.boosting ? 1.15 : 1)
+      const engine = voices.engine
+      engine.high.frequency.setTargetAtTime(pitch, t, 0.03)
+      engine.low.frequency.setTargetAtTime(pitch / 2, t, 0.03)
+      engine.filter.frequency.setTargetAtTime(600 + 2400 * revs, t, 0.05)
+      const ended = run.ended >= 0
+      engine.gain.gain.setTargetAtTime(
+        view.phase === 'boarding' ? 0.025 : ended ? 0.06 * Math.max(0, 1 - run.ended / 3) : 0.1,
+        t,
+        0.1,
+      )
+      engine.boost.gain.setTargetAtTime(view.boosting ? 0.06 : 0, t, 0.1)
+      const rush = Math.min(1, v / tuning.boost)
+      voices.wind.gain.gain.setTargetAtTime(0.08 * rush * rush, t, 0.1)
+      voices.wind.filter.frequency.setTargetAtTime(500 + rush * 1400 + (view.boosting ? 1200 : 0), t, 0.1)
+      // Siren: the nearest pursuer within 150 m, panned to its side.
+      let near = 0,
+        side = 0
+      for (const car of run.cars) {
+        if (!car.active || car.role !== 'pursuit') continue
+        const d = Math.hypot(car.s - view.s, car.x - view.x)
+        const loud = Math.max(0, 1 - d / 150)
+        if (loud > near) {
+          near = loud
+          side = Math.max(-1, Math.min(1, (car.x - view.x) / 8))
+        }
+      }
+      voices.siren.gain.gain.setTargetAtTime(ended ? 0 : near * near * 0.06, t, 0.15)
+      voices.siren.pan.pan.setTargetAtTime(side, t, 0.1)
+      // Music: the final track from s 8600 or after 3 s at heat 4+; back only after 10 s calm before 8600.
+      box.hot = view.heat >= 4 ? box.hot + dt : 0
+      box.cool = view.s < finalFrom && view.heat < 2.5 ? box.cool + dt : 0
+      let track = box.track
+      if (view.s >= finalFrom || box.hot >= 3) track = 'final'
+      else if (box.track === 'final' && box.cool >= 10) track = 'run'
+      if (track !== box.track && voices.music[track].buffer) {
+        box.track = track
+        if (box.playing)
+          for (const name of ['run', 'final'] as const) {
+            const g = voices.music[name].gain.gain
+            g.cancelScheduledValues(t)
+            g.setTargetAtTime(name === track ? musicLevel : 0, t, 0.5)
+          }
+      }
+      // Ducking: low clock, result screen; the tunnel muffles the music.
+      const duck = ended ? 0.4 : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
+      if (duck !== box.duck) {
+        box.duck = duck
+        voices.bus.gain.gain.setTargetAtTime(duck, t, 0.3)
+      }
+      voices.bus.filter.frequency.setTargetAtTime(view.signal < 0.5 ? 700 : 20000, t, 0.2)
+    },
+    [box],
+  )
+
+  return { cue, update }
+}
+
+function startTrack(voices: Voices, name: Track, level: number) {
+  const track = voices.music[name]
+  if (!track.buffer || track.source) return
+  const source = voices.ctx.createBufferSource()
+  source.buffer = track.buffer
+  source.loop = true
+  source.loopStart = loopStart
+  source.loopEnd = Math.min(loopEnd, track.buffer.duration)
+  source.connect(track.gain)
+  track.gain.gain.cancelScheduledValues(voices.ctx.currentTime)
+  track.gain.gain.setTargetAtTime(level, voices.ctx.currentTime, 0.3)
+  voices.started.add(source)
+  source.start()
+  track.source = source
+}

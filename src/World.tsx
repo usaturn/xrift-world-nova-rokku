@@ -191,7 +191,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, arcade } = useHarpo(sound, position, scale, lit)
+  const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position
@@ -332,7 +332,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Suspense fallback={null}>
-        <Sound enabled={sound} live={live || playing} chime={chime} online={online} />
+        <Sound enabled={sound} live={live || playing} chime={chime} online={online} away={away} />
       </Suspense>
     </>
   )
@@ -348,7 +348,8 @@ function DevPreview() {
 
 function Entrance() {
   if (import.meta.env.DEV) {
-    if (new URLSearchParams(window.location.search).has('harpo')) return <SpawnPoint {...lobby} />
+    const query = new URLSearchParams(window.location.search)
+    if (query.has('harpo') || query.has('cannonball')) return <SpawnPoint {...lobby} />
     const preview = new URLSearchParams(window.location.search).get('stream')
     if (preview === 'stage') return <SpawnPoint position={[9.02, 0.01, -1.46]} yaw={-40} />
     if (preview === '') return <SpawnPoint position={[3.13, 0.01, kiosks.band[2]]} yaw={-90} />

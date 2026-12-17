@@ -1,0 +1,332 @@
+// Cannonball: the Harpo Drive play component. Seats the local player in the roadster in the Kisara
+// Tatara hideout, drives the run from the seat's control input, and hands the take back to the arcade.
+//
+// Order of events (spec 2.2, 2.17):
+//   mount -> sit(seat) (or, after 2 s, a teleport beside the door to board by hand) -> onEnter -> countdown
+//   -> race -> goal / wrecked / busted / timeup -> result (5 s, skippable after 1.5 s) -> finish(earned) once
+//   standing up mid-run (Space, mobile jump, VR A) -> onLeave -> quit (half the held cash) -> finish once
+//   before boarding: the "back to the arcade" terminal, 60 s without boarding, or walking 25 m away -> finish(0)
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import {
+  Interactable,
+  useLeaveSeat,
+  useSeatContext,
+  useTeleport,
+  useUsers,
+  type SeatControlInput,
+  type SeatOccupant,
+} from '@xrift/world-components'
+import { BackSide, Color, FogExp2, Vector3, type Group } from 'three'
+import type { PlayProps } from '../harpo/Harpo'
+import { ArDash } from './ArDash'
+import { ArHud } from './ArHud'
+import { ArTags } from './ArTags'
+import { useDriveAudio } from './audio'
+import { course } from './course'
+import { CourseScene } from './CourseScene'
+import { Hazards } from './Hazards'
+import { Loot } from './Loot'
+import { PlayerCar } from './PlayerCar'
+import { complete, createRun, type Controls, type Cue } from './run'
+import { Traffic } from './Traffic'
+import { arLayer, cockpit, courseOrigin, roadPoint, type Look, type RoadFrame } from './types'
+
+complete(course)
+
+/** Seconds to wait for sit() before asking the player to board by hand */
+const sitTimeout = 2
+/** Before boarding: give up after this long, or when the player walks this far from the car */
+const boardingLimit = 60
+const strayLimit = 25
+/** Ticks come from the seat's control input; without it for this long, the frame loop drives instead */
+const inputStale = 250
+
+/** Development URL options: ?cannonball=<section id or s> starts there, &seed=<n> fixes the dice */
+function devOptions() {
+  if (!import.meta.env.DEV) return {}
+  const query = new URLSearchParams(window.location.search)
+  const at = query.get('cannonball')
+  const seed = query.get('seed')
+  const section = course.sections.find((s) => s.id === at)
+  const from = section ? section.start : at && !Number.isNaN(Number(at)) ? Number(at) : undefined
+  let state = seed && !Number.isNaN(Number(seed)) ? Number(seed) >>> 0 : null
+  // mulberry32
+  const random =
+    state === null
+      ? undefined
+      : () => {
+          state = (state! + 0x6d2b79f5) >>> 0
+          let t = state
+          t = Math.imul(t ^ (t >>> 15), t | 1)
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+  return { from, random }
+}
+
+export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
+  const camera = useThree((state) => state.camera)
+  const scene = useThree((state) => state.scene)
+  const gl = useThree((state) => state.gl)
+  const { teleport } = useTeleport()
+  const { sit } = useSeatContext()
+  const { leaveSeat } = useLeaveSeat()
+  const { localUser, getLocalMovement } = useUsers()
+  const audio = useDriveAudio(sound)
+  const cue = useRef(audio.cue)
+  useEffect(() => {
+    cue.current = audio.cue
+  }, [audio.cue])
+  const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), devOptions()))
+  // Development: expose the run for browser checks.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const dev = window as unknown as { cannonball?: typeof run; cannonballScene?: typeof scene }
+    dev.cannonball = run
+    dev.cannonballScene = scene
+    return () => {
+      delete dev.cannonball
+      delete dev.cannonballScene
+    }
+  }, [run, scene])
+  // One seat per visitor: a seat somebody sits on is unusable on everyone else's client.
+  const seatId = 'cannonball-' + (localUser?.id ?? 'local')
+  const [seated, setSeated] = useState(false)
+  const [hint, setHint] = useState('ニトロ')
+
+  const controls = useRef<Controls>({ forward: 0, right: 0, nitro: false, look: null })
+  const lastInput = useRef(-Infinity)
+  const finished = useRef(false)
+  const boardingTime = useRef(0)
+  const seatedTime = useRef(0)
+  const asked = useRef(0)
+  const car = useRef<Group>(null)
+  const playerSync = useRef<(() => void) | null>(null)
+  const trafficSync = useRef<(() => void) | null>(null)
+  const scratch = useMemo(
+    () => ({
+      frame: { x: 0, y: 0, z: 0, yaw: 0 } as RoadFrame,
+      point: { x: 0, y: 0, z: 0 },
+      v: new Vector3(),
+      w: new Vector3(),
+      look: { background: '', fog: '', density: 0, accent: '' } as Look,
+    }),
+    [],
+  )
+  const garage = useMemo(() => {
+    const frame = { x: 0, y: 0, z: 0, yaw: 0 }
+    const at = (s: number, x: number) => roadPoint(course, s, x, 0, frame, { x: 0, y: 0, z: 0 })
+    return {
+      car: at(course.garage.s, course.garage.x),
+      terminal: at(course.garage.s - 2, course.garage.x - 3.4),
+      yaw: frame.yaw,
+    }
+  }, [])
+
+  // Hand the take to the arcade exactly once. Stand up first so the arcade's teleport does not fight the seat.
+  const end = useCallback(
+    (earned: number) => {
+      if (finished.current) return
+      finished.current = true
+      if (import.meta.env.DEV) console.debug('cannonball finish', earned)
+      leaveSeat()
+      finish(earned)
+    },
+    [finish, leaveSeat],
+  )
+
+  const step = useCallback(
+    (dt: number) => {
+      if (finished.current) return
+      run.tick(dt, controls.current)
+      playerSync.current?.()
+      trafficSync.current?.()
+      audio.update(run)
+      if (run.done()) end(run.view.result?.earned ?? 0)
+    },
+    [run, audio, end],
+  )
+
+  // Development: advance the run from the browser console (slow software renderers barely tick).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const dev = window as unknown as { cannonballDrive?: (seconds: number, input?: Partial<Controls>, act?: number) => void }
+    dev.cannonballDrive = (seconds, input = {}, act = 0) => {
+      Object.assign(controls.current, input)
+      const racing = run.view.phase === 'race' || run.view.phase === 'countdown'
+      for (let t = 0; t < seconds; t += 0.05) {
+        // Stop at an ending so the result screen can be seen; past it, run on to the hand-back.
+        if (racing && run.view.phase !== 'race' && run.view.phase !== 'countdown') break
+        step(0.05)
+        if (act > 0 && Math.round(t / 0.05) % Math.round(act / 0.05) === 0) run.action()
+      }
+    }
+    return () => {
+      delete dev.cannonballDrive
+    }
+  }, [step, run])
+
+  const onEnter = useCallback(
+    (occupant: SeatOccupant) => {
+      if (!occupant.isLocalUser || finished.current) return
+      setSeated(true)
+      seatedTime.current = 0
+      run.begin()
+    },
+    [run],
+  )
+  const onLeave = useCallback(
+    (occupant: SeatOccupant) => {
+      if (!occupant.isLocalUser || finished.current) return
+      setSeated(false)
+      // Mid-run: settle as a quit (held cash halved). On the result screen the tally stands.
+      if (run.ended < 0) run.quit()
+      end(run.view.result?.earned ?? 0)
+    },
+    [run, end],
+  )
+  const onControlInput = useCallback(
+    (input: SeatControlInput, delta: number) => {
+      const c = controls.current
+      c.forward = input.forward
+      c.right = input.right
+      c.nitro = input.buttons?.secondary ?? false
+      lastInput.current = performance.now()
+      // Move the car here, before the platform reads the seat for this frame, so the view never lags the car.
+      step(delta)
+    },
+    [step],
+  )
+
+  // The course's sky and fog replace Rokku's while the run lasts; Rokku's values come back afterwards.
+  // Only an exponential fog is driven (Rokku's is one); anything else is left alone.
+  useEffect(() => {
+    const background = scene.background
+    const fog = scene.fog
+    const saved = fog instanceof FogExp2 ? { color: fog.color.clone(), density: fog.density } : null
+    scene.background = new Color(course.atmosphere.background)
+    return () => {
+      scene.background = background
+      if (saved && fog instanceof FogExp2) {
+        fog.color.copy(saved.color)
+        fog.density = saved.density
+      }
+      arLayer.value = 1
+    }
+  }, [scene])
+
+  useFrame((_, delta) => {
+    const { view } = run
+    const { frame, v, w, look } = scratch
+    // Sky and fog follow the section (blended at the borders); thinner on nitro, dense in the tunnel.
+    if (view.phase === 'boarding') {
+      look.background = course.atmosphere.background
+      look.fog = course.atmosphere.fog
+      look.density = course.atmosphere.density
+    } else course.lookAt(Math.max(0, view.s), look)
+    const fortress = course.events.some((e) => e.kind === 'fortress' && view.s >= e.start && view.s <= e.end)
+    const density = fortress ? 0.008 : look.density * (view.boosting ? 0.8 : 1)
+    if (scene.fog instanceof FogExp2) {
+      scene.fog.color.set(look.fog)
+      scene.fog.density = density
+    }
+    if (scene.background instanceof Color) scene.background.set(look.background)
+    arLayer.value = view.signal
+
+    if (performance.now() - lastInput.current > inputStale) step(delta)
+
+    // Gaze relative to the road, for scanning and locking.
+    camera.getWorldDirection(v)
+    course.sample(view.s, frame)
+    const cameraYaw = Math.atan2(-v.x, -v.z)
+    let look2 = frame.yaw - cameraYaw
+    while (look2 > Math.PI) look2 -= 2 * Math.PI
+    while (look2 < -Math.PI) look2 += 2 * Math.PI
+    controls.current.look = look2
+
+    if (seated && car.current) {
+      // Once settled, measure where the eyes really are so the VR dashboard and the action sphere sit right.
+      seatedTime.current += delta
+      if (seatedTime.current > 0.6 && seatedTime.current < 0.6 + delta * 1.5) {
+        camera.getWorldPosition(w)
+        car.current.worldToLocal(w)
+        if (Math.abs(w.x) < 1.5 && w.y > 0.4 && w.y < 2 && Math.abs(w.z) < 1.5) cockpit.eye = [w.x, w.y, w.z]
+      }
+    }
+
+    if (view.phase === 'boarding' && !finished.current) {
+      boardingTime.current += delta
+      if (asked.current === 0 && car.current) {
+        asked.current = 1
+        sit(seatId)
+      } else if (asked.current === 1 && boardingTime.current > sitTimeout && !seated && car.current) {
+        // sit() did not take: stand the player beside the driver's door to board by hand.
+        asked.current = 2
+        car.current.localToWorld(v.set(cockpit.seat[0] + 2.6, 0.05, cockpit.seat[2]))
+        teleport({ position: [v.x, v.y, v.z], yaw: ((garage.yaw + Math.PI / 2) * 180) / Math.PI })
+        run.say('warning', '乗車', '座席を照準してクリック／タップで乗車')
+      }
+      if (asked.current === 2) {
+        const { x, z } = getLocalMovement().position
+        car.current?.getWorldPosition(w)
+        if (boardingTime.current > boardingLimit || Math.hypot(x - w.x, z - w.z) > strayLimit) end(0)
+      }
+    }
+    const next = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭へ', none: '待機' }[view.action]
+    if (next !== hint) setHint(next)
+  })
+
+  const sphere = gl.xr.isPresenting ? 1.3 : 1
+  return (
+    <group>
+      <group position={courseOrigin}>
+        <CourseScene view={run.view} />
+        <Traffic run={run} sync={trafficSync} />
+        <Hazards run={run} />
+        <Loot run={run} />
+        <PlayerCar
+          run={run}
+          sync={playerSync}
+          car={car}
+          seated={seated}
+          seatId={seatId}
+          onEnter={onEnter}
+          onLeave={onLeave}
+          onControlInput={onControlInput}
+        >
+          {/* A surface around the eyes keeps the platform's click, the mobile interact button and the VR
+              trigger available for the action. Mounted only once seated, so it never hides the seat. */}
+          {seated && (
+            <Interactable id="cannonball-action" interactionText={hint} onInteract={() => run.action()}>
+              <mesh position={cockpit.eye} scale={sphere}>
+                <sphereGeometry args={[1, 12, 8]} />
+                <meshBasicMaterial colorWrite={false} depthWrite={false} side={BackSide} />
+              </mesh>
+            </Interactable>
+          )}
+          <ArDash view={run.view} course={course} />
+        </PlayerCar>
+        <ArTags view={run.view} course={course} />
+        {/* Hideout: the terminal back to the arcade (the floor and walls are CourseScene's Hideout) */}
+        {!seated && run.view.phase === 'boarding' && (
+          <group position={[garage.terminal.x, garage.terminal.y, garage.terminal.z]} rotation-y={garage.yaw + Math.PI / 2}>
+            <Interactable id="cannonball-back" interactionText="店頭に戻る" onInteract={() => end(0)}>
+              <group>
+                <mesh position={[0, 0.6, 0]}>
+                  <boxGeometry args={[0.5, 1.2, 0.4]} />
+                  <meshBasicMaterial color="#14141c" />
+                </mesh>
+                <mesh position={[0, 1.15, 0.21]} rotation-x={-0.35}>
+                  <planeGeometry args={[0.42, 0.3]} />
+                  <meshBasicMaterial color="#3ef4ff" toneMapped={false} />
+                </mesh>
+              </group>
+            </Interactable>
+          </group>
+        )}
+      </group>
+      <ArHud view={run.view} course={course} />
+    </group>
+  )
+}
