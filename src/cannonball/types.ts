@@ -1,19 +1,74 @@
-// Shared contract for the Cannonball drive game. Three parts are built in parallel:
-//   core   (run.ts, Cannonball.tsx, Traffic.tsx, PlayerCar.tsx, audio.ts)  produces RunView
-//   course (course.ts, CourseScene.tsx and its parts)                       implements Course
-//   hud    (ArHud.tsx, ArTags.tsx, hudArt.ts)                               reads RunView + Course
+// Shared types and constants for the Cannonball drive game. Three parts are built in parallel:
+//   core   (run.ts, radio.ts, audio.ts, models.ts, Cannonball.tsx, PlayerCar.tsx, Traffic.tsx, Hazards.tsx) produces RunView
+//   course (course.ts, road.ts, scenery.ts, signArt.ts, CourseScene.tsx, CoursePreview.tsx)                implements Course
+//   hud    (hudArt.ts, ArHud.tsx, ArDash.tsx, ArTags.tsx, HudPreview.tsx, ../harpo/poster.ts)              reads RunView + Course
 // Change this file only by agreement. Extra fields may be added; existing ones keep their meaning.
 
 import type { Point } from '../layout'
+import type { StarMode } from '../stars'
 
 /** Where course-local (0,0,0) sits inside the world group. Far from Rokku so neither sees the other. */
 export const courseOrigin: Point = [6000, 0, 0]
+
+// ---------------------------------------------------------------------------
+// Constants that the rules (core) and the overlays (hud) must agree on
+// ---------------------------------------------------------------------------
+
+export type CarKind = 'compact' | 'sedan' | 'limo' | 'truck' | 'armored' | 'bike' | 'police'
+
+/** Body size in meters: length along -Z, width without mirrors, height. Matches public/cannonball/*.glb */
+export const carSize: Record<CarKind | 'player', { length: number; width: number; height: number }> = {
+  compact: { length: 3.4, width: 1.8, height: 2.5 },
+  sedan: { length: 4.8, width: 2.0, height: 1.25 },
+  limo: { length: 7.2, width: 2.15, height: 1.38 },
+  truck: { length: 9.0, width: 2.9, height: 3.9 },
+  armored: { length: 5.6, width: 2.3, height: 2.56 },
+  bike: { length: 2.3, width: 0.85, height: 1.25 },
+  police: { length: 4.9, width: 2.2, height: 1.63 },
+  player: { length: 4.3, width: 1.9, height: 1.07 },
+}
+
+/** Side gaps (m, between the two bodies) that decide snatches. hud draws the snatch strips from these */
+export const reach = {
+  /** Skim when overtaking a scanned car with at most this gap */
+  skim: 1.8,
+  /** NEURO (double pay) at or below this gap, for skims, tethers and near misses */
+  neuro: 0.6,
+  /** Near miss at or below this gap */
+  near: 0.8,
+  /** A tether can hook a car this far ahead / behind along the road ... */
+  tetherAhead: 30,
+  tetherBehind: 6,
+  /** ... with at most this gap, and breaks beyond tetherBreak */
+  tetherGap: 3.0,
+  tetherBreak: 4.5,
+} as const
+
+/** Body gap between the player and a car (negative = overlapping) */
+export function sideGap(player: { x: number }, car: { x: number; kind: CarKind }) {
+  return Math.abs(car.x - player.x) - (carSize[car.kind].width + carSize.player.width) / 2
+}
+
+/**
+ * Seat and approximate eye position in the car group (origin on the road under the car's center, -Z forward).
+ * Right-hand drive. core may overwrite `eye` with the measured camera position once the player is seated.
+ */
+export const cockpit: { seat: Point; eye: Point } = { seat: [0.42, 0.55, 0.38], eye: [0.42, 1.2, 0.38] }
+
+/** Opacity of everything drawn as AR (tags, DAK arches, holo signs, strips). core copies RunView.signal here every frame */
+export const arLayer = { value: 1 }
 
 // ---------------------------------------------------------------------------
 // Course (implemented by course.ts as `export const course: Course`)
 // ---------------------------------------------------------------------------
 
 export type SectionId = 'kisara' | 'midnight' | 'gate' | 'temple' | 'base' | 'port'
+
+/** Security rank of an area. Scales the wanted level gained there and colors the HUD */
+export type Rank = 'red' | 'yellow' | 'green' | 'white'
+
+/** Sky, fog and HUD accent of a section. course.lookAt blends neighbours over ±150 m */
+export type Look = { background: string; fog: string; density: number; accent: string }
 
 export type Section = {
   id: SectionId
@@ -24,18 +79,35 @@ export type Section = {
   /** Distance along the centerline where the section starts and ends (m) */
   start: number
   end: number
+  rank: Rank
+  look: Look
 }
 
 /**
- * A point on the road. Course-local coordinates (meters), +Y up.
+ * A point on the road. Course-local coordinates (meters), +X east, +Y up, +Z south.
  * `yaw` follows three.js Object3D.rotation.y: the road's forward direction is
  * (-sin(yaw), 0, -cos(yaw)) and its right-hand direction is (cos(yaw), 0, -sin(yaw)).
  */
 export type RoadFrame = { x: number; y: number; z: number; yaw: number }
 
+/** Street DAK gate across all lanes: adds `bonus` seconds, banks the held cash and repairs the car */
+export type Checkpoint = { s: number; bonus: number }
+
+export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchlight' | 'roadblock' | 'rival' | 'goldTruck'
+
+/**
+ * A scripted stretch of road. core spawns its cars, course builds its structures, hud warns about it.
+ * For 'roadblock' the barricade line is at `end` and it is announced from `start`.
+ * For 'searchlight' the towers stand at start + 75 + 150k (k = 0, 1, ...) while < end.
+ */
+export type CourseEvent = { kind: EventKind; start: number; end: number }
+
 export interface Course {
-  /** Total centerline length (m), from the Kisara Tatara garage (s = 0) to the Tateyama port goal */
+  /** Total centerline length (m), from the start line (s = 0) to the Tateyama port goal */
   length: number
+  /** Road sampled before the start and after the goal (m): `sample` works on [-pre, length + post] */
+  pre: number
+  post: number
   /** Lanes in the player's direction of travel (one-way carriageway) */
   lanes: number
   /** Lane width (m) */
@@ -46,19 +118,31 @@ export interface Course {
   sections: Section[]
   /** Writes the centerline frame at distance s (clamped to [0, length]) into `out` and returns it */
   frame(s: number, out: RoadFrame): RoadFrame
+  /** Like frame, but clamped to [-pre, length + post] (garage and run-out) */
+  sample(s: number, out: RoadFrame): RoadFrame
   /** Section containing s */
   sectionAt(s: number): Section
   /** Lateral offset (m, + = right of centerline) of lane i (0 = leftmost) */
   laneX(i: number): number
   /** Route for the minimap: course-local [x, z] points from start to goal, evenly spaced along s */
   outline: [number, number][]
-  /** Fog and sky while driving. Cannonball.tsx applies them to the scene and restores Rokku's afterwards */
+  /** Fog and sky before the run starts (boarding). During the run Cannonball.tsx applies lookAt(s) */
   atmosphere: { background: string; fog: string; density: number }
+  /** DAK gates in order, after the start. The goal is not included */
+  checkpoints: Checkpoint[]
+  /** Clock at the start (s) */
+  startClock: number
+  /** Scripted stretches, sorted by start */
+  events: CourseEvent[]
+  /** Where the player's car waits in the hideout, in road terms (s < 0) */
+  garage: { s: number; x: number }
+  /** Blended look at s, written into `out` and returned */
+  lookAt(s: number, out: Look): Look
 }
 
-/** Course-local position of (s, lateral x) plus height above the road surface */
+/** Course-local position of (s, lateral x) plus height above the road surface. Works on [-pre, length + post] */
 export function roadPoint(course: Course, s: number, x: number, up: number, frame: RoadFrame, out: { x: number; y: number; z: number }) {
-  course.frame(s, frame)
+  course.sample(s, frame)
   out.x = frame.x + Math.cos(frame.yaw) * x
   out.y = frame.y + up
   out.z = frame.z - Math.sin(frame.yaw) * x
@@ -69,7 +153,8 @@ export function roadPoint(course: Course, s: number, x: number, up: number, fram
 // Run state (produced by core every frame, read by HUD). Mutated in place; do not copy per frame.
 // ---------------------------------------------------------------------------
 
-export type CarKind = 'compact' | 'sedan' | 'limo' | 'truck' | 'armored' | 'bike' | 'police'
+/** What a car is doing. 'down' = taken down and spinning out */
+export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down'
 
 export type Car = {
   id: number
@@ -90,11 +175,34 @@ export type Car = {
   /** For police: 0..1 how close it is to boxing the player in */
   threat: number
   active: boolean
+  role: CarRole
+  /** Police: 0 Black Hound highway patrol, 1 armored unit, 2 N◎VA army Narukami. 0 for other cars */
+  tier: number
+  /** Lane change signalled ahead: -1 left, 1 right, 0 none */
+  blink: number
+  /** Copper on board when the car appeared, for the tag's remaining bar */
+  full: number
+  /** Already skimmed once (a car can be skimmed only once; tethers still work) */
+  skimmed: boolean
 }
 
 export type Phase = 'boarding' | 'countdown' | 'race' | 'goal' | 'wrecked' | 'busted' | 'timeup' | 'quit'
 
-export type PopupKind = 'snatch' | 'perfect' | 'near' | 'combo' | 'checkpoint' | 'section' | 'warning' | 'crash' | 'nitro' | 'bonus'
+export type PopupKind =
+  | 'snatch'
+  | 'perfect'
+  | 'near'
+  | 'combo'
+  | 'checkpoint'
+  | 'section'
+  | 'warning'
+  | 'crash'
+  | 'nitro'
+  | 'bonus'
+  | 'takedown'
+  | 'jackpot'
+  | 'miss'
+  | 'steal'
 
 export type Popup = {
   id: number
@@ -107,6 +215,57 @@ export type Popup = {
   age: number
   /** Car it belongs to (AR tags may draw it at the car), if any */
   car?: number
+}
+
+export type Tether = {
+  car: number
+  /** Seconds since it hooked, and how long it may last */
+  time: number
+  limit: number
+  /** Copper paid out so far by this tether (after multipliers) */
+  taken: number
+  /** Alongside within reach.neuro: draining at double rate */
+  neuro: boolean
+}
+
+/** What a tap / click / trigger would do right now */
+export type ActionHint = 'tether' | 'jam' | 'nitro' | 'skip' | 'none'
+
+export type Radio = { who: string; text: string; age: number }
+
+export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
+
+export type Result = {
+  /** Copper handed to finish(): sent + held kept + bonus */
+  earned: number
+  /** Held copper lost (half on wrecked / quit, all on busted) */
+  penalty: number
+  reason: Phase
+  distance: number
+  /** Skims and tethers that took cash */
+  snatches: number
+  /** Highest combo */
+  best: number
+  /** Goal bonus (20 + seconds left + clean run), already in earned */
+  bonus: number
+  /** Banked at DAK gates, and held copper kept */
+  sent: number
+  held: number
+  grade: Grade
+  title?: string
+  /** Added by core: the next grade up and the copper still needed for it ("あと 23 C で A"); absent at NEURO */
+  next?: { grade: Grade; need: number }
+}
+
+export type RunStats = {
+  skims: number
+  tethers: number
+  neuro: number
+  near: number
+  takedowns: number
+  jackpots: number
+  /** m/s */
+  topSpeed: number
 }
 
 export interface RunView {
@@ -134,7 +293,7 @@ export interface RunView {
   /** Consecutive snatches/near misses and seconds left before the chain breaks */
   combo: number
   comboTime: number
-  /** Multiplier currently applied to snatches */
+  /** Multiplier currently applied to snatches (combo × heat) */
   multiplier: number
   /** 0..5 wanted level (police pressure) */
   heat: number
@@ -148,5 +307,28 @@ export interface RunView {
   /** Next checkpoint distance (m) or the goal */
   checkpoint: number
   /** Final tally, filled when the run ends */
-  result?: { earned: number; penalty: number; reason: Phase; distance: number; snatches: number; best: number }
+  result?: Result
+
+  /** Star mode the run started with */
+  mode: StarMode
+  /** Copper banked at DAK gates; held = cash - sent */
+  sent: number
+  /** Index into course.checkpoints of the next DAK (checkpoints.length after the last) */
+  next: number
+  tether: Tether | null
+  action: ActionHint
+  /** 0..1 highest police threat; busted at 1 */
+  bust: number
+  /** 1 normally, fades to 0 inside a fortress zone (no AR) */
+  signal: number
+  /** Announced roadblock: barricade line, open lane and its width (m) */
+  roadblock: { s: number; lane: number; width: number } | null
+  /** SSS drone hovering ahead (heat 3+) */
+  drone: { s: number; x: number; h: number } | null
+  radio: Radio | null
+  /** One-line tutorial hint under the crosshair */
+  hint: string | null
+  stats: RunStats
+  /** Added by hud (optional): seconds left to board before the run is called off, shown while 'boarding' */
+  boardLeft?: number
 }
