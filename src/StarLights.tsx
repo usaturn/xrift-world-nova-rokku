@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import * as T from 'three'
 import { random } from './build'
-import { starSize, stars } from './stars'
+import { artistIndex, starSize, stars, type Guard } from './stars'
 
 // Light for the inlaid pavement stars. Three batches, one draw call each: a floor
 // overlay that traces each inlay, sparkles that burst and drift, and a soft column
@@ -17,20 +17,27 @@ const surface = 0.017
 const sparkles = 18
 const count = Math.max(1, stars.length)
 
+// The selected game's guard stars glow in its colour; a switch fades from the previous guard.
 const common = `
 uniform float time;
 uniform vec2 state[COUNT];
+uniform vec4 guard;
+uniform vec3 guardTint,formerTint;
 attribute float star;
-attribute float tone;
+attribute float artist;
 varying vec3 tint;
-varying float level, age, phase;
+varying float level, age, phase, guarded;
 void light(){
  vec2 s=state[int(star+.5)];
  bool on=s.x>s.y;
  age=on?time-s.x:99.;
  level=on?smoothstep(0.,.4,time-s.x):(1.-smoothstep(0.,.9,time-s.y))*smoothstep(0.,.4,s.y-s.x);
  phase=star*2.399;
- tint=mix(vec3(1.,.7,.26),vec3(1.,.36,.74),tone);
+ float fade=smoothstep(guard.z,guard.z+.8,time);
+ float now=step(abs(artist-guard.x),.5),before=step(abs(artist-guard.y),.5);
+ guarded=mix(before,now,fade);
+ vec3 amber=vec3(1.,.7,.26);
+ tint=mix(mix(amber,formerTint,before),mix(amber,guardTint,now),fade);
 }`
 
 const floorVertex = `${common}
@@ -50,7 +57,7 @@ const floorFragment = `
 uniform float time;
 varying vec2 q;
 varying vec3 form,tint;
-varying float level,age,phase;
+varying float level,age,phase,guarded;
 const float PI=3.14159265;
 // Signed distance to the inlay outline, folded into one point of the star.
 float cut(vec2 p,float n,float ratio){
@@ -75,6 +82,7 @@ void main(){
  float breath=.5+.5*sin(time*1.4+phase);
  float run=pow(.5+.5*cos(a-time*.8-phase),28.);
  float idle=edge*(.22+.14*breath+.9*run)+soft*.05+ring*.1*breath+exp(-max(sd,0.)*9.)*step(0.,sd)*.04;
+ idle*=1.+.9*guarded;
  // Lit: neon outline, filled cut, glowing ring, halo spilling onto the pavement.
  float L=level;
  float body=step(sd,0.)*outside*(.2+.1*sin(time*2.3+r*9.-phase));
@@ -117,7 +125,7 @@ void main(){
   vec3 drift=position+vec3(cos(spin),0.,-sin(spin))*(.35+.6*seed.y)*tileHalf+vec3(0.,.03+u*1.7,0.);
   float m=level*sin(3.1416*u)*smoothstep(1.,2.2,age);
   if(m>b){p=drift;b=m*.8;size=.035+.03*seed.w;}
- }else if(seed.w<.3){
+ }else if(seed.w<.3+.3*guarded){
   // Idle: a few grains on the inlay catch the light now and then.
   p+=vec3(dir.x,0.,dir.y)*(.15+.65*sqrt(seed.y))*tileHalf+vec3(0.,.025,0.);
   b=.65*pow(max(0.,sin(time*(.7+seed.z)+seed.x*40.)),14.);
@@ -180,12 +188,11 @@ function build() {
   const floor = new T.BufferGeometry(),
     spark = new T.BufferGeometry(),
     beam = new T.BufferGeometry()
-  const f = lists('position', 'local', 'shape', 'star', 'tone', 'index')
-  const s = lists('position', 'seed', 'star', 'tone')
-  const b = lists('position', 'corner', 'star', 'tone', 'index')
+  const f = lists('position', 'local', 'shape', 'star', 'artist', 'index')
+  const s = lists('position', 'seed', 'star', 'artist')
+  const b = lists('position', 'corner', 'star', 'artist', 'index')
   const rng = random(9173)
-  stars.forEach(({ x, z, points, inner, radius, aya }, i) => {
-    const tone = aya ? 1 : 0
+  stars.forEach(({ x, z, points, inner, radius, artist }, i) => {
     const base = f.position.length / 3
     for (const [u, v] of [
       [-1, -1],
@@ -198,11 +205,11 @@ function build() {
       f.local.push(u * reach, v * reach)
       f.shape.push(points, inner, radius / 128)
       f.star.push(i)
-      f.tone.push(tone)
+      f.artist.push(artist)
       b.position.push(x, 0, z)
       b.corner.push(u, (v + 1) / 2)
       b.star.push(i)
-      b.tone.push(tone)
+      b.artist.push(artist)
     }
     f.index.push(base, base + 1, base + 2, base, base + 2, base + 3)
     b.index.push(base, base + 1, base + 2, base, base + 2, base + 3)
@@ -210,30 +217,32 @@ function build() {
       s.position.push(x, 0.02, z)
       s.seed.push(rng(), rng(), rng(), rng())
       s.star.push(i)
-      s.tone.push(tone)
+      s.artist.push(artist)
     }
   })
   attribute(floor, 'position', f.position, 3)
   attribute(floor, 'local', f.local, 2)
   attribute(floor, 'shape', f.shape, 3)
   attribute(floor, 'star', f.star, 1)
-  attribute(floor, 'tone', f.tone, 1)
+  attribute(floor, 'artist', f.artist, 1)
   floor.setIndex(f.index)
   attribute(spark, 'position', s.position, 3)
   attribute(spark, 'seed', s.seed, 4)
   attribute(spark, 'star', s.star, 1)
-  attribute(spark, 'tone', s.tone, 1)
+  attribute(spark, 'artist', s.artist, 1)
   attribute(beam, 'position', b.position, 3)
   attribute(beam, 'corner', b.corner, 2)
   attribute(beam, 'star', b.star, 1)
-  attribute(beam, 'tone', b.tone, 1)
+  attribute(beam, 'artist', b.artist, 1)
   beam.setIndex(b.index)
   return { floor, spark, beam }
 }
 
 const ignore = () => {}
 
-export function StarLights({ lit }: { lit: ReadonlySet<number> }) {
+const ayaGuard: Guard = { artist: '結城あや', only: false, tint: '#ff5cbd' }
+
+export function StarLights({ lit, guard = ayaGuard }: { lit: ReadonlySet<number>; guard?: Guard }) {
   const { floor, spark, beam } = useMemo(build, [])
   // One uniform block for all three batches. state[i] = (lit at, unlit at).
   const shared = useMemo(
@@ -243,6 +252,10 @@ export function StarLights({ lit }: { lit: ReadonlySet<number> }) {
         pixels: { value: 1 },
         tileHalf: { value: half },
         state: { value: Array.from({ length: count }, () => new T.Vector2(-1e4, -1e4)) },
+        // x: guard artist, y: the previous one, z: when it changed
+        guard: { value: new T.Vector4(-1, -1, -1e4, 0) },
+        guardTint: { value: new T.Color() },
+        formerTint: { value: new T.Color() },
       },
       defines: { COUNT: count },
     }),
@@ -262,6 +275,14 @@ export function StarLights({ lit }: { lit: ReadonlySet<number> }) {
     const { uniforms } = shared
     const t = clock.elapsedTime
     uniforms.time.value = t
+    const index = artistIndex(guard.artist)
+    const g = uniforms.guard.value
+    if (g.x !== index) {
+      // The first guard shows at once; later switches fade.
+      uniforms.formerTint.value.copy(uniforms.guardTint.value)
+      g.set(index, g.x, g.x < 0 ? -1e4 : t, 0)
+      uniforms.guardTint.value.set(guard.tint)
+    }
     uniforms.pixels.value = gl.getDrawingBufferSize(drawing).y / 2
     for (let i = 0; i < stars.length; i++) {
       const v = uniforms.state.value[i],

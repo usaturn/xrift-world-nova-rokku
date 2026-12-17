@@ -1,11 +1,12 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
-import { ayaCount, starMode, type StarMode } from '../stars'
+import { starCount, starMode, type Guard, type StarMode } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
 import { Cannonball } from '../cannonball/Cannonball'
+import { cannonballGuide, deadSignalGuide, type GuideSection } from './guides'
 
 export const harpoZ = shopCenter(5)
 export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 270 }
@@ -22,7 +23,12 @@ export type Game = {
   id: string
   title: string
   subtitle: string
+  /** One line under START */
   instructions: string
+  /** The how-to pages behind the poster's 遊び方 button */
+  guide: readonly GuideSection[]
+  /** Whose stars make this game invincible */
+  guard: Guard
   art: string
   /** Where the run starts. Omit when the game places the player itself (Cannonball seats them in a car) */
   start?: TeleportDestination
@@ -38,6 +44,8 @@ const games: Game[] = [
     art: 'harpo/night.webp',
     subtitle: '六区封鎖',
     instructions: '上を向いて攻撃で武器切替  /  紫電で倒すと得点3倍  /  一撃で終了',
+    guide: deadSignalGuide,
+    guard: { artist: '結城あや', only: false, tint: '#ff5cbd' },
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
   },
@@ -47,6 +55,9 @@ const games: Game[] = [
     art: 'harpo/cannonball.webp',
     subtitle: '真夜中の強奪行',
     instructions: '横をかすめて奪え  /  並んで TAP でテザー  /  DAK で送金  /  ジャンプで降車',
+    guide: cannonballGuide,
+    // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.
+    guard: { artist: 'ジェニファー・ロックウェル', only: true, tint: '#46c8ff' },
     away: true,
     Play: Cannonball,
   },
@@ -63,10 +74,10 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   // A new run restores the last remaining special charges for the selected game.
   const [stock, setStock] = useState<Record<string, number>>({})
   const [selected, select] = useState(firstGame)
-  // Only the stars at the start count. A change during play applies to the next run.
-  const mode = starMode(lit)
-  const [run, play] = useState<{ mode: StarMode } | null>(null)
   const game = games[selected]
+  // Only the stars at the start count. A change during play applies to the next run.
+  const mode = starMode(lit, game.guard)
+  const [run, play] = useState<{ mode: StarMode } | null>(null)
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
@@ -90,18 +101,22 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   return {
     playing: !!run,
     away: !!run && !!game.away,
+    /** The selected game's invincibility stars, for the street's star lights */
+    guard: game.guard,
     arcade: run ? (
       <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
     ) : (
       <Launcher
-        game={game}
-        scores={scores}
-        aya={ayaCount(lit)}
+        games={games}
+        index={selected}
+        choose={select}
+        guarded={starCount(lit, game.guard.artist)}
         mode={mode}
+        scores={scores}
         bank={bank}
+        sound={sound}
         start={start}
         z={harpoZ}
-        next={games.length > 1 ? () => select((selected + 1) % games.length) : undefined}
       />
     ),
   }

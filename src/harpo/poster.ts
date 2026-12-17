@@ -1,14 +1,18 @@
-import { ayaTotal, type StarMode } from '../stars'
+import type { StarMode } from '../stars'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
 import { historySize, type Score } from './scores'
 import { coins } from './wallet'
+import { howtoButton, paintSelector, type Picture } from './howto'
+
+/** Progress towards the selected game's invincible mode: the guard artist and their lit stars */
+export type GuardProgress = { name: string; count: number; total: number }
 
 /** Poster lines while a star mode is active, per game (DEAD SIGNAL keeps its own hints) */
 const cannonballModes: Record<'invincible' | 'finisher' | 'dance', string> = {
-  invincible: 'アヤの加護: 大破も確保もしない',
+  invincible: 'ジェニファーの加護 ── 大破も確保もされない',
   finisher: '《とどめの一撃》: ニューロ ×3・輸送車を一気に吸う',
   dance: '《死の舞踏》: コンボ 6 秒・ニトロ中は広くかすめ取る',
 }
@@ -100,10 +104,12 @@ export function paintPoster(
   metal: CanvasImageSource,
   rows: Score[],
   bank: number,
-  next: boolean,
   portrait: boolean,
-  aya: number,
+  guard: GuardProgress,
   mode: StarMode,
+  games: readonly Game[],
+  arts: readonly (Picture | undefined)[],
+  selected: number,
 ) {
   const c = surface(1600, 880)
   c.drawImage(art, 0, 0, 1600, 880)
@@ -119,25 +125,31 @@ export function paintPoster(
   shade.addColorStop(0, '#01081300')
   shade.addColorStop(1, '#010813f7')
   plate(c, 0, 0, 1600, 880, shade)
-  c.save()
-  c.translate(portrait ? 511 : 50, portrait ? 41 : 60)
-  c.scale(portrait ? 0.78 : 1, portrait ? 0.78 : 1)
-  for (let i = 0; i < 7; i++) {
-    const h = [13, 29, 52, 14, 41, 25, 11][i]
-    plate(c, i * 12, -h / 2, 7, h, red)
+  // On phones the game selector takes the top of the strip and carries the shop's name.
+  if (!portrait) {
+    c.save()
+    c.translate(50, 60)
+    for (let i = 0; i < 7; i++) {
+      const h = [13, 29, 52, 14, 41, 25, 11][i]
+      plate(c, i * 12, -h / 2, 7, h, red)
+    }
+    text(c, 'HARPO  /  DRIVE', 102, 0, 39, mint, 392)
+    c.restore()
   }
-  text(c, 'HARPO  /  DRIVE', 102, 0, 39, mint, 392)
-  c.restore()
   c.save()
-  c.translate(portrait ? 499 : 49, portrait ? 67 : 94)
-  if (portrait) c.scale(0.51, 0.51)
+  c.translate(portrait ? 499 : 49, portrait ? 121 : 94)
+  if (portrait) c.scale(0.39, 0.39)
   masthead(c, game.title, metal)
   c.restore()
+  paintSelector(c, games, arts, selected, portrait)
   const unlocked = mode === 'invincible'
   const special = mode === 'invincible' ? undefined : mode
   const left = portrait ? 500 : 60
   const width = portrait ? 600 : 770
-  const start = portrait ? 391 : 686
+  const howto = howtoButton(portrait)
+  // START shares its row with the how-to button.
+  const startW = howto.x - left - (portrait ? 16 : 22)
+  const start = howto.y + howto.h / 2
   const height = portrait ? 76 : 108
   const barY = portrait ? 290 : 504
   const barH = portrait ? 72 : 103
@@ -148,19 +160,17 @@ export function paintPoster(
   plate(c, 0, -barH / 2, titleW, barH, '#c81e20')
   text(c, Array.from(game.subtitle).join(' '), titleW / 2, 0, barH * 0.78, '#ffffff', titleW - 26, true)
   c.restore()
-  const progress = unlocked ? '∞ 無敵モード' : special ? specialTitles[special] : '結城あや  ' + aya + '/' + ayaTotal
   const space = width - titleW - 24
   plate(c, left + titleW + 24, barY - barH / 2, space, barH, '#180b20ed')
-  text(
-    c,
-    progress,
-    left + width - space / 2,
-    barY,
-    unlocked ? 46 : 38,
-    mode === 'finisher' ? '#ffd76e' : '#ffa5e2',
-    space - 14,
-    true,
-  )
+  const color = mode === 'finisher' ? '#ffd76e' : '#ffa5e2'
+  if (mode) text(c, unlocked ? '∞ 無敵モード' : specialTitles[special!], left + width - space / 2, barY, unlocked ? 46 : 38, color, space - 14, true)
+  else {
+    // The guard's name on top, the lit count below: long names stay legible. Every guard star lit
+    // without a mode means the game wants them alone.
+    const alone = guard.total > 0 && guard.count === guard.total
+    text(c, alone ? 'ほかの星を消すと発動' : guard.name, left + width - space / 2, barY - barH * 0.22, barH * 0.27, alone ? '#ffd76e' : color, space - 18, true)
+    text(c, '★ ' + guard.count + ' / ' + guard.total, left + width - space / 2, barY + barH * 0.2, barH * 0.38, '#ffd2ef', space - 18, true)
+  }
 
   const { copper, silver, gold, platinum } = coins(bank)
   const wallet = 'C ' + copper + '    S ' + silver + '    G ' + gold + '    P ' + platinum
@@ -172,13 +182,21 @@ export function paintPoster(
     text(c, wallet, left + width * 0.61, walletY, 35, ivory, width - 195, true)
   } else text(c, wallet, left + width / 2, walletY, 35, ivory, width - 40, true)
   c.save()
-  c.translate(left + width / 2, start)
+  c.translate(left + startW / 2, start)
   c.transform(1, 0, -0.17, 1, 0, 0)
-  plate(c, -width / 2, -height / 2, width, height, mint)
+  plate(c, -startW / 2, -height / 2, startW, height, mint)
   for (const sign of [-1, 1]) {
-    for (let i = 1; i <= 3; i++) plate(c, sign * (width / 2 - 15 * i) - 4, -height / 2, 8, height, ink)
+    for (let i = 1; i <= 3; i++) plate(c, sign * (startW / 2 - 15 * i) - 4, -height / 2, 8, height, ink)
   }
-  text(c, '▶   S T A R T', 0, 0, height * 0.69, ink, width - 142, true)
+  text(c, '▶   S T A R T', 0, 0, height * 0.69, ink, startW - 142, true)
+  c.restore()
+  c.save()
+  c.translate(howto.x + howto.w / 2, start)
+  c.transform(1, 0, -0.17, 1, 0, 0)
+  plate(c, -howto.w / 2, -howto.h / 2, howto.w, howto.h, '#ffd37b')
+  plate(c, -howto.w / 2 + 6, -howto.h / 2 + 6, howto.w - 12, howto.h - 12, '#061220')
+  text(c, '？遊び方', 0, -howto.h * 0.1, howto.h * (portrait ? 0.4 : 0.36), '#ffd37b', howto.w - 26, true)
+  text(c, 'ルール・操作', 0, howto.h * 0.26, howto.h * 0.2, '#ffe9b8', howto.w - 26, true)
   c.restore()
   text(
     c,
@@ -192,11 +210,5 @@ export function paintPoster(
   )
   if (portrait) board(c, rows, 500, 501, 600, 60)
   else board(c, rows, 894, 465, 662, 77)
-  if (next) {
-    const x = portrait ? 944 : 1394
-    const y = portrait ? 53 : 73
-    plate(c, x - 144, y - 47, 288, 94, mint)
-    text(c, '次のゲーム ▶', x, y, 38, ink, 253, true)
-  }
   return c.canvas
 }

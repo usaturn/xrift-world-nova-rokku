@@ -19,18 +19,26 @@ export const stars = Array.from({ length: 12 }, (_, row) =>
   [-1, 1].map((side) => {
     // The two pavements begin half a series apart.
     const offset = side < 0 ? 0 : Math.floor(artists.length / 2)
-    const { tile, name, points, inner, radius } = artists[(row + offset) % artists.length]
-    return { tile, name, points, inner, radius, aya: name === '結城あや', x: side * 2.27, z: 5 - row * 2.62 }
+    const artist = (row + offset) % artists.length
+    const { tile, name, points, inner, radius } = artists[artist]
+    return { tile, name, points, inner, radius, artist, x: side * 2.27, z: 5 - row * 2.62 }
   }),
 ).flat()
 
-type Artist = (typeof artists)[number]['name']
+export type Artist = (typeof artists)[number]['name']
 const starsOf = (name: Artist) => stars.flatMap((star, index) => (star.name === name ? [index] : []))
 const litIn = (lit: ReadonlySet<number>, indices: readonly number[]) => indices.filter((index) => lit.has(index)).length
 
-const ayaStars = starsOf('結城あや')
-export const ayaTotal = ayaStars.length
-export const ayaCount = (lit: ReadonlySet<number>) => litIn(lit, ayaStars)
+/** How many stars of this artist are inlaid in the street, and how many of them are lit */
+export const starTotal = (name: Artist) => starsOf(name).length
+export const starCount = (lit: ReadonlySet<number>, name: Artist) => litIn(lit, starsOf(name))
+export const artistIndex = (name: Artist) => artists.findIndex((artist) => artist.name === name)
+
+/**
+ * The artist whose stars make a game invincible. `only`: every other star must be dark,
+ * otherwise these stars win over the rest. `tint`: their glow on the street while the game is selected.
+ */
+export type Guard = { artist: Artist; only: boolean; tint: string }
 
 const blueberryStars = starsOf('ブルーベリー')
 const amadeusStars = starsOf('アマデウス')
@@ -38,9 +46,11 @@ const quincyStars = starsOf('クインシー・ジョーンズ')
 
 export type StarMode = 'invincible' | 'dance' | 'finisher' | undefined
 
-// Every 結城あや star wins over the rest. The other modes need exactly their own stars lit.
-export function starMode(lit: ReadonlySet<number>): StarMode {
-  if (ayaTotal > 0 && ayaCount(lit) === ayaTotal) return 'invincible'
+// The game's guard stars decide invincibility. The other modes need exactly their own stars lit.
+export function starMode(lit: ReadonlySet<number>, guard: Guard): StarMode {
+  const total = starTotal(guard.artist)
+  const own = starCount(lit, guard.artist)
+  if (total > 0 && own === total && (!guard.only || lit.size === own)) return 'invincible'
   const blueberry = litIn(lit, blueberryStars)
   if (blueberry > 0 && blueberry === blueberryStars.length && lit.size === blueberry) return 'finisher'
   if (litIn(lit, amadeusStars) === 1 && litIn(lit, quincyStars) === 1 && lit.size === 2) return 'dance'

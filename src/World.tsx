@@ -189,9 +189,13 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const [chime, setChime] = useState(0)
   const { getLocalMovement } = useUsers()
   const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
+  // Development: window.lightStars([index, ...]) lights exactly these pavement stars.
+  useEffect(() => {
+    if (import.meta.env.DEV) Object.assign(window, { lightStars: (indices: number[]) => setLit(new Set(indices)) })
+  }, [])
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
+  const { playing, away, guard, arcade } = useHarpo(sound, position, scale, lit)
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position
@@ -292,7 +296,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
           </group>
         )}
       </group>
-      <StarLights lit={lit} />
+      <StarLights lit={lit} guard={guard} />
       <Contact geometry={city.contact} />
       {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>
