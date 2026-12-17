@@ -585,7 +585,7 @@ export function HudPreview() {
     }
   })
   return (
-    <>
+    <group>
       <ArHud view={run.view} course={course} />
       <group position={courseOrigin}>
         <CourseScene view={run.view} />
@@ -599,6 +599,6 @@ export function HudPreview() {
         </group>
         <ArTags view={run.view} course={course} />
       </group>
-    </>
+    </group>
   )
 }

@@ -188,7 +188,7 @@ export function Beacons({ track }: { track: Tracker }) {
     }
   })
   return (
-    <>
+    <group>
       {list.map((beam, i) => (
         <mesh
           key={i}
@@ -218,6 +218,6 @@ export function Beacons({ track }: { track: Tracker }) {
           <meshBasicMaterial color="#ff2a1e" toneMapped={false} />
         </mesh>
       </group>
-    </>
+    </group>
   )
 }

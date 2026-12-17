@@ -61,7 +61,7 @@ export function Hideout({ view }: { view?: SceneView }) {
   // Local frame: x across the road, -z forward along it
   const local = (s: number, x: number): [number, number, number] => [x, 0, -(s - mid)]
   return (
-    <>
+    <group>
       <RigidBody type="fixed" colliders={false} position={[f.x, f.y, f.z]} rotation-y={f.yaw}>
         <CuboidCollider args={[width / 2 + 1, 0.5, depth / 2 + 1]} position={[cx, -0.5, 0]} />
         <CuboidCollider args={[0.2, height / 2, depth / 2]} position={[left - 0.2, height / 2, 0]} />
@@ -90,7 +90,7 @@ export function Hideout({ view }: { view?: SceneView }) {
           </mesh>
         ))}
       </group>
-    </>
+    </group>
   )
 }
 

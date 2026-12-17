@@ -196,13 +196,13 @@ export function CourseSky({ track }: { track: Tracker }) {
     }
   })
   return (
-    <>
+    <group>
       <mesh ref={dome} material={sky} renderOrder={-1000} frustumCulled={false}>
         <sphereGeometry args={[480, 48, 24]} />
       </mesh>
       <mesh ref={sea} material={water} rotation-x={-Math.PI / 2} frustumCulled={false}>
         <planeGeometry args={[1500, 1500]} />
       </mesh>
-    </>
+    </group>
   )
 }

@@ -178,7 +178,7 @@ export function Props({ props, track }: { props: Placed[]; track: Tracker }) {
   })
 
   return (
-    <>
+    <group>
       {groups.map((g, i) => (
         <group
           key={g.chunk + g.id}
@@ -192,7 +192,7 @@ export function Props({ props, track }: { props: Placed[]; track: Tracker }) {
         </group>
       ))}
       {ready.aircar && <AirCars model={ready.aircar} track={track} />}
-    </>
+    </group>
   )
 }
 
@@ -230,10 +230,10 @@ function AirCars({ model, track }: { model: Model; track: Tracker }) {
     }
   })
   return (
-    <>
+    <group>
       {meshes.map((mesh, k) => (
         <primitive key={k} object={mesh} />
       ))}
-    </>
+    </group>
   )
 }
