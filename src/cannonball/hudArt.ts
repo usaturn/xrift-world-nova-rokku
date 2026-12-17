@@ -1336,9 +1336,11 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     y += 58
     quitNote(c, 20, y + 4)
     // A small map on the left, clear of the crosshair; the radio goes beside it
-    const mapW = 196
-    ar(() => mapPanel(c, 16, y + 22, mapW, Math.min(200, h / 2 - 40 - (y + 22)), view, course, t, 'current', 14))
-    ar(() => radio(c, 16 + mapW + 10, y + 36, w - 42 - mapW, view, 16))
+    // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the radio
+    const mapH = Math.min(200, h / 2 - 40 - (y + 22))
+    const mapW = mapH >= 90 ? 196 : 0
+    if (mapW) ar(() => mapPanel(c, 16, y + 22, mapW, mapH, view, course, t, 'current', 14))
+    ar(() => radio(c, 16 + (mapW ? mapW + 10 : 0), y + 36, w - 32 - (mapW ? mapW + 10 : 0), view, 16))
     y += 70
     let used = 0
     ar(() => {

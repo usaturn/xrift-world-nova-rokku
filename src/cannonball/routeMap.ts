@@ -237,6 +237,7 @@ function pulse(t: number, rate = 2) {
  * Lines and marks keep their size in canvas units whatever the box size; `style.size` sets the labels.
  */
 export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: number, course: Course, state: RouteMapState, t: number, style: RouteMapStyle = {}) {
+  if (!(w > 0 && h > 0)) return
   const view = typeof style.view === 'object' ? style.view : mapViews[style.view ?? 'route']
   const k = Math.min(w / view.w, h / view.h)
   const ox = x + (w - view.w * k) / 2 - view.x * k,
