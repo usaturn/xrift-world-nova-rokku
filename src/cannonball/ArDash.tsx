@@ -66,7 +66,8 @@ export function ArDash({ view, course = defaultCourse }: HudProps): ReactElement
         <planeGeometry args={[0.8, 0.4]} />
         <meshBasicMaterial map={boards.dash.map} transparent depthTest={false} depthWrite={false} fog={false} toneMapped={false} />
       </mesh>
-      <mesh position={[0, 1.2, -9]} raycast={() => {}} renderOrder={1190}>
+      {/* 2.7 m above the eye, about 17° up: over the cars ahead and their tags rather than in front of them */}
+      <mesh position={[0, 2.7, -9]} raycast={() => {}} renderOrder={1190}>
         <planeGeometry args={[4, 1]} />
         <meshBasicMaterial map={boards.banner.map} transparent depthTest={false} depthWrite={false} fog={false} toneMapped={false} />
       </mesh>

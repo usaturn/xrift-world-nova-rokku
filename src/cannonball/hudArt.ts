@@ -146,6 +146,22 @@ export function shine(
   c.restore()
 }
 
+/** Widths of a pair: the Japanese label, the gap, the Latin caption */
+function pairParts(c: Pen, jp: string, en: string, size: number) {
+  setFont(c, size)
+  const jw = jp ? c.measureText(jp).width : 0
+  setFont(c, size * 0.72)
+  spaced(c, 1.6)
+  const ew = c.measureText(en).width
+  c.letterSpacing = '0px'
+  return [jw, jp && en ? size * 0.5 : 0, ew] as const
+}
+
+function measurePair(c: Pen, jp: string, en: string, size = 15) {
+  const [jw, gap, ew] = pairParts(c, jp, en, size)
+  return jw + gap + ew
+}
+
 /** A Japanese label followed by its Latin caption in a smaller, spaced face */
 export function pair(
   c: Pen,
@@ -158,13 +174,7 @@ export function pair(
   size = 15,
   ink = '#dff6ff',
 ) {
-  setFont(c, size)
-  const jw = jp ? c.measureText(jp).width : 0
-  setFont(c, size * 0.72)
-  spaced(c, 1.6)
-  const ew = c.measureText(en).width
-  c.letterSpacing = '0px'
-  const gap = jp && en ? size * 0.5 : 0
+  const [jw, gap, ew] = pairParts(c, jp, en, size)
   const total = jw + gap + ew
   const left = align === 'left' ? x : align === 'right' ? x - total : x - total / 2
   if (jp) write(c, jp, left, y, size, ink)
@@ -355,7 +365,7 @@ function remember(view: RunView, memo: Memo, t: number) {
     memo.phase = view.phase
     memo.phaseAt = t
     // Announce the first section just after GO.
-    if (view.phase === 'race') memo.sectionAt = t + 0.9
+    if (view.phase === 'race') memo.sectionAt = t + goTime
     if (view.phase === 'boarding' || view.phase === 'countdown') memo.held = heldOf(view)
   }
   const held = heldOf(view)
@@ -826,8 +836,9 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   setFont(c, size)
   const width = c.measureText(label).width + 34
   const pulse = action === 'tether' && blink(t, 4)
-  frame(c, cx - width / 2, y - size * 0.8, width, size * 1.6, color, 8, pulse ? color + '40' : glass)
-  write(c, label, cx, y, size, color, 'center')
+  // See-through: the hint sits on the road ahead on wide screens.
+  frame(c, cx - width / 2, y - size * 0.8, width, size * 1.6, color, 8, pulse ? color + '48' : '#020f1f4c')
+  shine(c, label, cx, y, size, color, 'center', undefined, 6)
 }
 
 function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, size = 26) {
@@ -881,117 +892,199 @@ function crosshair(c: Pen, cx: number, cy: number, view: RunView) {
 
 type Warning = [string, string, number]
 
+/** The roadblock first, then warning popups newest first, then heavy damage */
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
-  for (const p of view.popups) if (p.kind === 'warning' && p.age < 2.6 && !(rb && p.text.startsWith('検問'))) rows.push([p.text, p.sub ?? '', 2.5])
+  for (let i = view.popups.length - 1; i >= 0; i--) {
+    const p = view.popups[i]
+    if (p.kind !== 'warning' || p.age >= 2.6 || (rb && p.text.startsWith('検問'))) continue
+    // LIMITS warnings belong to the LIMITS board on the right (ArTags / limitsArt), not to this row.
+    if (p.text.startsWith('LIMITS')) continue
+    rows.push([p.text, p.sub ?? '', 2.5])
+  }
   if (view.damage >= 0.75 && !rows.some((r) => r[0] === 'DAMAGE' || r[1] === 'DAMAGE')) rows.push(['車体損傷 危険', 'DAMAGE', 2.5])
-  return rows.slice(0, 3)
+  return rows
 }
 
-function warnings(c: Pen, cx: number, y: number, view: RunView, t: number, size = 19) {
+/** Dark halo under small text drawn without a panel behind it */
+function halo(c: Pen, draw: () => void, blur = 5) {
+  c.save()
+  c.shadowColor = '#01060e'
+  c.shadowBlur = blur * unit
+  draw()
+  c.restore()
+}
+
+/**
+ * Red warning chips on see-through panels: side by side while they fit in `maxW`, wrapping onto at most
+ * `maxRows` lines (the rest wait their turn), so the list never grows down into the road. Returns the height used.
+ */
+function warnings(c: Pen, cx: number, y: number, view: RunView, t: number, size: number, maxW: number, maxRows = 2) {
   const rows = collectWarnings(view)
-  rows.forEach(([jp, en, rate], i) => {
-    const on = blink(t, rate)
-    const top = y + i * (size * 2.2)
-    setFont(c, size)
-    const width = c.measureText(jp + '  ' + en).width + size * 4
-    frame(c, cx - width / 2, top, width, size * 1.9, red, 8, on ? '#5a0616e0' : '#22030ac8')
-    warnSign(c, cx - width / 2 + size * 1.2, top + size * 0.95, size * 0.52, on ? red : '#ff315688')
-    pair(c, jp, en, cx + size * 0.6, top + size * 0.95, on ? white : red, 'center', size, on ? white : '#ffd0d8')
+  if (!rows.length) return 0
+  const gap = size * 0.7
+  const chipH = size * 1.8
+  const step = chipH + size * 0.35
+  const widths = rows.map(([jp, en]) => Math.min(maxW, measurePair(c, jp, en, size) + size * 2.9))
+  const lines: number[][] = []
+  let line: number[] = []
+  let lineW = 0
+  for (let i = 0; i < rows.length && lines.length < maxRows; i++) {
+    if (line.length && lineW + gap + widths[i] > maxW) {
+      lines.push(line)
+      line = []
+      lineW = 0
+      if (lines.length >= maxRows) break
+    }
+    lineW += (line.length ? gap : 0) + widths[i]
+    line.push(i)
+  }
+  if (line.length && lines.length < maxRows) lines.push(line)
+  lines.forEach((items, k) => {
+    const top = y + k * step
+    let left = cx - (items.reduce((sum, i) => sum + widths[i], 0) + gap * (items.length - 1)) / 2
+    for (const i of items) {
+      const [jp, en, rate] = rows[i]
+      const on = blink(t, rate)
+      frame(c, left, top, widths[i], chipH, red, 7, on ? '#5a061670' : '#22030a48')
+      warnSign(c, left + size * 1.1, top + chipH / 2, size * 0.5, on ? red : '#ff315699')
+      halo(c, () => pair(c, jp, en, left + size * 2.1, top + chipH / 2, on ? white : red, 'left', size, on ? white : '#ffd0d8'))
+      left += widths[i] + gap
+    }
   })
-  return rows.length * size * 2.2
+  return lines.length * step
 }
 
 const noise = 'アイウエオカキクケコサシスセソタチツテト01#%&@ナニヌネノ'
 
-/** Section banner: glitches in, an accent underline grows, then it wipes away */
-function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, course: Course, memo: Memo, t: number, size = 64) {
+/** Seconds a section banner stays up */
+const bannerTime = 2
+
+/** Age of the section banner in seconds, or -1 while none is up */
+function bannerAge(view: RunView, memo: Memo, t: number) {
+  if (view.phase !== 'race') return -1
   let a = t - memo.sectionAt
   // Joined late (or a frozen preview): take the age of the section popup instead.
-  if (a < 0 || a > 2.9) for (const p of view.popups) if (p.kind === 'section' && p.age < 2.9 && t - memo.sectionAt > 0) a = p.age
-  if (a < 0 || a > 2.9 || view.phase !== 'race') return false
+  if (a < 0 || a > bannerTime) for (const p of view.popups) if (p.kind === 'section' && p.age < bannerTime && t - memo.sectionAt > 0) a = p.age
+  return a < 0 || a > bannerTime ? -1 : a
+}
+
+/**
+ * Section banner, one compact line: the section number, the name with its caption under it, the rank chip and the
+ * DAK bonus beside it, on a see-through band. Glitches in, an accent underline grows, then it wipes away.
+ * `size` is the name's height; the whole line shrinks to fit `width`.
+ */
+function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, course: Course, memo: Memo, t: number, size: number) {
+  const a = bannerAge(view, memo, t)
+  if (a < 0) return false
   const accent = accentOf(view)
-  const wipe = clamp01((a - 2.5) / 0.4)
-  const half = width / 2
-  const left = cx - half
-  c.save()
-  c.beginPath()
-  c.rect(left + width * wipe, cy - size * 1.3, width * (1 - wipe), size * 2.6)
-  c.clip()
-  const strips = 5
-  const sh = (size * 2.2) / strips
-  for (let k = 0; k < strips; k++) {
-    const off = a < 0.25 ? (hash(k, Math.floor(a * 40)) - 0.5) * 80 : 0
-    c.save()
-    c.beginPath()
-    c.rect(left - 60, cy - size * 1.1 + k * sh, width + 120, sh)
-    c.clip()
-    c.translate(off, 0)
-    const back = c.createLinearGradient(left, 0, left + width, 0)
+  const index = course.sections.findIndex((s) => s.id === view.section.id)
+  const number = String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
+  const rank = view.section.rank
+  const cp = (course.checkpoints ?? [])[view.next ?? 0]
+  const dak = cp ? 'DAK +' + cp.bonus + 's' : ''
+  // Measure at `size`, then scale the line down to the width.
+  const small = (s: number) => Math.max(12, s * 0.44)
+  setFont(c, size)
+  const nameW0 = c.measureText(view.section.name).width
+  setFont(c, small(size))
+  const sideW0 = Math.max(c.measureText(number).width, rank ? size * 2.3 : 0, c.measureText(dak).width)
+  const total0 = nameW0 + 2 * (sideW0 + size * 0.7) + size
+  const s = size * Math.min(1, width / total0)
+  const k = s / size
+  const nameW = nameW0 * k
+  const sideW = sideW0 * k
+  const half = nameW / 2 + s * 0.7 + sideW + s * 0.5
+  const wipe = clamp01((a - (bannerTime - 0.35)) / 0.35)
+  const sub = small(s)
+  const draw = () => {
+    const back = c.createLinearGradient(cx - half, 0, cx + half, 0)
     back.addColorStop(0, '#02101f00')
-    back.addColorStop(0.15, '#02101fd8')
-    back.addColorStop(0.85, '#02101fd8')
+    back.addColorStop(0.18, '#02101f70')
+    back.addColorStop(0.82, '#02101f70')
     back.addColorStop(1, '#02101f00')
     c.fillStyle = back
-    c.fillRect(left, cy - size * 1.1, width, size * 2.2)
-    const index = course.sections.findIndex((s) => s.id === view.section.id)
-    write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0'), left + size * 0.6, cy - size * 0.12, size * 0.4, accent, 'left')
+    c.fillRect(cx - half, cy - s * 0.95, half * 2, s * 1.9)
     const settle = clamp01(a / 0.4)
     const name = Array.from(view.section.name)
       .map((ch, i) => (hash(i, Math.floor(a * 30)) > settle ? noise[Math.floor(hash(i + 9, Math.floor(a * 30)) * noise.length)] : ch))
       .join('')
-    shine(c, name, cx, cy - size * 0.18, size, white, 'center', width - size * 3.8, 18)
-    spaced(c, size * 0.12)
-    write(c, view.section.caption, cx, cy + size * 0.6, size * 0.28, accent, 'center', width * 0.6)
-    c.letterSpacing = '0px'
-    const rank = view.section.rank
-    const rx = left + width - size * 0.6
+    shine(c, name, cx, cy - s * 0.16, s, white, 'center', nameW * 1.05, 12)
+    halo(c, () => {
+      spaced(c, s * 0.08)
+      write(c, view.section.caption, cx, cy + s * 0.58, Math.max(10, s * 0.3), accent, 'center', half * 2 - s)
+      c.letterSpacing = '0px'
+      write(c, number, cx - nameW / 2 - s * 0.7, cy - s * 0.12, sub, accent, 'right')
+    })
+    const rx = cx + nameW / 2 + s * 0.7
     if (rank) {
       const color = rankColors[rank]
-      frame(c, rx - size * 1.7, cy - size * 0.55, size * 1.7, size * 0.5, color, 6, color + '30')
-      write(c, rankNames[rank], rx - size * 0.85, cy - size * 0.3, size * 0.26, color, 'center')
+      frame(c, rx, cy - s * 0.62, s * 2.3, sub * 1.45, color, 5, color + '38')
+      write(c, rankNames[rank], rx + s * 1.15, cy - s * 0.62 + sub * 0.72, sub * 0.95, color, 'center', s * 2.1)
     }
-    const cp = (course.checkpoints ?? [])[view.next ?? 0]
-    if (cp) write(c, 'DAK +' + cp.bonus + 's', rx, cy + size * 0.22, size * 0.3, green, 'right')
-    c.restore()
+    if (dak) halo(c, () => write(c, dak, rx, cy + s * (rank ? 0.42 : -0.12), sub, green, 'left'))
   }
-  const grow = ease(a / 2.5)
-  lineGlow(c, cx - half * grow, cx + half * grow, cy + size * 0.98, accent, 3)
+  c.save()
+  c.beginPath()
+  c.rect(cx - half + half * 2 * wipe, cy - s * 1.2, half * 2 * (1 - wipe), s * 2.4)
+  c.clip()
+  if (a < 0.25) {
+    // Glitch in: horizontal strips jump sideways.
+    const strips = 4
+    const sh = (s * 1.9) / strips
+    for (let i = 0; i < strips; i++) {
+      c.save()
+      c.beginPath()
+      c.rect(cx - half - 60, cy - s * 0.95 + i * sh, half * 2 + 120, sh)
+      c.clip()
+      c.translate((hash(i, Math.floor(a * 40)) - 0.5) * s * 1.2, 0)
+      draw()
+      c.restore()
+    }
+  } else draw()
+  lineGlow(c, cx - half * ease(a / 1.6), cx + half * ease(a / 1.6), cy + s * 0.95, accent, 2)
   c.restore()
   return true
 }
 
-function countdown(c: Pen, cx: number, cy: number, view: RunView, memo: Memo, t: number, size = 150) {
+/** Seconds GO! stays up after the countdown */
+const goTime = 0.8
+
+/** Countdown ring with the number inside and GET READY / スタンバイ on either side, then a short GO! */
+function countdown(c: Pen, cx: number, cy: number, view: RunView, memo: Memo, t: number, size: number) {
+  const r = size * 0.72
   if (view.phase === 'countdown') {
     const n = Math.max(1, Math.ceil(view.countdown))
     const f = clamp01(n - view.countdown)
     const color = n === 1 ? green : red
-    const scale = 1 + 0.7 * (1 - ease(f / 0.25))
+    const scale = 1 + 0.4 * (1 - ease(f / 0.25))
     c.save()
     c.globalAlpha *= 1 - clamp01((f - 0.8) / 0.2)
-    c.strokeStyle = color + '40'
-    c.lineWidth = 8
+    c.lineWidth = Math.max(3, size * 0.045)
+    c.strokeStyle = color + '38'
     c.beginPath()
-    c.arc(cx, cy, size * 0.72, 0, Math.PI * 2)
+    c.arc(cx, cy, r, 0, Math.PI * 2)
     c.stroke()
     c.strokeStyle = color
     c.beginPath()
-    c.arc(cx, cy, size * 0.72, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - f))
+    c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - f))
     c.stroke()
-    shine(c, String(n), cx, cy + size * 0.04, size * scale, color, 'center', undefined, 26, true)
+    shine(c, String(n), cx, cy + size * 0.04, size * scale, color, 'center', undefined, 14, true)
     c.restore()
-    spaced(c, 6)
-    write(c, 'GET READY  —  スタンバイ', cx, cy - size, Math.max(14, size * 0.12), white, 'center')
+    const label = Math.max(13, size * 0.17)
+    spaced(c, 3)
+    shine(c, 'GET READY', cx - r - size * 0.25, cy, label, white, 'right', undefined, 0)
+    shine(c, 'スタンバイ', cx + r + size * 0.25, cy, label, white, 'left', undefined, 0)
     c.letterSpacing = '0px'
     return true
   }
-  if (view.phase === 'race' && t - memo.phaseAt < 1.1) {
-    const a = t - memo.phaseAt
+  const a = t - memo.phaseAt
+  if (view.phase === 'race' && a < goTime) {
     c.save()
-    c.globalAlpha *= 1 - clamp01((a - 0.6) / 0.5)
-    shine(c, 'GO!', cx, cy, size * 1.1 * (1 + a * 0.5), green, 'center', undefined, 34, true)
+    c.globalAlpha *= 1 - clamp01((a - goTime * 0.55) / (goTime * 0.45))
+    shine(c, 'GO!', cx, cy, size * (1 + a * 0.35), green, 'center', undefined, 18, true)
     c.restore()
     return true
   }
@@ -1091,7 +1184,7 @@ function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: bool
   }
 }
 
-/** NO SIGNAL inside the fortress tunnel, SIGNAL RESTORED on the way out */
+/** NO SIGNAL inside the fortress tunnel, SIGNAL RESTORED on the way out. True while either is up */
 function signalNotice(c: Pen, cx: number, y: number, view: RunView, memo: Memo, t: number, size = 22) {
   const signal = view.signal ?? 1
   if (signal < 0.5) {
@@ -1105,6 +1198,7 @@ function signalNotice(c: Pen, cx: number, y: number, view: RunView, memo: Memo, 
     c.globalAlpha *= 1 - clamp01((a - 1.2) / 0.4)
     shine(c, 'SIGNAL RESTORED', cx, y, size, cyan, 'center', undefined, 12)
     c.restore()
+    return true
   }
   return false
 }
@@ -1323,7 +1417,11 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       pair(c, heatNames[level], '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : ''), 16 + third * 2.5, y + 72, view.combo ? magenta : gold, 'center', 15)
     })
     y += 108
-    ar(() => {
+    // The section strip. The signal notice (the strip is AR, so it is gone in the fortress) or a new section's
+    // banner takes its place for a while, clear of the road.
+    const notice = signalNotice(c, w / 2, y + 22, view, memo, t, 22)
+    if (!notice) ar(() => {
+      if (banner(c, w / 2, y + 31, w - 32, view, course, memo, t, 34)) return
       frame(c, 16, y, w - 32, 62, accentOf(view))
       const index = course.sections.findIndex((s) => s.id === view.section.id)
       write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0') + '  ' + view.section.name, 30, y + 17, 16, white, 'left', (w - 60) * 0.6)
@@ -1342,19 +1440,19 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     if (mapW) ar(() => mapPanel(c, 16, y + 22, mapW, mapH, view, course, t, 'current', 14))
     ar(() => radio(c, 16 + (mapW ? mapW + 10 : 0), y + 36, w - 32 - (mapW ? mapW + 10 : 0), view, 16))
     y += 70
-    let used = 0
-    ar(() => {
-      used = warnings(c, w / 2, y, view, t, 18)
-    })
-    signalNotice(c, w / 2, y + used + 20, view, memo, t, 22)
-    ar(() => banner(c, w / 2, Math.max(h * 0.34, y + used + 80), w - 24, view, course, memo, t, 44))
+    // Right of the map and above the road: warnings (two lines at most) and the countdown.
+    // Without the map (a tablet) the slot spans the width and keeps to one line.
+    const slotX = 16 + (mapW ? mapW + 10 : 0)
+    const slotW = w - 16 - slotX
+    const slotCx = slotX + slotW / 2
+    ar(() => warnings(c, slotCx, y, view, t, 16, slotW, mapW ? 2 : 1))
     crosshair(c, w / 2, h / 2, view)
     bustRing(c, w / 2, h / 2, 58, view, t)
     actionHint(c, w * 0.72, h * 0.69, view, kind, t, 22)
-    if (view.hint) write(c, view.hint, w / 2, h / 2 + 52, 17, gold, 'center', w - 40)
-    ar(() => popupStack(c, w / 2, h / 2 + (view.hint ? 96 : 70), view, 3, 26))
+    if (view.hint) shine(c, view.hint, w / 2, h / 2 + 52, 16, gold, 'center', w - 40, 6)
+    ar(() => popupStack(c, w / 2, h / 2 + (view.hint ? 94 : 70), view, 3, 24))
     rearWarnings(c, w / 2, h * 0.7 - 70, w * 0.6, view, course, t)
-    countdown(c, w / 2, h * 0.46, view, memo, t, 120)
+    countdown(c, slotCx, y + 48, view, memo, t, 62)
     return
   }
 
@@ -1370,7 +1468,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     nav(c, 24, topY, 400, view, course)
     wallet(c, right, rightY, colW, view, memo, t, coinSize)
     chain(c, right, rightY + walletH + 12, colW, view, memo, t)
-    // Route map before the banner, so a section banner passes over it. PC: under the nav. Phone: beside the radar.
+    // PC: the route map under the nav. Phone: beside the radar.
     if (phone) mapPanel(c, 24 + 200 + 12, topY + 104 + 62, 236, 220, view, course, t, 'all', 12)
     else mapPanel(c, 24, topY + 116, 330, Math.min(420, h - 24 - 250 - 56 - (topY + 116)), view, course, t, 'all', 14)
   })
@@ -1378,14 +1476,25 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   clock(c, mid, topY + 4, view, t, tone, 52)
   const bandW = Math.min(720, w - 900)
   ar(() => routeBand(c, mid - bandW / 2, topY + 118, bandW, view, course, t))
-  const warnY = topY + 150
+  // The upper band: under the route band and above the road ahead (the middle 35%-65% of the height stays clear
+  // for the cars in front and their tags), between the route map on the left and the right column.
+  // Warnings, then the section banner, the signal notice and the countdown all fit in here.
+  const upperTop = topY + 138
+  const upperBottom = h * 0.35
+  const mapRight = phone ? 24 + 200 + 12 + 236 : 24 + 330
+  const upperW = Math.min(w * 0.7, 2 * (right - 16 - mid), 2 * (mid - mapRight - 16))
+  const bannerUp = bannerAge(view, memo, t) >= 0
   let used = 0
   ar(() => {
-    used = warnings(c, mid, warnY, view, t, 19)
+    // One line while a banner shares the band.
+    used = warnings(c, mid, upperTop, view, t, phone ? 15 : 16, upperW, bannerUp ? 1 : 2)
   })
-  signalNotice(c, mid, warnY + used + 22, view, memo, t, 24)
-  // 70% of the width, but never over the side columns.
-  ar(() => banner(c, mid, Math.max(h * 0.37, warnY + used + 90), Math.min(w * 0.7, 2 * (right - 16 - mid)), view, course, memo, t, 64))
+  signalNotice(c, mid, upperTop + used + 20, view, memo, t, 22)
+  if (bannerUp) {
+    const top = upperTop + (used ? used + 4 : 0)
+    const size = Math.max(18, Math.min(phone ? 28 : 34, (upperBottom - top) / 2))
+    ar(() => banner(c, mid, top + size * 0.95, upperW, view, course, memo, t, size))
+  }
   crosshair(c, mid, h / 2, view)
   bustRing(c, mid, h / 2, 64, view, t)
   // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer.
@@ -1396,14 +1505,14 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     bars(c, right, barsY, colW, view, t, false)
     actionHint(c, w - 24 - 110, barsY + 46 + 36, view, kind, t, 24)
   } else if (view.action !== 'none') {
-    actionHint(c, mid, below + 8, view, kind, t, 22)
-    below += 48
+    actionHint(c, mid, below + 8, view, kind, t, 20)
+    below += 44
   }
   if (view.hint) {
-    shine(c, view.hint, mid, below, 19, gold, 'center', w * 0.5, 6)
-    below += 36
+    shine(c, view.hint, mid, below, 18, gold, 'center', w * 0.5, 6)
+    below += 34
   }
-  ar(() => popupStack(c, mid, below + 4, view, phone ? 3 : 2, 32))
+  ar(() => popupStack(c, mid, below + 4, view, phone ? 3 : 2, 28))
   if (phone) {
     ar(() => {
       radio(c, 24, topY + 104 + 34, w * 0.4, view)
@@ -1420,7 +1529,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     quitNote(c, 24, h - 12)
   }
   rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
-  countdown(c, mid, h * 0.45, view, memo, t, 150)
+  // In the upper band too, so the cars waiting ahead stay in sight.
+  const ring = phone ? 60 : 68
+  countdown(c, mid, upperTop + ring * 0.72 + 2, view, memo, t, ring)
 }
 
 /** VR dashboard board (1024×512): everything the driver needs in one glance below the windshield */
@@ -1484,9 +1595,10 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     return
   }
   if (countdown(c, w / 2, h / 2, view, memo, t, 150)) return
-  if (banner(c, w / 2, h / 2 - 10, w - 20, view, course, memo, t, 72)) return
+  // The board hangs above the cars ahead; the banner and the warnings are see-through so the sky shows.
+  if (banner(c, w / 2, h / 2 - 10, w - 40, view, course, memo, t, 72)) return
   if (signalNotice(c, w / 2, h / 2, view, memo, t, 44)) return
-  warnings(c, w / 2, 30, view, t, 34)
+  warnings(c, w / 2, 24, view, t, 32, w - 40, 3)
 }
 
 /** Same budget as NightHud: sharp on desktops without huge uploads on phones */
