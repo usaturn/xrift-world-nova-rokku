@@ -1344,7 +1344,7 @@ export function createRun(
       car.role === 'down' ||
       view.phase !== 'race' ||
       tether.time >= tether.limit ||
-      dx > 18 ||
+      dx > reach.tetherAhead + 3 ||
       dx < -30 ||
       gap > reach.tetherBreak
     )
@@ -1511,13 +1511,17 @@ export function createRun(
       popup('warning', `検問 ${Math.round(line - view.s)}m`, `開いている車線 ${event.lane + 1}`)
       emit('warning')
     }
-    if (event.state === 1) {
-      if (view.roadblock) view.roadblock.s = line
+    const standing = event.state === 1 || (event.state === 2 && view.roadblock?.s === line)
+    if (standing) {
       const openX = course.laneX(event.lane)
-      // Pursuers through a closed lane hit the barricade.
+      // Pursuers through a closed lane hit the barricade, also the ones following the player through it.
       for (const car of cars)
         if (car.active && car.role === 'pursuit' && car.s >= line - 1 && car.s - car.speed * 0.05 < line && Math.abs(car.x - openX) > event.width / 2)
           takedown(car)
+    }
+    if (event.state === 1) {
+      if (view.roadblock) view.roadblock.s = line
+      const openX = course.laneX(event.lane)
       if (view.s >= line) {
         event.state = 2
         const heat = course.sectionAt(line).id === 'base' ? 0.8 : 0.5
@@ -1535,7 +1539,8 @@ export function createRun(
         addHeat(heat, false)
       }
     }
-    if (event.state === 2 && view.roadblock?.s === line && view.s > line + 30) view.roadblock = null
+    // The barricade stays up while pursuers that can still score a takedown (within 150 m) come through.
+    if (event.state === 2 && view.roadblock?.s === line && view.s > line + 150) view.roadblock = null
   }
 
   // --- flow -----------------------------------------------------------------------
