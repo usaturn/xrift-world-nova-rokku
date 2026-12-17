@@ -102,7 +102,8 @@ const hiss: Partial<Record<Cue, [BiquadFilterType, number, number, number, numbe
   section: ['bandpass', 4000, 800, 0.12, 0.08],
 }
 
-const musicLevel = 0.23
+// About +5 dB over the first mix (0.23): the music sat under the engine and wind
+const musicLevel = 0.4
 /** Both loops are 64 bars at 174 BPM; loop over whole bars to keep the seam on the beat */
 const bpm = 174,
   bars = 64,
