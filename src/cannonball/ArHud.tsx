@@ -38,7 +38,7 @@ export function ArHud({ view, course = defaultCourse }: HudProps): ReactElement 
     map.colorSpace = SRGBColorSpace
     map.generateMipmaps = false
     map.minFilter = LinearFilter
-    return { pen, map, layout: screenLayout(cw), lines: ch / 3, last: -1 }
+    return { pen, map, layout: screenLayout(cw, ch), lines: ch / 3, last: -1 }
   }, [width, height])
   useEffect(() => () => hud.map.dispose(), [hud])
 

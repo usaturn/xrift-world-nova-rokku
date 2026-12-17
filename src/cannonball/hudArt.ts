@@ -545,7 +545,7 @@ function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: st
   if (extend) {
     c.save()
     c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
-    shine(c, extend.text.replace(/\s*s$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', undefined, 14, true)
+    shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', undefined, 14, true)
     c.restore()
   }
 }
@@ -872,8 +872,8 @@ function collectWarnings(view: RunView) {
   const rows: Warning[] = []
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
-  for (const p of view.popups) if (p.kind === 'warning' && p.age < 2.6 && !(rb && p.text === '検問')) rows.push([p.text, p.sub ?? '', 2.5])
-  if (view.damage >= 0.75 && !rows.some((r) => r[1] === 'DAMAGE')) rows.push(['車体損傷 危険', 'DAMAGE', 2.5])
+  for (const p of view.popups) if (p.kind === 'warning' && p.age < 2.6 && !(rb && p.text.startsWith('検問'))) rows.push([p.text, p.sub ?? '', 2.5])
+  if (view.damage >= 0.75 && !rows.some((r) => r[0] === 'DAMAGE' || r[1] === 'DAMAGE')) rows.push(['車体損傷 危険', 'DAMAGE', 2.5])
   return rows.slice(0, 3)
 }
 
@@ -1488,8 +1488,9 @@ export function canvasSize(width: number, height: number) {
   return [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))] as const
 }
 
-export function screenLayout(canvasWidth: number): Layout {
-  if (canvasWidth < 920) return 'portrait'
+export function screenLayout(canvasWidth: number, canvasHeight: number): Layout {
+  // Stacked layout only on a tall screen: a near-square PC window keeps the side columns clear of the road
+  if (canvasWidth < 920 && canvasHeight >= canvasWidth * 1.3) return 'portrait'
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   return coarse ? 'landscape' : 'pc'
 }
