@@ -26,9 +26,9 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { blink, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, red, tagH, tagW } from './hudArt'
+import { blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
-import { acid, gild, paintBanner, paintGangTag, paintPressure } from './limitsArt'
+import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
 import { arLayer, carSize, reach, roadPoint, type Car, type Popup, type RoadFrame, type RunView } from './types'
 
 const boards = 12
@@ -256,7 +256,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     const drone = canvasBoard()
     const droneLabel = hide(new Mesh(unitPlane, overlay(new MeshBasicMaterial({ map: drone.map, fog: false }))), 1060)
     root.add(droneLabel)
-    // LIMITS: the big warning banner and the pressure strip, floating in front of the driver.
+    // LIMITS: the warning sign with the pressure gauge, kept off the road ahead (see the placement in useFrame).
     const wide = (width: number, height: number) => {
       const canvas = document.createElement('canvas')
       canvas.width = width
@@ -271,7 +271,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       return { pen, map, mesh, at: -9, key: '' }
     }
     const banner = wide(1024, 200)
-    const strip = wide(1024, 64)
+    const card = wide(512, 360)
 
     const stripMaterial = overlay(
       new ShaderMaterial({
@@ -344,8 +344,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       droneLabel,
       droneAt: -9,
       banner,
-      strip,
+      card,
+      screen: { width: 0, height: 0, layout: 'pc' as ReturnType<typeof screenLayout>, box: boxFor('pc', 1, 1) },
       up: new Vector3(),
+      side: new Vector3(),
       strips,
       stripMaterial,
       tether,
@@ -379,7 +381,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       }
       parts.drone.map.dispose()
       parts.droneLabel.material.dispose()
-      for (const b of [parts.banner, parts.strip]) {
+      for (const b of [parts.banner, parts.card]) {
         b.map.dispose()
         b.mesh.material.dispose()
       }
@@ -525,44 +527,68 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       }
     }
 
-    // LIMITS banner (big, upper middle) and pressure strip (lower middle), sized to the view.
+    // LIMITS sign, kept off the road ahead (the middle 26–74% across, 35–65% down). Placed in the HUD's own
+    // units so it lines up with the HUD columns. PC: a card in the right column under the wallet and the
+    // multiplier. Phones held sideways: a strip right of the speedometer, under the rear warnings and left of
+    // the platform's buttons. Upright phones: the strip over the wheel.
     const gang = racing || view.limits ? view.limits : null
+    const signOn = !!gang && !!signText(gang)
+    const screen = parts.screen
+    if (screen.width !== size.width || screen.height !== size.height) {
+      const [cw, ch] = canvasSize(Math.max(1, size.width), Math.max(1, size.height))
+      screen.width = size.width
+      screen.height = size.height
+      screen.layout = screenLayout(cw, ch)
+      screen.box = boxFor(screen.layout, cw, ch)
+    }
+    const B = screen.box
     const fovY = 'fov' in camera ? ((camera.fov as number) * Math.PI) / 180 : 1.2
     const reachD = 8
     const halfH = reachD * Math.tan(fovY / 2)
     const halfW = halfH * (size.width / Math.max(1, size.height))
     const up = parts.up.set(0, 1, 0).applyQuaternion(face)
-    const bw = Math.min(halfW * 1.84, halfH * 1.7)
-    const placeBoard = (b: typeof parts.banner, height: number, rise: number, visible: boolean) => {
-      b.mesh.visible = visible
-      if (!visible) return
-      b.mesh.position.copy(eye).addScaledVector(ahead, reachD).addScaledVector(up, halfH * rise)
-      b.mesh.quaternion.copy(face)
-      b.mesh.scale.set(bw, height, 1)
-      b.mesh.material.opacity = Math.max(0.35, layer)
-    }
-    const bannerOn = !!gang && (gang.phase === 'approach' ? true : gang.phase === 'harass' ? gang.age < 2.5 : gang.age < 3.5)
-    // Portrait phones stack the HUD over the top half: there the warning goes low, over the wheel.
-    const portrait = size.width < size.height
-    placeBoard(parts.banner, (bw * 200) / 1024, portrait ? -0.52 : 0.24, bannerOn)
-    if (gang && bannerOn) {
-      const key = gang.phase + Math.floor(gang.age * 20) + (blink(t, 3) ? 'a' : 'b') + gang.left
-      if (key !== parts.banner.key && t - parts.banner.at >= 0.05) {
-        parts.banner.key = key
-        parts.banner.at = t
-        paintBanner(parts.banner.pen, gang, t)
-        parts.banner.map.needsUpdate = true
+    const side = parts.side.set(1, 0, 0).applyQuaternion(face)
+    const sign = screen.layout === 'pc' ? parts.card : parts.banner
+    const other = sign === parts.card ? parts.banner : parts.card
+    other.mesh.visible = false
+    sign.mesh.visible = signOn
+    if (gang && signOn) {
+      const ratio = sign.pen.canvas.height / sign.pen.canvas.width
+      // Left edge, top edge and width in HUD units (the HUD maps its box onto the whole view).
+      let x: number, y: number, w: number
+      if (screen.layout === 'pc') {
+        // hudArt paintScreen (pc): right column 400 wide from y 76; wallet 34 * 2.4 + 46 tall, then 12, chain 122.
+        w = 400
+        x = B.w - 24 - w
+        y = 76 + 34 * 2.4 + 46 + 12 + 122 + 16
+      } else if (screen.layout === 'landscape') {
+        // Speedometer (and the quit note) around the middle, the platform's interact and jump buttons at the right edge.
+        x = B.w / 2 + 120
+        w = Math.min(560, B.w - 174 - x)
+        y = B.h - 6 - w * ratio
+      } else {
+        // Over the wheel, below the action hint (as before).
+        w = Math.min(B.w * 0.92, ((halfH * 1.7) / halfW) * B.w * 0.5)
+        x = (B.w - w) / 2
+        y = B.h * 0.76 - (w * ratio) / 2
       }
-    }
-    const stripOn = !!gang && gang.phase === 'harass' && view.phase === 'race'
-    placeBoard(parts.strip, bw / 16, portrait ? -0.74 : -0.42, stripOn)
-    if (gang && stripOn) {
-      const key = Math.floor(gang.pressure * 50) + (blink(t, 3 + gang.pressure * 6) ? 'a' : 'b')
-      if (key !== parts.strip.key && t - parts.strip.at >= 0.08) {
-        parts.strip.key = key
-        parts.strip.at = t
-        paintPressure(parts.strip.pen, gang, t)
-        parts.strip.map.needsUpdate = true
+      const h = w * ratio
+      sign.mesh.position
+        .copy(eye)
+        .addScaledVector(ahead, reachD)
+        .addScaledVector(side, ((x + w / 2) / B.w) * 2 * halfW - halfW)
+        .addScaledVector(up, halfH - ((y + h / 2) / B.h) * 2 * halfH)
+      sign.mesh.quaternion.copy(face)
+      sign.mesh.scale.set((w / B.w) * 2 * halfW, (h / B.h) * 2 * halfH, 1)
+      sign.mesh.material.opacity = Math.max(0.35, layer)
+      const p = gang.pressure
+      const key = [gang.phase, gang.age < 0.5 ? Math.floor(gang.age * 30) : 'o', gang.age < 2.6 && blink(t, 4), blink(t, 3), gang.left, Math.floor(p * 50), p > 0.65 && blink(t, 3 + p * 6)].join('|')
+      if (key !== sign.key && t - sign.at >= 0.033) {
+        sign.key = key
+        sign.at = t
+        if (sign === parts.card) paintSign(sign.pen, gang, t)
+        else paintBanner(sign.pen, gang, t)
+        sign.map.needsUpdate = true
       }
     }
 

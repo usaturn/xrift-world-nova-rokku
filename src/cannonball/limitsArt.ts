@@ -1,5 +1,6 @@
 // Canvas art for the street gang LIMITS (added by limits): the team colors, the gold-eye emblem, the stencil
-// lettering, the plates and flags on their cars, the AR tag over each member and the big AR warning banner.
+// lettering, the plates and flags on their cars, the AR tag over each member and the AR warning sign (a card in
+// the PC right column, a wide strip on phones) with the pressure gauge.
 // Original designs for this game; only the gang's name and its head's gold eye come from the setting.
 import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, setFont, shine, white, write, type Pen } from './hudArt'
 import { tagH, tagW } from './hudArt'
@@ -11,13 +12,13 @@ export const acid = '#b6ff1f',
   pitch = '#07080a',
   gild = '#ffc83a'
 
-/** Flat black with diagonal acid hazard stripes between x0 and x1 */
-function hazard(c: Pen, x0: number, y0: number, x1: number, y1: number, color = acid, step = 18) {
+/** Flat black (or `base`) with diagonal acid hazard stripes between x0 and x1 */
+function hazard(c: Pen, x0: number, y0: number, x1: number, y1: number, color = acid, step = 18, base = pitch) {
   c.save()
   c.beginPath()
   c.rect(x0, y0, x1 - x0, y1 - y0)
   c.clip()
-  c.fillStyle = pitch
+  c.fillStyle = base
   c.fillRect(x0, y0, x1 - x0, y1 - y0)
   c.fillStyle = color
   const h = y1 - y0
@@ -182,85 +183,171 @@ export function paintGangTag(c: Pen, car: Car, popup: Popup | undefined, t: numb
   }
 }
 
-/** Banner lines for the pack's state: [big line, small line, accent], or null when nothing to say */
-export function bannerText(gang: GangView): [string, string, string] | null {
+const hot = '#ff3156'
+/** Translucent fill behind the sign: the road shows through (alpha under 0.5), text carries its own rim */
+const veil = '#05060770',
+  veilBase = '#07080a80'
+
+/**
+ * Sign lines for the pack's state: [headline, small line, accent], or null when the sign is down.
+ * The small line splits at "  /  " when the sign is too narrow for one line.
+ */
+export function signText(gang: GangView): [string, string, string] | null {
   const a = gang.age
   switch (gang.phase) {
     case 'approach':
-      return ['LIMITS 接近', gang.head ? 'STREET GANG  —  HEAD WITH THE GOLD EYE' : 'STREET GANG  —  TAILGATE WARNING', acid]
+      return ['LIMITS 接近', gang.head ? 'STREET GANG  /  HEAD WITH THE GOLD EYE' : 'STREET GANG  /  TAILGATE WARNING', acid]
     case 'harass':
-      return a < 2.5 ? ['LIMITS 襲来', 'NITRO で振り切れ  /  ぶつけさせろ  /  奪い返せ', acid] : null
+      return ['LIMITS 襲来', 'NITRO で振り切れ  /  ぶつけさせろ  /  奪い返せ', acid]
     case 'shaken':
       return a < 3.5 ? ['SHAKE OFF', `LIMITS を振り切った  +${gang.amount} C`, '#5cff8a'] : null
     case 'crushed':
       return a < 3.5 ? ['LIMITS 返り討ち!', `+${gang.amount} C`, gild] : null
     case 'toll':
-      return a < 3.5 ? ['煽り負け', gang.amount > 0 ? `通行料 -${gang.amount} C` : 'NITRO を奪われた', '#ff3156'] : null
+      return a < 3.5 ? ['煽り負け', gang.amount > 0 ? `通行料 -${gang.amount} C` : 'NITRO を奪われた', hot] : null
     case 'bored':
       return a < 3 ? ['LIMITS 離脱', '群れが去っていく', acid] : null
   }
 }
 
-/** The big AR warning (1024×200): hazard bands, the emblem, the stencil name and the pack count */
+/** One line if it fits `max`, else two, split at the "  /  " that keeps the longer line shortest */
+function wrap(c: Pen, text: string, size: number, max: number): string[] {
+  setFont(c, size)
+  if (c.measureText(text).width <= max) return [text]
+  const parts = text.split('  /  ')
+  let best = [text],
+    widest = Infinity
+  for (let i = 1; i < parts.length; i++) {
+    const two = [parts.slice(0, i).join('  /  '), parts.slice(i).join('  /  ')]
+    const w = Math.max(...two.map((line) => c.measureText(line).width))
+    if (w < widest) {
+      widest = w
+      best = two
+    }
+  }
+  return best
+}
+
+/** Members still on the player as little horned pips, right-aligned at `right`; `y` is the middle, `s` the scale */
+function pips(c: Pen, gang: GangView, right: number, y: number, s: number, accent: string) {
+  for (let i = 0; i < gang.count; i++) {
+    const x = right - 12 * s - i * 34 * s
+    c.fillStyle = i < gang.left ? accent : '#ffffff30'
+    c.beginPath()
+    c.moveTo(x - 12 * s, y + 22 * s)
+    c.lineTo(x - 12 * s, y - 10 * s)
+    c.lineTo(x - 6 * s, y - 22 * s)
+    c.lineTo(x, y - 12 * s)
+    c.lineTo(x + 6 * s, y - 22 * s)
+    c.lineTo(x + 12 * s, y - 10 * s)
+    c.lineTo(x + 12 * s, y + 22 * s)
+    c.closePath()
+    c.fill()
+  }
+}
+
+/** The pressure gauge: label and percent on one line at `y`, the cells under it */
+function gauge(c: Pen, gang: GangView, t: number, x: number, y: number, w: number, size: number, color: string) {
+  const p = gang.pressure
+  const on = p > 0.65 && blink(t, 3 + p * 6)
+  shine(c, '煽り', x, y, size, on ? hot : color, 'left', undefined, 0)
+  write(c, 'PRESSURE', x + size * 2.4, y + size * 0.08, size * 0.55, on ? hot : acid + 'bb')
+  shine(c, Math.round(p * 100) + '%', x + w, y, size * 1.3, on ? white : color, 'right', undefined, 8)
+  cells(c, x, y + size * 0.85, w, size * 1.1, p, 12, on ? hot : color, '#b6ff1f26')
+}
+
+/** The stencil name with a dark rim under it, so it reads over a bright road */
+function name(c: Pen, text: string, x: number, y: number, size: number, color: string, max: number) {
+  c.save()
+  c.font = '900 ' + size + 'px Impact, "Arial Black", Arial, sans-serif'
+  c.textAlign = 'left'
+  c.textBaseline = 'middle'
+  c.lineJoin = 'round'
+  c.strokeStyle = '#01060ed8'
+  c.lineWidth = size * 0.14
+  c.strokeText(text, x, y, max)
+  c.restore()
+  stencil(c, text, x, y, size, color, 'left', max)
+}
+
+/**
+ * LIMITS sign for the PC right column (512×360), under the wallet and the multiplier: the emblem and the stencil
+ * name with the pack's pips, the headline, the small lines (two when long) and, while harassed, the pressure gauge.
+ * It unrolls downward from its top edge and only uses the height it needs; the rest stays transparent.
+ */
+export function paintSign(c: Pen, gang: GangView, t: number) {
+  const w = c.canvas.width
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.clearRect(0, 0, w, c.canvas.height)
+  const text = signText(gang)
+  if (!text) return
+  const [big, small, accent] = text
+  const color = gang.head ? gild : acid
+  const harass = gang.phase === 'harass'
+  const warn = gang.phase === 'approach' || harass
+  const a = gang.age
+  const lines = wrap(c, small, 23, w - 40)
+  const gaugeY = 186 + lines.length * 30
+  const h = harass ? gaugeY + 78 : gaugeY + 2
+  const open = ease(a / 0.3)
+  c.save()
+  c.globalAlpha = a < 0.35 && Math.floor(a * 40) % 2 === 0 ? 0.4 : 1
+  c.beginPath()
+  c.rect(0, 0, w, h * open)
+  c.clip()
+  c.fillStyle = veil
+  c.fillRect(0, 14, w, h - 28)
+  c.fillStyle = color + '66'
+  c.fillRect(0, 14, 3, h - 28)
+  c.fillRect(w - 3, 14, 3, h - 28)
+  hazard(c, 0, 0, w, 14, warn && blink(t, 3) ? accent : acidDim, 12, veilBase)
+  hazard(c, 0, h - 14, w, h, warn && !blink(t, 3) ? accent : acidDim, 12, veilBase)
+  emblem(c, 54, 66, 34, gild, color)
+  name(c, 'LIMITS', 100, 64, 52, color, 210)
+  if (warn) pips(c, gang, w - 20, 62, 0.85, color)
+  c.fillStyle = color + '55'
+  c.fillRect(20, 106, w - 40, 2)
+  // The headline flashes for its first 2.5 s, then holds.
+  const flash = warn && a < 2.5 && !blink(t, 4)
+  shine(c, big, w / 2, 144, 44, flash ? white : accent, 'center', w - 36, 14, true)
+  lines.forEach((line, i) => shine(c, line, w / 2, 190 + i * 30, 23, white, 'center', w - 36, 0))
+  if (harass) gauge(c, gang, t, 22, gaugeY + 12, w - 44, 22, color)
+  c.restore()
+}
+
+/**
+ * The same sign as one wide strip (1024×200) for phones: over the wheel when held upright, right of the speedometer
+ * when held sideways. Emblem on the left, headline and small line in the middle, pips on the right, and the
+ * pressure gauge along the bottom while harassed. It opens from the middle, within its own width.
+ */
 export function paintBanner(c: Pen, gang: GangView, t: number) {
   const w = c.canvas.width,
     h = c.canvas.height
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
-  const text = bannerText(gang)
+  const text = signText(gang)
   if (!text) return
   const [big, small, accent] = text
+  const color = gang.head ? gild : acid
+  const harass = gang.phase === 'harass'
+  const warn = gang.phase === 'approach' || harass
   const a = gang.age
-  // Slides open from the middle, flickers in.
   const open = ease(a / 0.25)
-  const flicker = a < 0.35 && Math.floor(a * 40) % 2 === 0 ? 0.4 : 1
   c.save()
-  c.globalAlpha = flicker
+  c.globalAlpha = a < 0.35 && Math.floor(a * 40) % 2 === 0 ? 0.4 : 1
   c.beginPath()
   c.rect(w / 2 - (w / 2) * open, 0, w * open, h)
   c.clip()
-  const warn = gang.phase === 'approach' || gang.phase === 'harass'
-  hazard(c, 0, 8, w, 30, warn && blink(t, 3) ? accent : acidDim, 20)
-  hazard(c, 0, h - 30, w, h - 8, warn && !blink(t, 3) ? accent : acidDim, 20)
-  c.fillStyle = '#050607e8'
-  c.fillRect(0, 30, w, h - 60)
-  emblem(c, 100, h / 2 + 4, 52, gild, gang.head ? gild : acid)
-  shine(c, big, w / 2 + 50, h / 2 - 16, 66, accent, 'center', w - 330, 22, true)
-  write(c, small, w / 2 + 50, h / 2 + 40, 24, white, 'center', w - 330)
-  if (warn) {
-    // Members still on the player, as little horned pips.
-    setFont(c, 20)
-    for (let i = 0; i < gang.count; i++) {
-      const x = w - 60 - i * 34
-      c.fillStyle = i < gang.left ? accent : '#ffffff30'
-      c.beginPath()
-      c.moveTo(x - 12, h / 2 + 30)
-      c.lineTo(x - 12, h / 2 - 2)
-      c.lineTo(x - 6, h / 2 - 14)
-      c.lineTo(x, h / 2 - 4)
-      c.lineTo(x + 6, h / 2 - 14)
-      c.lineTo(x + 12, h / 2 - 2)
-      c.lineTo(x + 12, h / 2 + 30)
-      c.closePath()
-      c.fill()
-    }
-  }
+  c.fillStyle = veil
+  c.fillRect(0, 18, w, h - 36)
+  hazard(c, 0, 4, w, 18, warn && blink(t, 3) ? accent : acidDim, 16, veilBase)
+  hazard(c, 0, h - 18, w, h - 4, warn && !blink(t, 3) ? accent : acidDim, 16, veilBase)
+  emblem(c, 82, h / 2 + 6, 50, gild, color)
+  const mid = harass ? 470 : 500
+  const flash = warn && a < 2.5 && !blink(t, 4)
+  shine(c, big, mid, harass ? 54 : 70, 56, flash ? white : accent, 'center', 620, 16, true)
+  shine(c, small.split('  /  ').join(' / '), mid, harass ? 100 : 126, 28, white, 'center', harass ? 640 : 600, 0)
+  if (warn) pips(c, gang, w - 26, harass ? 66 : h / 2, 1, color)
+  if (harass) gauge(c, gang, t, 160, 128, w - 160 - 26, 24, color)
   c.restore()
-}
-
-/** Pressure strip under the banner while harassed (1024×64) */
-export function paintPressure(c: Pen, gang: GangView, t: number) {
-  const w = c.canvas.width,
-    h = c.canvas.height
-  c.setTransform(1, 0, 0, 1, 0, 0)
-  c.clearRect(0, 0, w, h)
-  if (gang.phase !== 'harass') return
-  const p = gang.pressure
-  const hot = p > 0.65 && blink(t, 3 + p * 6)
-  c.fillStyle = '#050607d0'
-  c.fillRect(w * 0.18, 6, w * 0.64, h - 12)
-  emblem(c, w * 0.18 + 30, h / 2 + 2, 20, gild, gang.head ? gild : acid)
-  write(c, 'LIMITS 煽り', w * 0.18 + 60, h / 2, 24, hot ? '#ff3156' : acid)
-  cells(c, w * 0.18 + 210, h / 2 - 11, w * 0.64 - 300, 22, p, 12, hot ? '#ff3156' : acid, '#b6ff1f22')
-  write(c, Math.round(p * 100) + '%', w * 0.82 - 16, h / 2, 24, hot ? white : acid, 'right')
 }
