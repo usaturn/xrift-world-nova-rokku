@@ -67,6 +67,8 @@
 
 ガントリークレーン、城塞の正門、テンプル・フロート、ネオンの看板塔、レーダー基地、料金所、雑居ビル、屋台、広告板、コンテナ船、灯台、湾岸の工場、装甲車、アタッシュケースの3Dモデル（`public/cannonball/props/`）も、Meshy の Text to 3D でこのワールドのために生成しました。
 
+ストリートギャング「LIMITS」の改造車・リーダー車・改造バイク・ピックアップの3Dモデル（`public/cannonball/limits.glb`・`limits-head.glb`・`limits-bike.glb`・`limits-b.glb`）も、Meshy の Text to 3D でこのワールドのために生成しました。Blender で向き・大きさ・原点を整え、テクスチャを縮小し、ストライプや灯の部分に発光を付けています。
+
 次のモデルは、同じ作者の別のワールドの制作データから流用しました。
 
 - 追跡ドローン（`drone.glb`）: [根津探偵事務所](https://github.com/usaturn/xrift-world-detective-agency)の偵察ドローン。Meshy で生成したもので、警告灯を足しました
