@@ -111,8 +111,9 @@ export const tuning = {
   damageSlow: 0.15,
   /** Every hit is scaled by this: the body wore out too fast at 1 */
   damageScale: 0.5,
-  /** Body repaired at each DAK gate */
-  dakRepair: 0.2,
+  /** Body repaired at a DAK gate: `amount` for a transfer of `standard` C (× payoutScale), in proportion, at most `max`.
+   *  Nothing is repaired when nothing is held */
+  dakRepair: { standard: 40, amount: 0.4, max: 1 },
   countdown: 3,
   /** The result stays until the player stands up (PC Backspace, mobile jump, VR A: at once) or clicks (mobile interact,
    *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
@@ -306,6 +307,13 @@ const zones: Record<SectionId, Zone> = {
   undersea: { density: 20, pace: 1, mix: mix(2, 3, 1, 4, 0, 0), patrol: 1, army: false, late: true, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
   base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2, army: true, late: true, rush: false, skins: { tanker: 0.3, mtruck: 0.4 }, barricade: 'apc' },
   airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
+}
+
+/** Body repaired at a DAK gate for `held` C transferred: proportional, capped by the damage and `dakRepair.max`; 0 if nothing is held */
+export function dakRepairFor(held: number, damage: number) {
+  if (held <= 0) return 0
+  const { standard, amount, max } = tuning.dakRepair
+  return Math.min(damage, max, (amount * held) / (standard * tuning.payoutScale))
 }
 
 /** Who parks across a roadblock at s (Hazards.tsx) */
@@ -3331,11 +3339,13 @@ export function createRun(
       popup('checkpoint', `+${checkpoint.bonus} EXTEND`, 'DAK')
       const held = view.cash - view.sent
       if (held > 0) {
+        const repair = dakRepairFor(held, view.damage)
         view.sent = view.cash
-        popup('bonus', `送金 +${held} C`, 'DAK TRANSFER')
+        view.damage -= repair
+        const percent = Math.round(repair * 100)
+        popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `DAK TRANSFER  修理 +${percent}%` : 'DAK TRANSFER')
         chatter('dak')
       } else chatter('dakTime')
-      view.damage = Math.max(0, view.damage - tuning.dakRepair)
       gainNitro(0.1)
       emit('checkpoint')
       view.next++
