@@ -45,7 +45,8 @@ const games: Game[] = [
     subtitle: '六区封鎖',
     instructions: '上を向いて攻撃で武器切替  /  紫電で倒すと得点3倍  /  一撃で終了',
     guide: deadSignalGuide,
-    guard: { artist: '結城あや', only: false, tint: '#ff5cbd' },
+    // Decided with the owner: all of Amadeus's stars, whatever else is lit.
+    guard: { artist: 'アマデウス', only: false, tint: '#ff4a73' },
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
   },

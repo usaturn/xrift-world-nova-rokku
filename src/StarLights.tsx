@@ -240,9 +240,10 @@ function build() {
 
 const ignore = () => {}
 
-const ayaGuard: Guard = { artist: '結城あや', only: false, tint: '#ff5cbd' }
+// Without a selected game: DEAD SIGNAL's guard
+const amadeusGuard: Guard = { artist: 'アマデウス', only: false, tint: '#ff4a73' }
 
-export function StarLights({ lit, guard = ayaGuard }: { lit: ReadonlySet<number>; guard?: Guard }) {
+export function StarLights({ lit, guard = amadeusGuard }: { lit: ReadonlySet<number>; guard?: Guard }) {
   const { floor, spark, beam } = useMemo(build, [])
   // One uniform block for all three batches. state[i] = (lit at, unlit at).
   const shared = useMemo(

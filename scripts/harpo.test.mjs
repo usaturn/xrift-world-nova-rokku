@@ -15,11 +15,11 @@ import {
 import { pointsPerGrade } from '../src/harpo/grades.ts'
 import { stars, starCount, starTotal, lightStars, starMode as modeFor, starSize } from '../src/stars.ts'
 
-// DEAD SIGNAL's guard: all of Aya's stars, whatever else is lit
-const deadSignalGuard = { artist: '結城あや', only: false, tint: '#ff5cbd' }
+// DEAD SIGNAL's guard: all of Amadeus's stars, whatever else is lit
+const deadSignalGuard = { artist: 'アマデウス', only: false, tint: '#ff4a73' }
 const starMode = (lit) => modeFor(lit, deadSignalGuard)
-const ayaCount = (lit) => starCount(lit, '結城あや')
-const ayaTotal = starTotal('結城あや')
+const guardCount = (lit) => starCount(lit, deadSignalGuard.artist)
+const guardTotal = starTotal(deadSignalGuard.artist)
 import { streets } from '../src/harpo/streets.ts'
 import { kiosks, walls } from '../src/layout.ts'
 
@@ -234,37 +234,37 @@ test('invalid shared scores cannot crowd out a real run or break the display', (
   assert.deepEqual(rows, [{ ...run, name: '朝顔' }])
 })
 
-test('pavement inlays respond to crossing, ignore overflight and teleports, and count distinct Aya stars per visit', () => {
-  const others = stars.filter((star) => star.name !== '結城あや')
-  const aya = stars.filter((star) => star.name === '結城あや')
+test('pavement inlays respond to crossing, ignore overflight and teleports, and count distinct guard stars per visit', () => {
+  const others = stars.filter((star) => star.name !== deadSignalGuard.artist)
+  const guarded = stars.filter((star) => star.name === deadSignalGuard.artist)
   const start = new Set()
   const place = ({ x, z }) => ({ x, y: 0, z })
   let lit = others.reduce((old, star) => lightStars(old, place(star)), start)
   assert.equal(lit.size, others.length)
-  assert.equal(ayaCount(lit), 0)
-  const target = place(aya[0])
+  assert.equal(guardCount(lit), 0)
+  const target = place(guarded[0])
   const side = (offset) => ({ ...target, z: target.z + starSize * offset })
   assert.equal(lightStars(lit, { ...target, y: 2 }), lit)
   assert.equal(lightStars(lit, side(4), side(-4)), lit)
   lit = lightStars(lit, side(0.65), side(-0.65))
-  assert.equal(ayaCount(lit), 1)
+  assert.equal(guardCount(lit), 1)
   lit = lightStars(lit, target, side(0.65))
-  assert.equal(ayaCount(lit), 0)
+  assert.equal(guardCount(lit), 0)
   assert.equal(lightStars(lit, target, target), lit)
   assert.equal(lightStars(lit, side(0.65), target), lit)
   lit = lightStars(lit, target, side(0.65))
-  for (const star of aya.slice(1)) {
-    assert.ok(ayaCount(lit) < ayaTotal)
+  for (const star of guarded.slice(1)) {
+    assert.ok(guardCount(lit) < guardTotal)
     lit = lightStars(lit, place(star))
   }
-  assert.equal(ayaCount(lit), ayaTotal)
+  assert.equal(guardCount(lit), guardTotal)
   const active = launch(0, starMode(lit))
   assert.ok(active.state.invincible)
   const off = lightStars(lit, target, side(-0.65))
-  assert.equal(ayaCount(off), ayaTotal - 1)
+  assert.equal(guardCount(off), guardTotal - 1)
   assert.ok(!launch(0, starMode(off)).state.invincible)
   assert.ok(active.state.invincible)
-  assert.equal(ayaCount(start), 0)
+  assert.equal(guardCount(start), 0)
 })
 
 test('invincible play blocks repeated strikes, and a deliberate look down and interact ends the run just once', () => {
