@@ -38,6 +38,7 @@ import { Hazards } from './Hazards'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue } from './run'
+import { devShift } from './secondaryInput'
 import { Traffic } from './Traffic'
 import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
@@ -271,12 +272,12 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       const c = controls.current
       c.forward = input.forward
       c.right = input.right
-      c.nitro = input.buttons?.secondary ?? false
+      c.nitro = !!input.buttons?.secondary && (!devShift || !pcClick() || devShift.pressed())
       lastInput.current = performance.now()
       // Move the car here, before the platform reads the seat for this frame, so the view never lags the car.
       step(delta)
     },
-    [step],
+    [pcClick, step],
   )
 
   // The course's sky and fog replace Rokku's while the run lasts; Rokku's values come back afterwards.
@@ -318,7 +319,10 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     if (scene.background instanceof Color) scene.background.set(look.background)
     arLayer.value = view.signal * (1 - dark)
 
-    if (performance.now() - lastInput.current > inputStale) step(delta)
+    if (performance.now() - lastInput.current > inputStale) {
+      if (devShift && pcClick() && !devShift.pressed()) controls.current.nitro = false
+      step(delta)
+    }
     // The action and the dev hooks may pause or resume too: keep the sound in step.
     holdSound()
 

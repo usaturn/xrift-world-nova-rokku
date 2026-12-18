@@ -122,11 +122,11 @@ export const tuning = {
   /** Least seconds between two marks of the run's hidden mode (《突破》 and the rest): its effect may fire every frame */
   modeFlash: 1.5,
   /**
-   * The comms log (radio.ts): seconds a line stays, least seconds between two lines going on the air (urgent ones
-   * cut in), least seconds between two lines of the traffic, and seconds a line may wait before it is stale (a line
-   * of the traffic, any other line)
+   * The comms log (radio.ts): max lines kept in view.feed (older ones stay until pushed out), seconds a line stays
+   * active on view.radio, least seconds between two lines going on the air (urgent ones cut in), least seconds between
+   * two lines of the traffic, and seconds a line may wait before it is stale (a line of the traffic, any other line)
    */
-  feed: { life: 6, gap: 1.2, lowGap: 4, stale: 2.5, wait: 5 },
+  feed: { max: 5, life: 6, gap: 1.2, lowGap: 4, stale: 2.5, wait: 5 },
   capacity: 56,
   spawnAhead: [410, 450] as [number, number],
   despawnBehind: 80,
@@ -135,7 +135,7 @@ export const tuning = {
   lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
   combo: { window: 4, late: 3.5, judgment: 6, pass: 0.3 },
   tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
-  nitro: { start: 0.5, tap: 0.1, burn: 1.5, bank: 3, min: 0.1, hold: 0.34 / 3, slipstream: 0.08 },
+  nitro: { start: 0.5, tap: 0.1, burn: 1.5, bank: 3, min: 0.1, hold: 0.34 / 3, slipstream: 0.08, gainLife: 1.35, gainMax: 2 },
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
   heatHold: 4,
   heatDecay: 0.08,
@@ -235,6 +235,31 @@ export const nitroCells = Math.round(1 / tuning.nitro.tap)
 export const nitroSurge = (mode: StarMode) => (mode === 'escape' ? 2 : 1)
 /** m/s: the speed nitro drives toward on an undamaged car */
 export const boostTop = (mode: StarMode) => tuning.full + nitroSurge(mode) * (tuning.boost - tuning.full)
+
+/** Count only the part that fits, even if a boost spends it before the next HUD paint. */
+export function refillNitro(view: RunView, amount: number, source: string) {
+  const before = view.nitro
+  view.nitro = Math.min(1, before + amount)
+  const gained = view.nitro - before
+  if (gained <= 1e-6) return
+  const last = view.nitroGains[view.nitroGains.length - 1]
+  if (last && last.source === source && last.age < 0.25) {
+    last.amount += gained
+    last.age = 0
+  } else {
+    view.nitroGains.push({ source, amount: gained, age: 0 })
+    if (view.nitroGains.length > tuning.nitro.gainMax) view.nitroGains.shift()
+  }
+}
+
+/** Use run time so both readouts freeze during a pause or course cut. */
+export function ageReadouts(view: RunView, dt: number) {
+  for (const gain of view.nitroGains) gain.age += dt
+  while (view.nitroGains.length && view.nitroGains[0].age > tuning.nitro.gainLife) view.nitroGains.shift()
+  for (const line of view.feed) line.age += dt
+  const newest = view.feed[view.feed.length - 1]
+  view.radio = newest && newest.age <= tuning.feed.life ? newest : null
+}
 
 type KindSpec = {
   /** m/s range before the section's pace */
@@ -605,6 +630,7 @@ export function createRun(
     maxSpeed: tuning.full,
     nitro: tuning.nitro.start,
     boosting: false,
+    nitroGains: [],
     damage: 0,
     cash: 0,
     bank,
@@ -657,6 +683,7 @@ export function createRun(
   let popupId = 0
   let lootId = 0
   let spawned = 0
+  let holdAnnounced = false
   let burst = 0 // seconds of nitro banked from taps
   let shielded = false // 《突破》: this burn began boxed in, so pursuers' contact does no harm until it ends
   let invulnerable = 0
@@ -816,11 +843,11 @@ export function createRun(
     for (let i = feedQueue.length - 1; i >= 0; i--) if (feedQueue[i].side === side) feedQueue.splice(i, 1)
   }
 
-  /** Puts a line on the air: the newest of view.feed (at most three) and view.radio */
+  /** Puts a line on the air: the newest of view.feed (at most tuning.feed.max) and view.radio */
   function air(line: Waiting) {
     const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0, urgent: line.urgent }
     view.feed.push(shown)
-    if (view.feed.length > 3) view.feed.shift()
+    while (view.feed.length > tuning.feed.max) view.feed.shift()
     view.radio = shown
     airedAt = run.t
     if (line.low) lowAt = run.t
@@ -907,9 +934,9 @@ export function createRun(
   }
 
   let nitroMaxAt = -99
-  function gainNitro(amount: number) {
+  function gainNitro(amount: number, source: string) {
     const before = view.nitro
-    view.nitro = Math.min(1, view.nitro + amount)
+    refillNitro(view, amount, source)
     if (view.phase === 'race' && before < 1 - 1e-6 && view.nitro >= 1 - 1e-6 && run.t - nitroMaxAt >= 12) {
       nitroMaxAt = run.t
       popup('nitro', 'NITRO MAX', 'フル充填')
@@ -1343,7 +1370,7 @@ export function createRun(
     view.stats.takedowns++
     const paid = payout(6)
     chain(2)
-    gainNitro(0.25)
+    gainNitro(0.25, '追手撃破')
     addHeat(0.3)
     popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
     emit('takedown')
@@ -1378,6 +1405,7 @@ export function createRun(
     const right = racing ? controls.right : 0
     // Nitro: taps bank burn time; Shift / B burns while held.
     burst = Math.max(0, burst - dt)
+    if (!controls.nitro) holdAnnounced = false
     const holding = racing && controls.nitro && view.nitro > 0
     if (holding) {
       // The practice's nitro step is done with Shift / B as with a tap
@@ -1390,7 +1418,9 @@ export function createRun(
     if (view.boosting && !was && burst <= 0) {
       popup('nitro', 'NITRO')
       emit('nitro')
-      if (mode === 'escape') modeFlash('ニトロ ×2')
+      // A held button can burn trickles of refill after running dry. Announce it once per press.
+      if (mode === 'escape' && !holdAnnounced) modeFlash('ニトロ ×2')
+      holdAnnounced = true
       breakout()
     }
     if (!view.boosting) shielded = false
@@ -1450,7 +1480,7 @@ export function createRun(
         if (!car.active || car.role === 'down' || offRoad(car)) continue
         const gap = car.s - view.s - (car.length + player.length) / 2
         if (gap > 4 && gap < 20 && Math.abs(car.x - view.x) < 1.2) {
-          gainNitro(tuning.nitro.slipstream * dt)
+          gainNitro(tuning.nitro.slipstream * dt, 'スリップストリーム')
           break
         }
       }
@@ -1479,7 +1509,7 @@ export function createRun(
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
-      gainNitro(neuro ? 0.2 : 0.05)
+      gainNitro(neuro ? 0.2 : 0.05, neuro ? 'ニューロ奪取' : 'かすめ取り')
       addHeat(car.kind === 'limo' ? 0.2 : 0.1)
       popup(neuro ? 'perfect' : 'snatch', neuro ? 'ニューロ!' : `SNATCH +${paid} C`, neuro ? `+${paid} C` : undefined, car.id)
       // The skims only the mode allows, and 《神の御言葉》's triple neuro
@@ -1496,7 +1526,7 @@ export function createRun(
       const neuro = gap <= reach.neuro
       chain(neuro ? 2 : 1)
       const fortress = view.signal < 0.5 ? 2 : 1
-      gainNitro((neuro ? 0.2 : 0.1) * (boosting ? 2 : 1) * fortress)
+      gainNitro((neuro ? 0.2 : 0.1) * (boosting ? 2 : 1) * fortress, neuro ? 'ニューロ回避' : 'ニアミス')
       view.stats.near++
       if (neuro) view.stats.neuro++
       popup(neuro ? 'perfect' : 'near', neuro ? 'ニューロ!' : 'NEAR MISS', undefined, car.id)
@@ -1993,7 +2023,7 @@ export function createRun(
     if (car.cash > 0) return
     // Emptied.
     chain(1)
-    gainNitro(0.05)
+    gainNitro(0.05, '吸い切り')
     if (car.kind === 'armored') {
       view.stats.jackpots++
       const paid = payout(20)
@@ -2038,7 +2068,7 @@ export function createRun(
           if (tutorial === 0 && (snatchHint || view.s > 520)) tutorial = 1
           if (tutorial === 1 && view.s > 980) tutorial = 2
           if (tutorial === 2 && view.s > end) tutorial = 3
-          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んで TAP。張り付くほど多く吸える', 'Shift／何もない所で TAP でニトロ']
+          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んでテザー。張り付くほど多く吸える', 'ニトロで一気に加速しろ']
           view.hint = view.s < end ? (hints[tutorial] ?? null) : null
           // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
           if (view.s > 60 && event.state !== 9) chatter('tutorial')
@@ -2181,7 +2211,7 @@ export function createRun(
   // traffic, brake-check, shove into the barrier, lead them into a roadblock) or rob them (skim, tether).
 
   const gangTune = tuning.limits
-  const hints = ['ニトロで LIMITS を振り切れ', '前の車の直前で車線を変え、ぶつけさせろ', '横に並んだ LIMITS は TAP で奪い返せる']
+  const hints = ['ニトロで LIMITS を振り切れ', '前の車の直前で車線を変え、ぶつけさせろ', '横に並んだ LIMITS からテザーで奪い返せ']
 
   function riding(car: Vehicle) {
     return car.active && car.role === 'limits' && car.job >= 0
@@ -2457,7 +2487,7 @@ export function createRun(
     car.cash = 0
     car.hit = 0
     chain(2)
-    gainNitro(0.25)
+    gainNitro(0.25, 'LIMITS撃破')
     addHeat(0.15)
     popup('takedown', `${label} +${paid} C`, car.gang === 'head' ? 'LIMITS HEAD DOWN' : 'LIMITS DOWN', car.id)
     emit('takedown')
@@ -2538,14 +2568,14 @@ export function createRun(
       const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
       p.amount = paid
       chain(3)
-      gainNitro(0.3)
+      gainNitro(0.3, 'LIMITS壊滅')
       emit('jackpot')
       chatter('limitsCrushedGang')
       chatter('limitsCrushed')
     } else if (phase === 'shaken') {
       const paid = payout(5 + 3 * p.defeated)
       p.amount = paid
-      gainNitro(0.25)
+      gainNitro(0.25, '振り切り')
       emit('checkpoint')
       chatter('limitsShakenGang')
       chatter('limitsShaken')
@@ -2982,7 +3012,7 @@ export function createRun(
     car.cash = 0
     car.hit = 0
     chain(2)
-    gainNitro(0.2)
+    gainNitro(0.2, '狂走會撃破')
     addHeat(0.12)
     popup('takedown', `${label} +${paid} C`, car.crew === 'hans' ? 'ハンス DOWN' : car.crew === 'queen' ? 'キャサリン DOWN' : '狂走會 DOWN', car.id)
     emit('takedown')
@@ -3008,7 +3038,7 @@ export function createRun(
       const paid = payout(crewTune.breachPay + 4 * c.downs)
       c.amount = paid
       chain(3)
-      gainNitro(0.25)
+      gainNitro(0.25, '壁突破')
       emit('jackpot')
       chatter('shinseiBreach')
       boss('breach', 1.2)
@@ -3018,7 +3048,7 @@ export function createRun(
       const paid = payout(crewTune.smashPay + 5 * c.members.length)
       c.amount = paid
       chain(3)
-      gainNitro(0.3)
+      gainNitro(0.3, '狂走會壊滅')
       emit('jackpot')
       chatter('shinseiSmashed')
       boss('smashed', 1.2)
@@ -3363,7 +3393,7 @@ export function createRun(
         popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `DAK TRANSFER  修理 +${percent}%` : 'DAK TRANSFER')
         chatter('dak')
       } else chatter('dakTime')
-      gainNitro(0.1)
+      gainNitro(0.1, 'DAK通過')
       emit('checkpoint')
       view.next++
     }
@@ -3518,11 +3548,8 @@ export function createRun(
     run.t += dt
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()
-    // The comms log ages here, so it stops with the run. Stale traffic lines are dropped; the next waiting line goes
-    // on the air once the last one has been up tuning.feed.gap.
-    for (const line of view.feed) line.age += dt
-    while (view.feed.length && view.feed[0].age > tuning.feed.life) view.feed.shift()
-    view.radio = view.feed[view.feed.length - 1] ?? null
+    ageReadouts(view, dt)
+    // Discard stale calls before airing the next one.
     if (view.phase === 'race') {
       for (let i = feedQueue.length - 1; i >= 0; i--)
         if (run.t - feedQueue[i].at > (feedQueue[i].low ? tuning.feed.stale : tuning.feed.wait)) feedQueue.splice(i, 1)
@@ -3541,8 +3568,8 @@ export function createRun(
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {
-          gainNitro(0.34)
-          popup('nitro', 'ROCKET START', 'NITRO +')
+          gainNitro(0.34, 'ロケット発進')
+          popup('nitro', 'ROCKET START')
           emit('nitro')
         }
       } else if (Math.ceil(view.countdown) < before) emit('count')

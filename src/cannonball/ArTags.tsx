@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, pcCardTop, red, screenLayout, tagH, tagW } from './hudArt'
+import { actionButton, blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
@@ -403,7 +403,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     [parts],
   )
 
-  useFrame(({ camera, clock, size, viewport }) => {
+  useFrame(({ camera, clock, size, viewport, gl }) => {
     const root = group.current
     if (!root) return
     const t = clock.elapsedTime
@@ -493,7 +493,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       l.material.opacity = fade
       const popup = popupFor(view, car.id)
       const ds = car.s - view.s
-      const note = ready ? 'TAP' : locked ? 'LOCK ' + Math.max(0, Math.round(ds)) + 'm' : ''
+      const note = ready ? actionButton(gl.xr.isPresenting) : locked ? 'LOCK ' + Math.max(0, Math.round(ds)) + 'm' : ''
       const pressure = car.gang ? (view.limits?.pressure ?? 0) : 0
       const key = [
         car.gang ? Math.floor(pressure * 8) + (pressure > 0.6 && blink(t, 3 + pressure * 5) ? 'p' : 'q') + Math.floor(t / 2.2) : '',
@@ -568,8 +568,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       // Left edge, top edge and width in HUD units (the HUD maps its box onto the whole view).
       let x: number, y: number, w: number
       if (screen.layout === 'pc') {
-        // hudArt paintScreen (pc): right column 400 wide under the comms log, wallet and multiplier (pcCardTop).
-        w = 400
+        // hudArt paintScreen (pc): right column under the clock, wallet and multiplier (pcCardTop).
+        w = pcColumnWidth(B.w)
         x = B.w - 24 - w
         y = pcCardTop()
       } else if (screen.layout === 'landscape') {

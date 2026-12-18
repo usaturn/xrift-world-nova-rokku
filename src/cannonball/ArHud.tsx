@@ -1,7 +1,7 @@
 // Full-screen AR HUD for Cannonball. hudArt paints into a CanvasTexture at 15 Hz (30 Hz while a banner,
 // the countdown or a flash is moving); the shader adds scanlines, flicker, a boot sweep and glitches every
 // frame. The quad covers the viewport in clip space wherever this component is mounted. In VR it renders
-// nothing: ArDash shows the same information on two boards attached to the car.
+// nothing: ArDash shows the same information on boards attached to the car.
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, LinearFilter, SRGBColorSpace, type BufferGeometry, type Mesh, type ShaderMaterial, type Texture } from 'three'
