@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
 import { SEA, course } from './course'
+import { underseaCut } from './scenery'
 
 /** Toward the moon, course-local. Ahead and to the right along the coast, straight ahead at the port. */
 export const moonDir = new T.Vector3(-0.88, 0.17, 0.25).normalize()
@@ -17,6 +18,19 @@ export function cameraLocal(obj: T.Object3D | null, camera: T.Camera, out: T.Vec
 
 /** Shared between the course parts: where the camera is, and whether it is near the course at all */
 export type Tracker = { cam: T.Vector3; active: boolean }
+
+/**
+ * The sea is cut over the undersea tunnel only while the camera is within this reach of it (along its axis beyond
+ * the portals, and across): from there one can look into the tubes. From further away the deep roof stays under water
+ */
+const CUT_REACH = { along: 350, across: 80 }
+const cutAxis = new T.Vector2(...underseaCut.axis)
+/** Whether course-local (x, z) is within the tunnel's rectangle grown by `along` and `across` */
+function nearTunnel(x: number, z: number, along: number, across: number) {
+  const dx = x - underseaCut.centre[0],
+    dz = z - underseaCut.centre[1]
+  return Math.abs(dx * cutAxis.x + dz * cutAxis.y) < underseaCut.half[0] + along && Math.abs(-dx * cutAxis.y + dz * cutAxis.x) < underseaCut.half[1] + across
+}
 
 const skyVertex = /* glsl */ `
 varying vec3 dir;
@@ -85,11 +99,15 @@ void main() {
 }`
 
 const seaVertex = /* glsl */ `
+uniform vec2 origin;
 varying vec3 wp;
+varying vec2 lp;
 #include <fog_pars_vertex>
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   wp = w.xyz;
+  // Course-local xz: the plane is centred on the camera and turned -90 degrees about x (its +y is course -z)
+  lp = vec2(origin.x + position.x, origin.y - position.y);
   vec4 mvPosition = viewMatrix * w;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -98,9 +116,17 @@ void main() {
 const seaFragment = /* glsl */ `
 uniform vec3 moon, deep, sky;
 uniform float time;
+uniform vec2 cutC, cutAxis, cutHalf;
+uniform float cutOn;
 varying vec3 wp;
+varying vec2 lp;
 #include <fog_pars_fragment>
 void main() {
+  // No sea over the undersea tunnel while the camera is near it (it would show inside the tubes)
+  if (cutOn > 0.5) {
+    vec2 d = lp - cutC;
+    if (abs(dot(d, cutAxis)) < cutHalf.x && abs(dot(d, vec2(-cutAxis.y, cutAxis.x))) < cutHalf.y) discard;
+  }
   vec3 v = normalize(wp - cameraPosition);
   vec2 p = wp.xz;
   float t = time;
@@ -167,6 +193,11 @@ export function CourseSky({ track }: { track: Tracker }) {
             deep: { value: new T.Color('#050a17') },
             sky: { value: new T.Color(course.atmosphere.fog).multiplyScalar(1.4) },
             time: { value: 0 },
+            origin: { value: new T.Vector2() },
+            cutC: { value: new T.Vector2(...underseaCut.centre) },
+            cutAxis: { value: cutAxis.clone() },
+            cutHalf: { value: new T.Vector2(...underseaCut.half) },
+            cutOn: { value: 0 },
           },
         ]),
         vertexShader: seaVertex,
@@ -200,6 +231,8 @@ export function CourseSky({ track }: { track: Tracker }) {
     if (sea.current) {
       sea.current.visible = active
       sea.current.position.set(cam.x, SEA, cam.z)
+      water.uniforms.origin.value.set(cam.x, cam.z)
+      water.uniforms.cutOn.value = nearTunnel(cam.x, cam.z, CUT_REACH.along, CUT_REACH.across) ? 1 : 0
     }
   })
   return (
