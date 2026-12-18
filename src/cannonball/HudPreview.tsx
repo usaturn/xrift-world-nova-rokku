@@ -22,7 +22,7 @@ import { ArTags } from './ArTags'
 import { CourseScene } from './CourseScene'
 import { course } from './course'
 import { CutVeil } from './CutVeil'
-import { ageReadouts, refillNitro, tuning } from './run'
+import { ageReadouts, neuroMultiplier, nitroDuration, refillNitro, tuning } from './run'
 import {
   arLayer,
   carSize,
@@ -130,6 +130,7 @@ const blankCar = (id: number): Car => ({
 })
 
 function createRun(s0: number, ending: Ending, mode: StarMode) {
+  const neuroScale = neuroMultiplier(mode)
   const lanes = [0, 2, 3]
   const playerX = course.laneX(1)
   const end = go + (ending === 'busted' ? bustedAt : raceLength)
@@ -276,11 +277,11 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
   }
   function chain() {
     view.combo++
-    view.comboTime = 5
+    view.comboTime = mode === 'judgment' ? tuning.combo.judgment : tuning.combo.window
     best = Math.max(best, view.combo)
   }
   function take(car: Car, amount: number, neuro: boolean) {
-    const paid = Math.max(1, Math.round(amount * view.multiplier * (neuro ? 2 : 1)))
+    const paid = Math.max(1, Math.round(amount * view.multiplier * (neuro ? neuroScale : 1)))
     car.cash = Math.max(0, car.cash - amount)
     view.cash += paid
     car.hit = 0
@@ -341,7 +342,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.boosting = e >= 14 && e < 18
     view.speed = 58 + 6 * Math.sin(e * 0.4) + (view.boosting ? 22 : 0)
     view.stats.topSpeed = Math.max(view.stats.topSpeed, view.speed)
-    if (view.boosting) view.nitro = Math.max(0, view.nitro - dt * tuning.nitro.hold)
+    if (view.boosting) view.nitro = Math.max(0, view.nitro - (dt * tuning.nitro.hold) / nitroDuration(mode))
     if (e > 2 && e < 4) refillNitro(view, dt * tuning.nitro.slipstream, 'スリップストリーム')
     once('skim', 27, () => refillNitro(view, 0.05, 'かすめ取り'))
     travel += view.speed * dt
@@ -377,7 +378,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
           view.tether.taken += paid
           chain()
           if (neuro) view.stats.neuro++
-          popup(neuro ? 'perfect' : 'snatch', '+' + paid + ' C', neuro ? 'NEURO ×2' : '×' + view.multiplier.toFixed(1), practice.id)
+          popup(neuro ? 'perfect' : 'snatch', '+' + paid + ' C', neuro ? `NEURO ×${neuroScale}` : '×' + view.multiplier.toFixed(1), practice.id)
         }
       } else if (view.tether) {
         popup('bonus', 'RELEASE', view.tether.taken + ' C 吸い上げ')
@@ -403,9 +404,9 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     once('nitro', 14, () => popup('nitro', 'NITRO'))
     // &mode=<id> (added by mode): a hidden mode fires with the nitro at 14 s, and again in the fortress at 32 s
     if (isCannonballMode(view.mode)) {
-      const { flash } = cannonballModeInfo[view.mode]
-      once('modeFlash', 14.05, () => popup('mode', flash, 'ニトロ ×2'))
-      once('modeTunnel', 32, () => popup('mode', flash, '離れた車からかすめ取った'))
+      const { flash, line } = cannonballModeInfo[view.mode]
+      once('modeFlash', 14.05, () => popup('mode', flash, line))
+      once('modeTunnel', 32, () => popup('mode', flash, line))
     }
     if (!view.tether && view.action === 'none' && view.nitro >= tuning.nitro.min - 1e-6 && !view.boosting) view.action = 'nitro'
     // Roadblock announced at 16, barricade passed at 24.
@@ -493,7 +494,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
           view.stats.skims++
           if (neuro) view.stats.neuro++
           chain()
-          popup(neuro ? 'perfect' : 'snatch', '+' + paid + ' C', neuro ? 'NEURO ×2' : 'SKIM', car.id)
+          popup(neuro ? 'perfect' : 'snatch', '+' + paid + ' C', neuro ? `NEURO ×${neuroScale}` : 'SKIM', car.id)
         } else if (random() < 0.5) {
           chain()
           view.stats.near++

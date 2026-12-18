@@ -1,7 +1,7 @@
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
-import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
+import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { marks } from './course'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
@@ -133,9 +133,11 @@ export const tuning = {
   scan: { ahead: 120, behind: 10, side: 9.5, rate: 0.67, gaze: 2.5, drone: 0.5 },
   gazeCone: (15 * Math.PI) / 180,
   lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
-  combo: { window: 4, late: 3.5, judgment: 6, pass: 0.3 },
+  combo: { window: 4, late: 3.5, judgment: cannonballBonuses.comboSeconds, pass: 0.3 },
   tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
   nitro: { start: 0.5, tap: 0.1, burn: 1.5, bank: 3, min: 0.1, hold: 0.34 / 3, slipstream: 0.08, gainLife: 1.35, gainMax: 2 },
+  /** Metres around the player reached by a jam or 《突破》 */
+  jamRadius: 12,
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
   heatHold: 4,
   heatDecay: 0.08,
@@ -231,8 +233,12 @@ export const tuning = {
 export const topSpeed = tuning.full
 export const boostSpeed = tuning.boost
 export const nitroCells = Math.round(1 / tuning.nitro.tap)
-/** 《脱出》: nitro burns twice as long and adds twice the speed over full throttle, reached in the same time */
+/** 《脱出》: nitro adds twice the speed over full throttle, reached in the same time */
 export const nitroSurge = (mode: StarMode) => (mode === 'escape' ? 2 : 1)
+/** 《脱出》: nitro burns three times as long (both taps and holding) */
+export const nitroDuration = (mode: StarMode) => (mode === 'escape' ? cannonballBonuses.nitroDuration : 1)
+/** The same close pass multiplies skim earnings and tether drain speed. */
+export const neuroMultiplier = (mode: StarMode) => (mode === 'oracle' ? cannonballBonuses.neuro : 2)
 /** m/s: the speed nitro drives toward on an undamaged car */
 export const boostTop = (mode: StarMode) => tuning.full + nitroSurge(mode) * (tuning.boost - tuning.full)
 
@@ -560,8 +566,10 @@ export function createRun(
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
   const invincible = mode === 'invincible'
   const surge = nitroSurge(mode)
+  const burnScale = nitroDuration(mode)
+  const neuroScale = neuroMultiplier(mode)
   const nitroTop = boostTop(mode)
-  // 《突破》: nitro fired while boxed in jams the pursuers around (breakout), and closed lanes do no harm (roadblock).
+  // 《突破》: nitro clears nearby traffic (breakout), and closed lanes do no harm (roadblock).
   const breakthrough = mode === 'breakthrough'
   const checkpoints = course.checkpoints
   const garage = course.garage
@@ -1358,22 +1366,31 @@ export function createRun(
     } else view.drone = null
   }
 
+  // A sweep can take down a whole gang in the same frame. Count each car, play the impact once.
+  let lastTakedownAt = -1
+  function recordTakedown() {
+    view.stats.takedowns++
+    if (lastTakedownAt === run.t) return
+    lastTakedownAt = run.t
+    emit('takedown')
+  }
+
   function takedown(car: Vehicle) {
     if (car.role === 'down') return
     if (view.tether?.car === car.id) release()
+    const pursuit = car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort'
     car.role = 'down'
     car.spin = 2
     car.threat = 0
     car.locked = false
     // Only a crash the player can see counts as their takedown.
     if (view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
-    view.stats.takedowns++
     const paid = payout(6)
     chain(2)
-    gainNitro(0.25, '追手撃破')
+    gainNitro(0.25, pursuit ? '追手撃破' : 'テイクダウン')
     addHeat(0.3)
     popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
-    emit('takedown')
+    recordTakedown()
     if (car.kind === 'police') {
       chatter('reiTakedown')
       chatter('houndDown')
@@ -1410,7 +1427,7 @@ export function createRun(
     if (holding) {
       // The practice's nitro step is done with Shift / B as with a tap
       if (tutorial === 2) tutorial = 3
-      view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / surge) * dt)
+      view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / burnScale) * dt)
       if (view.nitro <= 0) chatter('nitroEmpty')
     }
     const was = view.boosting
@@ -1419,7 +1436,7 @@ export function createRun(
       popup('nitro', 'NITRO')
       emit('nitro')
       // A held button can burn trickles of refill after running dry. Announce it once per press.
-      if (mode === 'escape' && !holdAnnounced) modeFlash('ニトロ ×2')
+      if (mode === 'escape' && !holdAnnounced) modeFlash(`ニトロ持続 ×${burnScale}`)
       holdAnnounced = true
       breakout()
     }
@@ -1505,17 +1522,17 @@ export function createRun(
       car.cash -= take
       car.skimmed = true
       car.hit = 0
-      const paid = payout(take, (neuro ? (mode === 'oracle' ? 3 : 2) : 1) * car.pay, 1)
+      const paid = payout(take, (neuro ? neuroScale : 1) * car.pay, 1)
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
       gainNitro(neuro ? 0.2 : 0.05, neuro ? 'ニューロ奪取' : 'かすめ取り')
       addHeat(car.kind === 'limo' ? 0.2 : 0.1)
       popup(neuro ? 'perfect' : 'snatch', neuro ? 'ニューロ!' : `SNATCH +${paid} C`, neuro ? `+${paid} C` : undefined, car.id)
-      // The skims only the mode allows, and 《神の御言葉》's triple neuro
+      // The skims only the mode allows, and 《神の御言葉》's extra neuro payout
       if (mode === 'judgment' && boosting && (car.scan < 1 || gap > reach.skim))
         modeFlash(car.scan < 1 ? 'スキャン無しでかすめ取った' : '離れた車からかすめ取った')
-      if (mode === 'oracle' && (neuro || gap > reach.skim)) modeFlash(neuro ? 'ニューロ ×3' : '離れた車からかすめ取った')
+      if (mode === 'oracle' && (neuro || gap > reach.skim)) modeFlash(neuro ? `ニューロ ×${neuroScale}` : '離れた車からかすめ取った')
       emit(neuro ? 'perfect' : 'snatch', view.combo)
       fling(car, 'cash', neuro ? 3 : 1)
       snatchHint = true
@@ -1808,7 +1825,7 @@ export function createRun(
   function jammable() {
     if (view.phase !== 'race' || view.nitro < 0.25) return null
     for (const car of cars)
-      if (car.active && car.role === 'pursuit' && car.threat >= 0.3 && Math.hypot(car.s - view.s, car.x - view.x) <= 12) return car
+      if (car.active && car.role === 'pursuit' && car.threat >= 0.3 && Math.hypot(car.s - view.s, car.x - view.x) <= tuning.jamRadius) return car
     return null
   }
 
@@ -1827,21 +1844,31 @@ export function createRun(
     return view.bust > 0.45
   }
 
-  /** 《突破》: nitro fired while boxed in jams every pursuer nearby, and spares the car their contact for this burn */
+  /** 《突破》 hits once on ignition. A burn started while boxed in also shields against incoming pursuers. */
   function breakout() {
-    if (!breakthrough || !boxed()) return
-    let count = 0
-    for (const car of cars)
-      if (car.active && car.role === 'pursuit' && Math.hypot(car.s - view.s, car.x - view.x) <= 12) {
-        car.threat = 0
-        car.jammed = 3
-        count++
-      }
-    shielded = true
-    sparedShown = false
-    modeFlash(count ? `追手 ${count} 台を妨害` : '包囲を突破')
-    emit('jam')
-    if (count) chatter('reiBreakout')
+    if (!breakthrough) return
+    const surrounded = boxed()
+    const before = view.stats.takedowns
+    let hitPursuer = false
+    for (const car of cars) {
+      if (!car.active || car.role === 'down' || offRoad(car)) continue
+      if (Math.hypot(car.s - view.s, car.x - view.x) > tuning.jamRadius) continue
+      if (car.role === 'pursuit') hitPursuer = true
+      if (view.target === car.id) view.target = -1
+      // Use each gang's own defeat rules so pack bonuses, loot and named riders still count.
+      if (car.role === 'limits') crush(car, 'NITRO RAM')
+      else if (car.role === 'shinsei') crewDown(car, 'NITRO RAM')
+      else takedown(car)
+    }
+    if (surrounded) {
+      shielded = true
+      sparedShown = false
+      emit('jam')
+      if (hitPursuer) chatter('reiBreakout')
+    }
+    const count = view.stats.takedowns - before
+    if (count) modeFlash(`${count} 台テイクダウン`)
+    else if (surrounded) modeFlash('包囲を突破')
   }
 
   /**
@@ -1893,11 +1920,11 @@ export function createRun(
     const use = Math.min(tuning.nitro.tap, view.nitro)
     view.nitro -= use
     if (view.nitro < 1e-6) view.nitro = 0
-    burst = Math.min(tuning.nitro.bank * surge, burst + (tuning.nitro.burn * surge * use) / tuning.nitro.tap)
+    burst = Math.min(tuning.nitro.bank * burnScale, burst + (tuning.nitro.burn * burnScale * use) / tuning.nitro.tap)
     if (!view.boosting) {
       popup('nitro', 'NITRO')
       emit('nitro')
-      if (mode === 'escape') modeFlash('ニトロ ×2')
+      if (mode === 'escape') modeFlash(`ニトロ持続 ×${burnScale}`)
       view.boosting = true
     }
     breakout()
@@ -1999,13 +2026,13 @@ export function createRun(
     if (car.kind === 'armored') rate = mode === 'oracle' || gap <= 1 ? 8 : 2
     else rate = kinds[car.kind].drain * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
     if (car.role === 'gold') rate = 8 * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
-    if (neuro) rate *= mode === 'oracle' ? 3 : 2
+    if (neuro) rate *= neuroScale
     tether.neuro = neuro
     if (neuro && !neuroShown) {
       neuroShown = true
       view.stats.neuro++
-      popup('perfect', 'ニューロ!', mode === 'oracle' ? 'DRAIN ×3' : 'DRAIN ×2', car.id)
-      if (mode === 'oracle') modeFlash('ニューロ ×3')
+      popup('perfect', 'ニューロ!', `DRAIN ×${neuroScale}`, car.id)
+      if (mode === 'oracle') modeFlash(`ニューロ ×${neuroScale}`)
       emit('perfect')
     }
     drainCarry += rate * dt
@@ -2482,7 +2509,6 @@ export function createRun(
     // Only a member still on the player, beaten in sight, pays out.
     if (!counted || view.phase !== 'race' || Math.abs(car.s - view.s) > 150 || !car.met) return
     if (car.gang === 'head') headDown = true
-    view.stats.takedowns++
     const paid = payout(5 + loot)
     car.cash = 0
     car.hit = 0
@@ -2490,7 +2516,7 @@ export function createRun(
     gainNitro(0.25, 'LIMITS撃破')
     addHeat(0.15)
     popup('takedown', `${label} +${paid} C`, car.gang === 'head' ? 'LIMITS HEAD DOWN' : 'LIMITS DOWN', car.id)
-    emit('takedown')
+    recordTakedown()
     fling(car, 'cash', 3)
     if (car.gang === 'head') {
       chatter('limitsHeadDown')
@@ -3007,7 +3033,6 @@ export function createRun(
     if (!riding || !byPlayer || view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
     c.downs++
     const named = car.crew === 'hans' || car.crew === 'queen'
-    view.stats.takedowns++
     const paid = payout(crewTune.down + loot + (named ? 12 : 0))
     car.cash = 0
     car.hit = 0
@@ -3015,7 +3040,7 @@ export function createRun(
     gainNitro(0.2, '狂走會撃破')
     addHeat(0.12)
     popup('takedown', `${label} +${paid} C`, car.crew === 'hans' ? 'ハンス DOWN' : car.crew === 'queen' ? 'キャサリン DOWN' : '狂走會 DOWN', car.id)
-    emit('takedown')
+    recordTakedown()
     fling(car, 'cash', 3)
     if (named) oniMarked = true
     if (car.crew === 'hans') boss('hansDown', 0.8)
@@ -3494,17 +3519,17 @@ export function createRun(
     for (const car of cars) {
       if (!car.active) continue
       car.hit += dt
-      if (car.spur) {
-        followSpur(car, dt)
-        if (car.s - view.s < -tuning.despawnBehind) car.active = false
-        continue
-      }
       if (car.role === 'down') {
         car.spin -= dt
         car.yaw += dt * 9
         car.speed = Math.max(0, car.speed - 18 * dt)
         car.s += car.speed * dt
         if (car.spin <= 0) car.active = false
+        continue
+      }
+      if (car.spur) {
+        followSpur(car, dt)
+        if (car.s - view.s < -tuning.despawnBehind) car.active = false
         continue
       }
       if (car.role === 'limits') steerLimits(car, dt)
