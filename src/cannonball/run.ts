@@ -5,7 +5,7 @@ import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { marks } from './course'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
-import { bossLines, chats, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
+import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
   carSize,
   reach,
@@ -745,12 +745,13 @@ export function createRun(
   /**
    * The run's hidden mode firing: its mark (《突破》, 《脱出》, 《天罰》, 《神の御言葉》) in the middle, at most once per
    * tuning.modeFlash seconds. Nothing in a run without one of the four modes (none, or invincible). The callers check
-   * which mode fired.
+   * which mode fired. Returns whether the mark went up (false when held back by the interval or the mode).
    */
   function modeFlash(sub?: string) {
-    if (!isCannonballMode(view.mode) || run.t - flashedAt < tuning.modeFlash) return
+    if (!isCannonballMode(view.mode) || run.t - flashedAt < tuning.modeFlash) return false
     flashedAt = run.t
     popup('mode', cannonballModeInfo[view.mode].flash, sub)
+    return true
   }
 
   /**
@@ -1785,13 +1786,13 @@ export function createRun(
     if (count) chatter('reiBreakout')
   }
 
-  /** Contact with this car does no harm: a pursuer during a 《突破》 burn. The first such contact of a burn shows it */
+  /**
+   * Contact with this car does no harm: a pursuer during a 《突破》 burn. The first such contact of a burn whose mark
+   * gets past modeFlash's interval shows it (a contact right after breakout's own mark does not use up the burn's one)
+   */
   function spared(car: Vehicle) {
     if (!shielded || car.role !== 'pursuit') return false
-    if (!sparedShown) {
-      sparedShown = true
-      modeFlash('追手に当たっても無傷')
-    }
+    if (!sparedShown) sparedShown = modeFlash('追手に当たっても無傷')
     return true
   }
 
@@ -3165,6 +3166,12 @@ export function createRun(
     view.phase = 'countdown'
     view.countdown = tuning.countdown
     chatter('countdown')
+    // A hidden mode (not invincible): the crew's lines wait in the queue behind the countdown's and go on the air
+    // once the race is on.
+    if (isCannonballMode(mode)) {
+      chatter('modeStart')
+      chatter(modeLines[mode])
+    }
     emit('count')
   }
 

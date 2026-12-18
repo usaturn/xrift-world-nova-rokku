@@ -1,6 +1,7 @@
 // The comms log of the Cannonball run (design spec 2.19; one log for every voice since the messages change): who
 // speaks, for which side, and the lines. All lines are written for this game; none are taken from the sourcebooks.
 // At most 24 characters per line. run.ts decides when a key speaks (chatter) and keeps the queue.
+import type { CannonballMode } from '../stars'
 import type { SectionId, Side } from './types'
 
 export type Speaker = { name: string; side: Side }
@@ -57,6 +58,12 @@ export const voices: Record<Voice, string> = {
 export const chats = {
   // --- the crew: the run, the sections, the gates --------------------------------------------------------
   countdown: { who: period, lines: ['空港で待つ。手ぶらで来るなよ'], urgent: true, once: true },
+  // A run with a hidden mode (not invincible): the boss, then the member the mode suits (modeLines)
+  modeStart: { who: period, lines: ['今夜は特別な走りを見せてもらう'], once: true },
+  modeBreakthrough: { who: destruct, lines: ['そうだ、まとめてこじ開けろ!'], once: true },
+  modeEscape: { who: tuner, lines: ['限界の先だ。ハンドルを離すなよ'], once: true },
+  modeJudgment: { who: destruct, lines: ['連鎖が切れない。根こそぎ行け'], once: true },
+  modeOracle: { who: leon, lines: ['吸い放題だ。輸送車も丸ごと行ける'], once: true },
   tutorial: { who: tuner, lines: ['横をかすめるだけで財布は抜ける'], once: true },
   dak: { who: leon, lines: ['受け取った。足が付かないようにしておく', 'いい額だ。今夜のうちに換金しておく'] },
   dakTime: { who: period, lines: ['時間を買った。無駄にするな'] },
@@ -244,6 +251,14 @@ export const sectionLines: Record<SectionId, ChatKey | null> = {
   undersea: 'undersea',
   base: 'base',
   airport: 'airport',
+}
+
+/** The crew's line on a run with a hidden mode, after modeStart (a run that is invincible or has no mode hears none) */
+export const modeLines: Record<CannonballMode, ChatKey> = {
+  breakthrough: 'modeBreakthrough',
+  escape: 'modeEscape',
+  judgment: 'modeJudgment',
+  oracle: 'modeOracle',
 }
 
 /** Added by shinsei: what the union's head 鬼道“鬼の”真也 speaks about. run.ts spaces his lines out (crew.queue) */

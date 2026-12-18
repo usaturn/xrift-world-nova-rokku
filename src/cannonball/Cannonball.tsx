@@ -216,12 +216,17 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     },
     [leave],
   )
-  // Pause or resume; the sound follows at once (a hidden tab draws no more frames).
+  // The sound follows the pause only until the run is handed back: a quit from the pause unpauses the run but cues no
+  // ending, so resuming here would start the music and open the output again until the audio is torn down.
   const { hold } = audio
+  const holdSound = useCallback(() => {
+    if (!finished.current) hold(run.paused)
+  }, [run, hold])
+  // Pause or resume; the sound follows at once (a hidden tab draws no more frames).
   const togglePause = useCallback(() => {
     run.togglePause()
-    hold(run.paused)
-  }, [run, hold])
+    holdSound()
+  }, [run, holdSound])
   // PC keys while seated (spec 6): Space pauses (on the result screen it does nothing, and no longer stands up),
   // Backspace goes back to the arcade. Not seated, both stay with the platform, so Space jumps as usual.
   useGameKeys(useMemo(() => (seated ? { Space: togglePause, Backspace: leave } : null), [seated, togglePause, leave]))
@@ -283,7 +288,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
 
     if (performance.now() - lastInput.current > inputStale) step(delta)
     // The action and the dev hooks may pause or resume too: keep the sound in step.
-    hold(run.paused)
+    holdSound()
 
     // Gaze relative to the road, for scanning and locking.
     camera.getWorldDirection(v)
@@ -368,7 +373,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
               interactionText={hint}
               onInteract={() => {
                 run.action()
-                hold(run.paused)
+                holdSound()
               }}
             >
               <mesh position={cockpit.eye} scale={sphere}>
