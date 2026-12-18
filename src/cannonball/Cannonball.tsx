@@ -23,7 +23,7 @@ import {
   type SeatControlInput,
   type SeatOccupant,
 } from '@xrift/world-components'
-import { BackSide, Color, FogExp2, Vector3, type Group } from 'three'
+import { BackSide, Color, FogExp2, PerspectiveCamera, Vector3, type Group } from 'three'
 import type { PlayProps } from '../harpo/Harpo'
 import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
@@ -94,17 +94,40 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     cue.current = audio.cue
   }, [audio.cue])
   const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), devOptions()))
-  // Development: expose the run for browser checks.
+  // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
+  // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
+  // as a PNG data URL, so the cockpit can be checked in any direction without a headset.
   useEffect(() => {
     if (!import.meta.env.DEV) return
-    const dev = window as unknown as { cannonball?: typeof run; cannonballScene?: typeof scene }
+    const dev = window as unknown as {
+      cannonball?: typeof run
+      cannonballScene?: typeof scene
+      cannonballPeek?: (yawDeg: number, pitchDeg: number, eyeY?: number) => string
+    }
     dev.cannonball = run
     dev.cannonballScene = scene
+    dev.cannonballPeek = (yawDeg, pitchDeg, eyeY) => {
+      const group = car.current
+      if (!group) return ''
+      const main = camera instanceof PerspectiveCamera ? camera : null
+      const { width, height } = gl.domElement
+      const peek = new PerspectiveCamera(main?.fov ?? 70, width / Math.max(1, height), main?.near ?? 0.05, main?.far ?? 2000)
+      peek.rotation.order = 'YXZ'
+      peek.position.set(cockpit.eye[0], eyeY ?? cockpit.eye[1], cockpit.eye[2])
+      peek.rotation.set((pitchDeg * Math.PI) / 180, (yawDeg * Math.PI) / 180, 0)
+      group.add(peek)
+      peek.updateMatrixWorld(true)
+      gl.render(scene, peek)
+      const url = gl.domElement.toDataURL('image/png')
+      group.remove(peek)
+      return url
+    }
     return () => {
       delete dev.cannonball
       delete dev.cannonballScene
+      delete dev.cannonballPeek
     }
-  }, [run, scene])
+  }, [run, scene, camera, gl])
   // One seat per visitor: a seat somebody sits on is unusable on everyone else's client.
   const seatId = 'cannonball-' + (localUser?.id ?? 'local')
   const [seated, setSeated] = useState(false)
@@ -311,6 +334,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
         camera.getWorldPosition(w)
         car.current.worldToLocal(w)
         if (Math.abs(w.x) < 1.5 && w.y > 0.4 && w.y < 2 && Math.abs(w.z) < 1.5) cockpit.eye = [w.x, w.y, w.z]
+        if (import.meta.env.DEV) console.debug('cannonball eye', cockpit.eye.map((v) => v.toFixed(3)).join(' '))
       }
     }
 

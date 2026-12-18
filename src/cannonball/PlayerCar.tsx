@@ -1,15 +1,16 @@
 // The player's roadster. Its group is moved every tick (sync.current), and the Seat inside it follows,
 // so the seated player's view rides along. The group only follows the road's position, height and
 // heading plus a small steering yaw (spec 2.5); roll, shake and the wreck's spin go on the body only
-// (in VR the spin stays off the seat too). Once seated, the exterior model gives way to a cockpit
-// (hood, dashboard, pillars, neon trim). Effects (underglow, headlights, nitro, wind streaks, sparks,
-// smoke) hang off the same group.
+// (in VR the spin stays off the seat too, and the seated body does not shake, so the cabin never jitters next to
+// the eyes). Once seated, the exterior model gives way to the cabin (Cockpit.tsx: hood, dashboard, gauges, doors,
+// floor, console, seats, roll bar, a steering wheel that turns and lamps that follow the run). Effects (underglow,
+// headlights, nitro, wind streaks, sparks, smoke) hang off the same group.
 import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
 import { Seat, type SeatControlInput, type SeatOccupant } from '@xrift/world-components'
 import { course } from './course'
-import { cabinOrder } from './CutVeil'
+import { Cockpit } from './Cockpit'
 import { glowTexture, useModel } from './models'
 import { boostSpeed, type Run } from './run'
 import { carSize, cockpit, cutFrozen, roadPoint, type RoadFrame } from './types'
@@ -103,7 +104,8 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
       scratch.last = t
       if (body.current) {
         // Behind a cut's veil the run stands still and the shake would never die down: hold the body steady.
-        const shake = cutFrozen(view.cut) ? 0 : run.car.shake * 0.06
+        // Seated in VR the body holds still too: the cabin shaking right next to the eyes makes people sick.
+        const shake = cutFrozen(view.cut) || (xr && seated) ? 0 : run.car.shake * 0.06
         body.current.position.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6, 0)
         const roll = xr ? 0 : Math.max(-0.07, Math.min(0.07, -run.car.lat * 0.012))
         body.current.rotation.set(0, xr ? -run.car.spin : 0, roll)
@@ -170,7 +172,7 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
     return () => {
       sync.current = null
     }
-  }, [run, sync, scratch, car, gl])
+  }, [run, sync, scratch, car, gl, seated])
 
   const additive = {
     transparent: true,
@@ -182,7 +184,7 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
     <group ref={car}>
       <group ref={body}>
         <mesh geometry={model.geometry} material={model.material} visible={!seated} />
-        {seated && <Cockpit />}
+        {seated && <Cockpit run={run} />}
       </group>
       <instancedMesh ref={smoke} args={[undefined, undefined, puffs]} frustumCulled={false} visible={false} renderOrder={6}>
         <planeGeometry args={[1, 1]} />
@@ -247,80 +249,6 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
         )}
       </Seat>
       {children}
-    </group>
-  )
-}
-
-/**
- * What the driver sees from the seat: hood, dashboard, pillars and neon trim (right-hand drive, -Z ahead).
- * Every material is transparent (the solid ones at full opacity, still writing depth) and every mesh is drawn at
- * cabinOrder, after a cut's veil (CutVeil.tsx), so the cockpit stays in sight while the world outside goes dark.
- */
-function Cockpit() {
-  const shell = { color: '#0d0e14', transparent: true } as const
-  const neon = { transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false } as const
-  // The neon writes no depth: it goes right after the solid parts so they cannot paint over it
-  const glowOrder = cabinOrder + 1
-  const pillar = (side: number) => (
-    <group position={[side * 0.96, 1.22, -0.7]} rotation={[0.85, 0, side * -0.12]}>
-      <mesh renderOrder={cabinOrder}>
-        <boxGeometry args={[0.05, 0.8, 0.05]} />
-        <meshBasicMaterial {...shell} />
-      </mesh>
-      <mesh position={[side * -0.04, 0, 0]} renderOrder={glowOrder}>
-        <boxGeometry args={[0.006, 0.8, 0.012]} />
-        <meshBasicMaterial {...neon} color="#ff3cf0" opacity={0.35} />
-      </mesh>
-    </group>
-  )
-  return (
-    <group>
-      {/* Hood, sloping down toward the nose, with neon edges */}
-      <mesh position={[0, 0.8, -1.42]} rotation-x={0.07} renderOrder={cabinOrder}>
-        <boxGeometry args={[1.82, 0.05, 1.6]} />
-        <meshBasicMaterial color="#14131c" transparent />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.9, 0.84, -1.42]} rotation-x={0.07} renderOrder={glowOrder}>
-          <boxGeometry args={[0.02, 0.02, 1.6]} />
-          <meshBasicMaterial {...neon} color="#ff3cf0" />
-        </mesh>
-      ))}
-      <mesh position={[0, 0.83, -1.42]} rotation-x={0.07} renderOrder={glowOrder}>
-        <boxGeometry args={[0.04, 0.012, 1.4]} />
-        <meshBasicMaterial {...neon} color="#3ef4ff" opacity={0.6} />
-      </mesh>
-      {/* Dashboard with a cyan strip and the driver's binnacle */}
-      <mesh position={[0, 0.9, -0.72]} renderOrder={cabinOrder}>
-        <boxGeometry args={[1.8, 0.22, 0.4]} />
-        <meshBasicMaterial {...shell} />
-      </mesh>
-      <mesh position={[0, 1.012, -0.53]} renderOrder={glowOrder}>
-        <boxGeometry args={[1.7, 0.005, 0.01]} />
-        <meshBasicMaterial {...neon} color="#3ef4ff" opacity={0.5} />
-      </mesh>
-      <mesh position={[0.42, 1.03, -0.66]} renderOrder={cabinOrder}>
-        <boxGeometry args={[0.4, 0.08, 0.18]} />
-        <meshBasicMaterial {...shell} />
-      </mesh>
-      {/* Steering wheel */}
-      <mesh position={[0.42, 0.95, -0.4]} rotation-x={-0.45} renderOrder={cabinOrder}>
-        <torusGeometry args={[0.16, 0.02, 8, 28]} />
-        <meshBasicMaterial color="#1c1c24" transparent />
-      </mesh>
-      {/* Pillars, windscreen header and door sills */}
-      {pillar(-1)}
-      {pillar(1)}
-      <mesh position={[0, 1.52, -0.3]} renderOrder={cabinOrder}>
-        <boxGeometry args={[1.6, 0.06, 0.1]} />
-        <meshBasicMaterial {...shell} />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.93, 0.88, 0.1]} renderOrder={cabinOrder}>
-          <boxGeometry args={[0.08, 0.12, 1.3]} />
-          <meshBasicMaterial {...shell} />
-        </mesh>
-      ))}
     </group>
   )
 }
