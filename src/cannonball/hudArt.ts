@@ -25,7 +25,7 @@ import {
 import { pauseScreen } from './pauseArt'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
-import { boostTop, goalCaption, grades, tuning } from './run'
+import { boostTop, goalCaption, grades, nitroCells, tuning } from './run'
 import { drawModeFlash, drawModePanel, drawModeRush, markReach, modeFiring, modeHit, modeLook } from './modeArt'
 
 export type Pen = CanvasRenderingContext2D
@@ -330,6 +330,9 @@ export type Memo = {
   sectionAt: number
   damage: number
   damageAt: number
+  nitro: number
+  nitroAt: number
+  nitroGain: number
   comboTop: number
   phase: Phase
   phaseAt: number
@@ -356,6 +359,9 @@ export function createMemo(): Memo {
     sectionAt: -9,
     damage: 0,
     damageAt: -9,
+    nitro: -1,
+    nitroAt: -9,
+    nitroGain: 0,
     comboTop: 1,
     phase: 'boarding',
     phaseAt: 0,
@@ -394,6 +400,19 @@ function remember(view: RunView, memo: Memo, t: number) {
   }
   if (view.damage > memo.damage + 0.004) memo.damageAt = t
   memo.damage = view.damage
+  const nitro = clamp01(view.nitro)
+  if (memo.nitro < 0 || view.phase === 'boarding' || view.phase === 'countdown') {
+    memo.nitro = nitro
+    memo.nitroGain = 0
+  } else {
+    const gained = nitro - memo.nitro
+    if (gained > 0.004) {
+      const cellsGained = gained / tuning.nitro.tap
+      memo.nitroGain = t - memo.nitroAt < 0.8 ? memo.nitroGain + cellsGained : cellsGained
+      memo.nitroAt = t
+    }
+    memo.nitro = nitro
+  }
   if (view.comboTime > memo.comboTop || view.combo === 0) memo.comboTop = Math.max(1, view.comboTime)
   const signal = view.signal ?? 1
   if (signal >= 0.99 && memo.signal < 0.5) memo.restoredAt = t
@@ -791,8 +810,8 @@ function feed(c: Pen, x: number, y: number, w: number, rows: number, view: RunVi
   })
 }
 
-/** Speed and tachometer arc; nitro (3 cells, aqua while burning) and body arcs on either side */
-function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, t: number, tone: string, side = true) {
+/** Speed and tachometer arc; nitro (10 cells with count & state badge) and body arcs on either side */
+function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, t: number, tone: string, side = true, memo?: Memo) {
   const kmh = Math.max(0, view.speed * 3.6)
   // The dial ends at the nitro's top speed (《脱出》 goes further).
   const top = Math.max(view.maxSpeed, boostTop(view.mode)) * 3.6
@@ -837,26 +856,46 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
   shine(c, String(Math.round(kmh)), cx, cy - R * 0.36, R * 0.5, tone === amber ? amber : white, 'center', undefined, 10, true)
   write(c, 'km/h', cx, cy - R * 0.02, Math.max(12, R * 0.12), tone, 'center')
   if (!side) return
-  // Nitro: three cells on the left arc. Body: ten cells on the right.
+  // Nitro: ten cells on the left arc (1 cell = 1 tap). Body: ten cells on the right.
   const r2 = R + 18
-  const nitroArc = (from: number, to: number, fill: number, color: string) => {
-    c.strokeStyle = '#9fd8ff22'
-    c.lineWidth = 8
+  const nitroArc = (from: number, to: number, fill: number, color: string, width = 8, backStyle = '#9fd8ff22', glow = 0, glowColor = color) => {
+    c.strokeStyle = backStyle
+    c.lineWidth = width
     c.beginPath()
     c.arc(cx, cy, r2, from, to)
     c.stroke()
     if (fill <= 0) return
+    c.save()
+    if (glow > 0) {
+      c.shadowColor = glowColor
+      c.shadowBlur = glow * unit
+    }
     c.strokeStyle = color
+    c.lineWidth = width
     c.beginPath()
     c.arc(cx, cy, r2, from, from + (to - from) * clamp01(fill))
     c.stroke()
+    c.restore()
   }
   const span = (a1 - a0) * 0.44
-  for (let i = 0; i < 3; i++) {
-    const from = a0 + (span / 3) * i + 0.015,
-      to = a0 + (span / 3) * (i + 1) - 0.015
-    nitroArc(from, to, view.nitro * 3 - i, view.boosting ? (blink(t, 8) ? white : cyan) : view.nitro >= 0.3 ? magenta : '#ff3ff088')
+  const look = nitroLook(view, t)
+  const n = clamp01(view.nitro)
+  const pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 4)
+  const cellGlow = look.state === 'BOOST' ? 14 : look.state === 'MAX' ? 10 + 8 * pulse : look.state === 'EMPTY' ? 0 : 10
+  const cellBack = look.state === 'EMPTY' ? '#ff315628' : '#9fd8ff22'
+  for (let i = 0; i < nitroCells; i++) {
+    const from = a0 + (span / nitroCells) * i + 0.009,
+      to = a0 + (span / nitroCells) * (i + 1) - 0.009
+    nitroArc(from, to, n * nitroCells - i, look.fill, 13, cellBack, cellGlow, look.color)
   }
+  // Halfway tick (5 cells) on the outer rim of the nitro arc
+  const midA = a0 + span / 2
+  c.strokeStyle = look.color + 'aa'
+  c.lineWidth = 2
+  c.beginPath()
+  c.moveTo(cx + Math.cos(midA) * (r2 + 8), cy + Math.sin(midA) * (r2 + 8))
+  c.lineTo(cx + Math.cos(midA) * (r2 + 13), cy + Math.sin(midA) * (r2 + 13))
+  c.stroke()
   const body = clamp01(1 - view.damage)
   const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
   for (let i = 0; i < 10; i++) {
@@ -866,25 +905,74 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
   }
   const lx = cx + Math.cos(a0) * r2,
     ly = cy + Math.sin(a0) * r2
-  pair(c, 'ニトロ', view.boosting ? 'BOOST' : 'NITRO', lx - 6, ly + 20, view.boosting ? cyan : magenta, 'center', 13)
+  const stateInk = look.state === 'EMPTY' && !blink(t, 3) ? '#ff315644' : look.color
+  const bx = lx - 16
+  const bw = Math.max(108, R * 0.78)
+  const bh = R * 0.5
+  const by = ly - bh * 0.56
+  chamfer(c, bx - bw, by, bw, bh, 8)
+  c.fillStyle = '#020f1fc0'
+  c.fill()
+  c.strokeStyle = look.color + (look.state === 'MAX' ? (pulse > 0.5 ? 'e0' : '90') : '70')
+  c.lineWidth = look.state === 'MAX' ? 1.8 : 1.2
+  c.stroke()
+  c.fillStyle = stateInk
+  c.fillRect(bx - 3, by + 4, 3, bh - 8)
+  const tx = bx - 9
+  shine(c, '×' + look.shots, tx, by + bh * 0.37, R * 0.29, look.color, 'right', bw - 14, look.state === 'MAX' ? 12 + 8 * pulse : 10, true)
+  pair(c, 'ニトロ', look.state, tx, by + bh * 0.78, stateInk, 'right', Math.max(11.5, R * 0.095))
+  if (memo && t - memo.nitroAt < 0.8 && memo.nitroGain >= 0.45) {
+    const p = clamp01((t - memo.nitroAt) / 0.8)
+    const steps = Math.round(memo.nitroGain * 2) / 2
+    const label = '+' + (Number.isInteger(steps) ? String(steps) : steps.toFixed(1))
+    c.save()
+    c.globalAlpha *= p < 0.65 ? 1 : 1 - (p - 0.65) / 0.35
+    shine(c, label, tx, by - 8 - ease(p) * 24, Math.max(18, R * 0.17), green, 'right', undefined, 10, true)
+    c.restore()
+  }
   const rx = cx + Math.cos(a1) * r2
   pair(c, '車体', 'BODY ' + Math.round(body * 100) + '%', rx + 6, ly + 20, bodyColor, 'center', 13)
 }
 
 /** Horizontal nitro and body bars for the phone layouts */
 function bars(c: Pen, x: number, y: number, w: number, view: RunView, t: number, stacked: boolean) {
+  const look = nitroLook(view, t)
+  const stateInk = look.state === 'EMPTY' && !blink(t, 3) ? '#ff315644' : look.color
   const body = clamp01(1 - view.damage)
   const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
   const bw = stacked ? w : (w - 12) / 2
   const by = stacked ? y + 52 : y
-  frame(c, x, y, bw, 46, view.boosting ? cyan : magenta, 8)
-  pair(c, 'ニトロ', view.boosting ? 'BOOST' : 'NITRO', x + 12, y + 14, view.boosting ? cyan : magenta, 'left', 13)
-  cells(c, x + 12, y + 26, bw - 24, 12, view.nitro, 3, view.boosting ? (blink(t, 8) ? white : cyan) : magenta, '#ff3ff024')
+  frame(c, x, y, bw, 46, look.color, 8)
+  pair(c, 'ニトロ', look.state, x + 10, y + 13, stateInk, 'left', 12)
+  shine(c, '×' + look.shots, x + bw - 10, y + 13, 18, look.color, 'right', 56, look.state === 'MAX' ? 10 : 6, true)
+  cells(c, x + 10, y + 25, bw - 20, 13, clamp01(view.nitro), nitroCells, look.fill, look.state === 'EMPTY' ? '#ff315620' : '#ff3ff024')
   const bx = stacked ? x : x + bw + 12
   frame(c, bx, by, bw, 46, bodyColor, 8)
   pair(c, '車体', 'BODY', bx + 12, by + 14, bodyColor, 'left', 13)
   write(c, Math.round(body * 100) + '%', bx + bw - 12, by + 14, 14, bodyColor, 'right')
   cells(c, bx + 12, by + 26, bw - 24, 12, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
+}
+
+export type NitroState = 'BOOST' | 'MAX' | 'READY' | 'LOW' | 'EMPTY'
+
+/** Shared nitro count, state word and colours across PC, phone, VR dash and pause screens */
+export function nitroLook(view: RunView, t: number): { shots: number; state: NitroState; color: string; fill: string } {
+  const n = clamp01(view.nitro)
+  const shots = Math.min(nitroCells, Math.floor((n + 1e-6) / tuning.nitro.tap))
+  if (view.boosting) {
+    return { shots, state: 'BOOST', color: cyan, fill: blink(t, 8) ? white : cyan }
+  }
+  if (shots >= nitroCells) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 4)
+    return { shots: nitroCells, state: 'MAX', color: gold, fill: pulse > 0.55 ? '#fff2b0' : gold }
+  }
+  if (shots >= 1) {
+    return { shots, state: 'READY', color: magenta, fill: magenta }
+  }
+  if (n >= 1e-6) {
+    return { shots: 0, state: 'LOW', color: amber, fill: amber }
+  }
+  return { shots: 0, state: 'EMPTY', color: red, fill: '#ff315655' }
 }
 
 const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '' } as const
@@ -896,8 +984,9 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   // click never fires nitro (Cannonball.tsx's pcClick), so it must still read SHIFT / CLICK.
   const mouse = kind !== 'dash' && kind !== 'banner' && !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
   const verb = mouse ? (action === 'nitro' ? 'SHIFT' : 'CLICK') : kind === 'dash' ? 'TRIGGER' : 'TAP'
-  const label = verb + ': ' + actionText[action]
-  const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : view.nitro >= 0.15 ? cyan : steel
+  const suffix = action === 'nitro' ? ' ×' + nitroLook(view, t).shots : ''
+  const label = verb + ': ' + actionText[action] + suffix
+  const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : view.nitro >= tuning.nitro.min - 1e-6 ? cyan : steel
   setFont(c, size)
   const width = c.measureText(label).width + 34
   const pulse = action === 'tether' && blink(t, 4)
@@ -1704,7 +1793,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       radar(c, 24, h - 24 - 250, 220, 250, view, course, t)
       feed(c, right, h - 64 - feedHeight(3, 18, true), colW, 3, view, 18, true)
     })
-    speedCluster(c, mid, h - 56, 124, view, t, tone, true)
+    speedCluster(c, mid, h - 56, 124, view, t, tone, true, memo)
     quitNote(c, 24, h - 12, kind)
     // The run's mode in the nav's column, between the route map and the radar
     modePanel(c, 24, topY + 116 + mapH + 10, 330, modeH, view, t, 30)
@@ -1761,7 +1850,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   }
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w / 2, 30, view, t, tone, 44)
-  speedCluster(c, w / 2, 330, 150, view, t, tone, true)
+  speedCluster(c, w / 2, 330, 150, view, t, tone, true, memo)
   // The run's mode under the speed (the row under the clock carries the time extensions and the popups), above the
   // action hint; its firing's mark goes on the banner board ahead
   modePanel(c, w / 2 - 170, 338, 340, 46, view, t, 21)
@@ -1915,6 +2004,7 @@ export function repaintGap(view: RunView, memo: Memo, t: number) {
     t - memo.phaseAt < 1.2 ||
     t - memo.gainAt < 0.6 ||
     t - memo.damageAt < 0.4 ||
+    view.boosting || t - memo.nitroAt < 0.8 || view.nitro >= 1 - 1e-6 ||
     view.popups.some((p) => p.age < 0.4) ||
     // A hidden mode's mark (and the panel flashing with it), also on the VR banner board
     !!modeFiring(view)
