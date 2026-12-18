@@ -658,6 +658,8 @@ export function createRun(
     queue: { key: BossKey; at: number }[]
     hitLine: number
     said: Set<BossKey>
+    /** A rider dropped out of range ahead: the wall pulled away, which is not a breach */
+    lost: boolean
   }
   let crew: Crew | null = null
   let oniMarked = false
@@ -2387,6 +2389,7 @@ export function createRun(
       queue: [],
       hitLine: -Infinity,
       said: new Set(),
+      lost: false,
     }
     emit('crew')
     talk('shinsei', false)
@@ -2715,6 +2718,7 @@ export function createRun(
     for (const car of c.members) {
       if (car.job < 0) continue
       if (!car.active || car.role !== 'shinsei') {
+        if (car.role === 'shinsei' && car.s > view.s) c.lost = true
         car.job = -3
         continue
       }
@@ -2774,8 +2778,9 @@ export function createRun(
         if (c.queenState === null && c.rolling > crewTune.queenAt) spawnQueen()
       }
       const wallLeft = c.members.some((car) => inWall(car) && car.job >= 0)
-      if (left === 0) finishCrew(c, c.downs >= c.members.length ? 'smashed' : 'breach')
-      else if (c.phase === 'rolling' && (ahead === 0 || !wallLeft)) finishCrew(c, 'breach')
+      // Riders that left the range ahead were never passed: the wall got away, no breach.
+      if (left === 0) finishCrew(c, c.downs >= c.members.length ? 'smashed' : c.lost ? 'gone' : 'breach')
+      else if (c.phase === 'rolling' && (ahead === 0 || !wallLeft)) finishCrew(c, c.lost ? 'gone' : 'breach')
       else if (c.harm >= crewTune.harm) finishCrew(c, 'wrecked')
       else if (c.rolling > crewTune.life || c.age > crewTune.life + 25 || view.s > c.event.end + 400) finishCrew(c, 'gone')
     } else if (!live) {
@@ -2868,6 +2873,11 @@ export function createRun(
     // The run is over: a LIMITS pack still on the car rides off instead of circling the stopped car.
     if (pack) for (const car of pack.members) if (riding(car)) car.job = -2
     if (crew) for (const car of crew.members) if (car.active && car.role === 'shinsei' && car.job >= 0) car.job = -2
+    // Their boards and the head's lines do not stay over the results screen.
+    pack = null
+    view.limits = null
+    crew = null
+    view.shinsei = null
     const held = view.cash - view.sent
     const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
     const kept = Math.floor(held * rate)

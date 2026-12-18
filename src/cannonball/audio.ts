@@ -459,15 +459,16 @@ export function useDriveAudio(enabled: boolean) {
         revAt(at + 0.5, side, 58, 260, 0.62, 0.12)
       }
       const tune = (at: number, side: number) => {
-        // An original six-note run on a reedy horn.
-        const pan = ctx.createStereoPanner()
-        pan.pan.value = side
-        const shape = ctx.createBiquadFilter()
-        shape.type = 'bandpass'
-        shape.frequency.value = 1300
-        shape.Q.value = 0.9
+        // An original six-note run on a reedy horn. Each note has its own chain: play() disconnects
+        // the chain when the note ends, so shared nodes would cut the later notes.
         ;[784, 988, 1175, 988, 784, 659].forEach((f, i) => {
           const t = t0 + at + i * 0.13
+          const pan = ctx.createStereoPanner()
+          pan.pan.value = side
+          const shape = ctx.createBiquadFilter()
+          shape.type = 'bandpass'
+          shape.frequency.value = 1300
+          shape.Q.value = 0.9
           const gain = ctx.createGain()
           gain.gain.setValueAtTime(0, t)
           gain.gain.linearRampToValueAtTime(0.06, t + 0.012)
