@@ -1186,6 +1186,16 @@ export function createRun(
       const depthS = halfL - Math.abs(dx)
       const depthX = halfW - Math.abs(dy)
       const away = dy > 0 ? -1 : 1
+      if (!racing) {
+        // The result stays up until the player leaves: the stopped car (and the seat with it) is not
+        // pushed any more. Whoever touches it is moved off instead.
+        if (Math.abs(dy) > halfW * 0.55 || depthX < depthS * 0.3 || car.kind === 'bike') car.x -= away * (depthX + 0.05)
+        else {
+          car.s = view.s + (dx > 0 ? halfL : -halfL)
+          car.speed = dx > 0 ? Math.max(car.speed, view.speed) : Math.min(car.speed, view.speed)
+        }
+        continue
+      }
       const police = car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort'
       // Who moved into whom: the player's lateral velocity toward the car.
       const playerPushed = run.car.lat * -away > 1
@@ -1842,7 +1852,7 @@ export function createRun(
         if (ahead) {
           car.stage = 1
           car.timer = 0.7
-          emit('roar', clamp((car.x - view.x) / 6, -1, 1))
+          if (view.phase === 'race') emit('roar', clamp((car.x - view.x) / 6, -1, 1))
         }
       } else if (car.stage === 1) {
         target = view.speed + 2
@@ -1857,7 +1867,7 @@ export function createRun(
         if (car.timer <= 0) {
           car.stage = 3
           car.timer = 2.6
-          emit('roar', 0)
+          if (view.phase === 'race') emit('roar', 0)
         }
       } else {
         target = dx < 26 ? view.speed + 7 : view.speed
@@ -2162,6 +2172,8 @@ export function createRun(
     view.target = -1
     view.hint = null
     for (const car of cars) car.locked = false
+    // The run is over: a LIMITS pack still on the car rides off instead of circling the stopped car.
+    if (pack) for (const car of pack.members) if (riding(car)) car.job = -2
     const held = view.cash - view.sent
     const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
     const kept = Math.floor(held * rate)
