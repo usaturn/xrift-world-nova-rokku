@@ -1,4 +1,4 @@
-import type { Pen } from './art.ts'
+import { ice, panelFont, text, type Pen } from './art.ts'
 import type { Track } from './deck.ts'
 import type { LyricLayout } from './lyrics.ts'
 
@@ -6,11 +6,10 @@ export const serif =
   'Georgia, "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif'
 export const sans = '"Avenir Next", "Trebuchet MS", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif'
 
-// The console and HUD have different aspect ratios. Keep Latin words and
-// Japanese punctuation with their neighbours when fitting the same story.
-function wrap(c: Pen, story: string, width: number, em: number) {
+// Keep Latin words and Japanese punctuation with their neighbours.
+function wrap(c: Pen, text: string, width: number, breakPenalty: number) {
   const rows: string[] = []
-  for (const paragraph of story.split('\n')) {
+  for (const paragraph of text.split('\n')) {
     const units = paragraph.match(/[「『（“]*(?:[A-Za-z0-9◎]+|.)[、。！？」』）”ぁぃぅぇぉゃゅょっァィゥェォャュョッー]*/gu) ?? []
     const widths = units.map((unit) => c.measureText(unit).width)
     // Minimize the squared unused space across all lines, including the last.
@@ -23,7 +22,7 @@ function wrap(c: Pen, story: string, width: number, em: number) {
       for (let end = start; end < units.length; end++) {
         space -= widths[end]
         if (space < 0 && end > start) break
-        const penalty = /[、。]$/.test(units[end]) ? 0 : em ** 2
+        const penalty = /[、。]$/.test(units[end]) ? 0 : breakPenalty ** 2
         const score = space ** 2 + penalty + cost[end + 1]
         if (score < cost[start]) {
           cost[start] = score
@@ -34,6 +33,21 @@ function wrap(c: Pen, story: string, width: number, em: number) {
     for (let i = 0; i < units.length; i = next[i]) rows.push(units.slice(i, next[i]).join('').trimEnd())
   }
   return rows
+}
+
+export function drawBio(c: Pen, bio: string, x: number, y: number, w: number, h: number) {
+  // Keep the original three-line layout when it fits, then make room for extra rows.
+  for (let rows = 3; ; rows++) {
+    const step = Math.min(45, h / rows)
+    const size = Math.max(1, Math.floor(step / 1.3))
+    c.font = panelFont(size)
+    // Prefer a break at punctuation even when the lines differ by a few characters.
+    const lines = wrap(c, bio, w, size * 6)
+    if (lines.length > rows && size > 1) continue
+    const first = y + (h - (lines.length - 1) * step) / 2
+    lines.forEach((s, i) => text(c, s, x, first + i * step, size, ice, w))
+    return
+  }
 }
 
 // Keep the world visible through the HUD. Only the glyphs cast a shadow.
