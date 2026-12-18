@@ -22,7 +22,8 @@
     "typecheck": "tsc --noEmit",
     "signs": "node scripts/signs.mjs",
     "vending": "node scripts/vending.mjs",
-    "rock": "node scripts/rock.mjs"
+    "rock": "node scripts/rock.mjs",
+    "harpo-art": "node scripts/harpo-art.mjs"
   },
   "peerDependencies": {
     "@react-three/drei": "^10.7.3",
