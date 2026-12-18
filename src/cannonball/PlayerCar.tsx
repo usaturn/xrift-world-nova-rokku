@@ -13,6 +13,7 @@ import { course } from './course'
 import { Cockpit } from './Cockpit'
 import { glowTexture, useModel } from './models'
 import { boostSpeed, type Run } from './run'
+import { cabinOrder } from './CutVeil'
 import { carSize, cockpit, cutFrozen, roadPoint, type RoadFrame } from './types'
 
 /** Driver's seat in car coordinates: right-hand drive, hips just above the cushion */
@@ -114,7 +115,8 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
       const puff = smoke.current
       if (puff) {
         const thick = Math.max(0, (view.damage - 0.5) * 2)
-        puff.visible = thick > 0
+        // Hidden behind a cut's veil: it is drawn above the cockpit (see renderOrder), where the veil would not cover it.
+        puff.visible = thick > 0 && !view.cut
         if (thick > 0) {
           scratch.smoke.forEach((p, i) => {
             p.age += dt * 1.6
@@ -186,7 +188,7 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
         <mesh geometry={model.geometry} material={model.material} visible={!seated} />
         {seated && <Cockpit run={run} />}
       </group>
-      <instancedMesh ref={smoke} args={[undefined, undefined, puffs]} frustumCulled={false} visible={false} renderOrder={6}>
+      <instancedMesh ref={smoke} args={[undefined, undefined, puffs]} frustumCulled={false} visible={false} renderOrder={cabinOrder + 2}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial map={map} transparent depthWrite={false} color="#6d6a70" opacity={0.2} side={T.DoubleSide} />
       </instancedMesh>
