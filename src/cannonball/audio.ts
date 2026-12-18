@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { AudioLoader } from 'three'
 import { marks } from './course'
 import { tuning, type Cue, type Run } from './run'
+import { gameName } from './types'
 
 // Frequency sweep, duration, gain, start offset and waveform for each note.
 type Note = [number, number, number, number, number?, OscillatorType?]
@@ -127,7 +128,7 @@ function loadLoop(url: string) {
     // Said once per failure, and forgotten so the next run tries again
     loading.catch((error: unknown) => {
       loops.delete(url)
-      console.warn('疾風（カゼ）になれ の BGM を読み込めませんでした', url, error)
+      console.warn(gameName.title + ' の BGM を読み込めませんでした', url, error)
     })
   }
   return loading
