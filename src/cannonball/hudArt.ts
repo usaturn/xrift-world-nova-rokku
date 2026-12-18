@@ -551,7 +551,7 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   const cps = course.checkpoints ?? []
   const next = view.next ?? 0
   const cp = cps[next]
-  const label = cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.length - view.s))
+  const label = cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
   shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
 }
 
@@ -1483,7 +1483,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
 
   const stats = view.stats
   const counts: [string, string][] = [
-    ['距離', ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
+    ['距離', (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
     ['かすめ取り', String(stats?.skims ?? r?.snatches ?? 0)],
     ['テザー', String(stats?.tethers ?? 0)],
     ['ニューロ', String(stats?.neuro ?? 0)],
@@ -1521,7 +1521,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.save()
   c.globalAlpha *= ease((a - 1.1) / 0.4)
   frame(c, mx, my, mw, mh, color, 12, '#020c18c0')
-  pair(c, '到達点', 'REACHED ' + ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
+  pair(c, '到達点', 'REACHED ' + (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
   const reached = Math.min(course.length, r?.distance ?? view.s)
   const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
   drawRouteMap(c, mx + 5, my + 28, mw - 10, mh - 33, course, { s: reached, next: passed }, t, { labels: 'all', size: portrait ? 13 : 14 })
@@ -1601,7 +1601,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       const index = course.sections.findIndex((s) => s.id === view.section.id)
       write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0') + '  ' + view.section.name, 30, y + 17, 16, white, 'left', (w - 60) * 0.6)
       const cp = (course.checkpoints ?? [])[view.next ?? 0]
-      write(c, cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(course.length - view.s), w - 30, y + 17, 16, cp ? green : magenta, 'right')
+      write(c, cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 30, y + 17, 16, cp ? green : magenta, 'right')
       routeBand(c, 34, y + 40, w - 68, view, course, t)
     })
     y += 74
@@ -1740,7 +1740,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
     frame(c, w - 20 - 300, 28, 300, 456, color)
-    pair(c, '到達点', 'REACHED ' + (reached / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
+    pair(c, '到達点', 'REACHED ' + (course.mapDistance(reached) / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
     drawRouteMap(c, w - 20 - 300 + 5, 60, 290, 418, course, { s: reached, next: passed }, t, { labels: 'all', size: 15 })
     return
   }

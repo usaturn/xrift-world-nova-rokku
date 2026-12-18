@@ -89,7 +89,7 @@ export function paintRouteCard(
   })
 
   const last = course.sections[course.sections.length - 1]
-  const km = (course.length / 1000).toFixed(1) + ' km'
+  const km = (course.mapLength / 1000).toFixed(1) + ' km'
   c.fillStyle = rim + '88'
   c.fillRect(x + pad, y + h - foot, w - 2 * pad, Math.max(1, base * 0.08))
   ends(c, x + pad, y + h - foot * 0.48, w - 2 * pad, base, [km, base * 1.05, cyan], [

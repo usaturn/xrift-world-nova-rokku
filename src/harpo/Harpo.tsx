@@ -73,7 +73,7 @@ const games: Game[] = [
     theme: cannonballTheme,
     strip: {
       tag: 'ROUTE',
-      note: (course.length / 1000).toFixed(1) + ' km',
+      note: (course.mapLength / 1000).toFixed(1) + ' km',
       stops: course.sections.map((section) => section.name),
     },
     subtitle: '真夜中の強奪行',

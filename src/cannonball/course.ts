@@ -183,18 +183,19 @@ export const cuts: Cut[] = cutPlan.map((c) => ({ ...c, from: mapDistance(c.s - 0
 function km(d: number) {
   return d >= 1000 ? `${Math.round(d / 1000)}km` : `${Math.max(100, Math.round(d / 100) * 100)}m`
 }
+const told = mapDistance
 const gateExit = marks.gateSpur[0][0],
   plantExit = marks.plantSpur[0][0]
 /** Overhead guide boards and what they say (one atlas tile each). Branch distances count from the link road */
 export const guideSigns: GuideSign[] = [
-  { at: 260, rows: [['公国正門', km(gateExit - 260)], ['房総南国際空港', km(length - 260)]] },
-  { at: 2700, rows: [['テンプル・フロート', km(marks.temple.s - 2700)], ['房総南国際空港', km(length - 2700)]] },
-  { at: gateExit - 230, rows: [['公国正門', km(230)], ['房総南国際空港', km(length - gateExit + 230)]], exit: 'left' },
-  { at: 6600, rows: [['館山海底トンネル', km(marks.undersea[0] - 6600)], ['房総南国際空港', km(length - 6600)]] },
-  { at: 8200, rows: [['館山海底トンネル', km(marks.undersea[0] - 8200)], ['房総南国際空港', km(length - 8200)]] },
-  { at: 9900, rows: [['水素プラント', km(plantExit - 9900)], ['房総南国際空港', km(length - 9900)]] },
-  { at: plantExit - 230, rows: [['水素プラント', km(230)], ['房総南国際空港', km(length - plantExit + 230)]], exit: 'left' },
-  { at: 11650, rows: [['空港 ゴール', km(length - 11650)]] },
+  { at: 260, rows: [['公国正門', km(told(gateExit) - told(260))], ['房総南国際空港', km(mapLength - told(260))]] },
+  { at: 2700, rows: [['テンプル・フロート', km(told(marks.temple.s) - told(2700))], ['房総南国際空港', km(mapLength - told(2700))]] },
+  { at: gateExit - 230, rows: [['公国正門', km(told(gateExit) - told(gateExit - 230))], ['房総南国際空港', km(mapLength - told(gateExit - 230))]], exit: 'left' },
+  { at: 6600, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(6600))], ['房総南国際空港', km(mapLength - told(6600))]] },
+  { at: 8200, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(8200))], ['房総南国際空港', km(mapLength - told(8200))]] },
+  { at: 9900, rows: [['水素プラント', km(told(plantExit) - told(9900))], ['房総南国際空港', km(mapLength - told(9900))]] },
+  { at: plantExit - 170, rows: [['水素プラント', km(told(plantExit) - told(plantExit - 170))], ['房総南国際空港', km(mapLength - told(plantExit - 170))]], exit: 'left' },
+  { at: 11650, rows: [['空港 ゴール', km(mapLength - told(11650))]] },
 ]
 /** Where the median lamps must leave room for gantries */
 export const gantries = [40, ...guideSigns.map((g) => g.at), ...events.filter((e) => e.kind === 'roadblock').map((e) => e.end)]
@@ -418,6 +419,8 @@ function checkCourse() {
   }
   say(placed === cuts.length, 'a cut must lie strictly between two anchors')
   cuts.forEach((c, i) => say(c.to >= c.from && (!i || c.s > cuts[i - 1].s), `cut ${i + 1} at ${c.s} goes back or is out of order`))
+  // The cut's first 100 m show no guide board: the board's distance would be told before the jump
+  for (const c of cuts) say(!guideSigns.some((g) => g.at >= c.s && g.at < c.s + 100), `a guide board lies within 100 m after the cut at ${c.s}`)
   // A checkpoint's announcement counts real metres to its barricade ("検問 600m"): no cut in between
   for (const e of events)
     if (e.kind === 'roadblock') say(!cuts.some((c) => c.s >= e.start && c.s <= e.end), `a cut lies inside the checkpoint ${e.start}–${e.end}`)
