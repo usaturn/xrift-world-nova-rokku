@@ -583,7 +583,7 @@ export function useDriveAudio(enabled: boolean) {
       pack.filter.frequency.setTargetAtTime(250 + gang * 1100, t, 0.1)
       pack.gain.gain.setTargetAtTime(ended ? 0 : gang * gang * 0.12, t, 0.15)
       pack.pan.pan.setTargetAtTime(gangSide * 0.8, t, 0.1)
-      // Music: the final track from s 8600 or after 3 s at heat 4+; back only after 10 s calm before 8600.
+      // Music: the final track from the tunnel's east portal (finalFrom) or after 3 s at heat 4+; back only after 10 s calm before it.
       box.hot = view.heat >= 4 ? box.hot + dt : 0
       box.cool = view.s < finalFrom && view.heat < 2.5 ? box.cool + dt : 0
       let track = box.track

@@ -6,12 +6,29 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
 import { course } from './course'
-import { gangLooks, gangModel, glowTexture, useModel, type GangModel } from './models'
+import { gangLooks, gangModel, glowTexture, skinLooks, useModel, type GangModel, type Skin } from './models'
 import type { Run, Vehicle } from './run'
 import { carSize, roadPoint, type CarKind, type RoadFrame } from './types'
 
-type Fleet = CarKind | 'blackcar' | GangModel
-const kindList: Fleet[] = ['compact', 'sedan', 'limo', 'truck', 'armored', 'bike', 'police', 'blackcar', 'limits', 'limits-b', 'limits-head', 'limits-bike']
+// Phase 8: trucks dressed as the hydrogen tanker, the army truck and the airport bus (their GLBs are in the meshy3 report)
+type Fleet = CarKind | 'blackcar' | GangModel | Skin
+const kindList: Fleet[] = [
+  'compact',
+  'sedan',
+  'limo',
+  'truck',
+  'armored',
+  'bike',
+  'police',
+  'blackcar',
+  'limits',
+  'limits-b',
+  'limits-head',
+  'limits-bike',
+  'tanker',
+  'mtruck',
+  'bus',
+]
 const capacity = 56
 const lampCapacity = capacity * 4
 
@@ -44,7 +61,11 @@ const tail = new T.Color('#ff1a2e'),
   flame = new T.Color('#ff8a1e').multiplyScalar(1.4),
   // 新星狂走會 (added by shinsei): red and violet lamps on the roof
   bloodLamp = new T.Color('#ff1a3a').multiplyScalar(2.2),
-  violetLamp = new T.Color('#b45cff').multiplyScalar(2)
+  violetLamp = new T.Color('#b45cff').multiplyScalar(2),
+  // Skins (phase 8): the tanker's amber warning lamp, the army truck's dark red markers, the bus's cyan band
+  warning = new T.Color('#ffa21e').multiplyScalar(2.2),
+  marker = new T.Color('#c0182a').multiplyScalar(1.3),
+  band = new T.Color('#3ef4ff').multiplyScalar(1.4)
 // Instance colors multiply the model's texture.
 const paints = {
   plain: new T.Color(1, 1, 1),
@@ -130,10 +151,11 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
       }
       for (const car of run.cars as Vehicle[]) {
         if (!car.active) continue
-        const fleet: Fleet = car.gang ? gangModel(car) : car.paint === 'escort' ? 'blackcar' : car.kind
+        const fleet: Fleet = car.gang ? gangModel(car) : car.paint === 'escort' ? 'blackcar' : (car.skin ?? car.kind)
         const mesh = meshes.current[fleet]
         if (!mesh) continue
-        roadPoint(course, car.s, car.x, 0, frame, point)
+        // Tankers climb the plant link road over the main road (lift)
+        roadPoint(course, car.s, car.x, car.lift ?? 0, frame, point)
         position.set(point.x, point.y, point.z)
         quaternion.setFromAxisAngle(up, frame.yaw - car.yaw)
         scale.setScalar(1)
@@ -180,6 +202,18 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           if (!behind && (speeding || car.job === -2) && Math.random() < 0.7)
             for (const side of car.kind === 'bike' ? [0.15] : [-0.55, 0.55])
               addLamp(side, 0.42, look.length / 2 + 0.25, 0.45 + Math.random() * 0.5, Math.random() < 0.5 ? flame : acid)
+        } else if (car.skin) {
+          // Skins: the lamps where they sit on the GLB, and the roof lamps
+          const look = skinLooks[car.skin]
+          if (behind) for (const [x, ly, lz] of look.head) addLamp(x, ly, lz - 0.05, 0.6, head)
+          else for (const [x, ly, lz] of look.tail) addLamp(x, ly, lz + 0.05, 0.55, braking ? brake : tail)
+          if (car.skin === 'tanker') {
+            // Amber warning lamp at 1.5 Hz
+            const on = (t * 1.5 + car.id * 0.31) % 1 < 0.5
+            for (const [x, ly, lz] of look.beacon) addLamp(x, ly + 0.15, lz, on ? 1.3 : 0.35, on ? warning : dark)
+          } else
+            for (const [x, ly, lz] of look.beacon)
+              addLamp(x, ly + 0.08, lz, car.skin === 'bus' ? 0.9 : 0.45, car.skin === 'bus' ? band : marker)
         } else for (const side of sides) addLamp(side * size.width * spot.x, y, z, spot.size * (behind ? 1.3 : 1), tint)
         if (car.crew && car.role !== 'down') {
           // 新星狂走會: red and violet lamps flashing on the roof (one on a bike's tail).

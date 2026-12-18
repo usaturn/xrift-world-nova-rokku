@@ -270,6 +270,8 @@ export function groundAt(s: number, x: number, roadY: number) {
   const side = x < 0 ? 'left' : 'right'
   const xs = groundX[side],
     hs = ground(s, side, roadY)
+  // Over the carriageways (between the paved edges) the ground is the edge's, not the far end of the profile
+  if (Math.abs(x) <= Math.abs(xs[0])) return hs[0]
   for (let i = 1; i < xs.length; i++) {
     const a = xs[i - 1],
       b = xs[i]
@@ -345,11 +347,13 @@ export function buildRoad(b: Builder) {
   b.wall('glow', S0, S1, 9.52, 0.62, 0.7, '#19d6ff', 8)
   for (let s = S0; s < S1; s += 24) b.card('glow', s, 8.7, 1.05, 0.14, 0.14, '#dff3ff')
 
-  // Guardrails (outside the tunnels, where walls take over)
+  // Guardrails (outside the tunnels, where walls take over). The left one opens where a link road leaves our
+  // leftmost lane, up to just past its gore (phase 8, north)
+  const linkMouths = [marks.gateSpur, marks.plantSpur].map((p) => [p[0][0], p[0][0] + 95] as const)
   for (const x of [road.leftRail, road.rightRail]) {
     const spans: [number, number][] = []
     let from = x < 0 ? hideout.front : S0
-    for (const [a, c] of [...covered].sort((p, q) => p[0] - q[0])) {
+    for (const [a, c] of [...covered, ...(x < 0 ? linkMouths : [])].sort((p, q) => p[0] - q[0])) {
       spans.push([from, a])
       from = c
     }

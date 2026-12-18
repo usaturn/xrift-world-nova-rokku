@@ -7,7 +7,7 @@ import { tracks } from './stream/tracks'
 // useStreamPlayer), so leaving and entering the world locks the tracks again. Nothing is stored.
 export const secrets = {
   'dead-signal': { title: 'Wake Up The Dead', hint: 'DEAD SIGNAL のウェーブ 5 を突破で解放' },
-  cannonball: { title: '空に捧ぐ - Live (Alt. Lyrics)', hint: 'CANNONBALL で館山港に着くと解放' },
+  cannonball: { title: '空に捧ぐ - Live (Alt. Lyrics)', hint: 'CANNONBALL で房総南国際空港に着くと解放' },
 } as const
 export type Secret = keyof typeof secrets
 

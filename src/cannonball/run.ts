@@ -1,8 +1,10 @@
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
-// x lateral, + = right): no three.js, no React, no XRift. One RunView is mutated in place every tick and
-// read by the HUD, the AR tags, the renderers and the sound.
+// x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
+// course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import type { StarMode } from '../stars'
+import { marks } from './course'
 import type { Skin } from './models'
+import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, radio, sectionLines, type BossKey, type RadioKey } from './radio'
 import {
   carSize,
@@ -254,6 +256,8 @@ const levelNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '
 const pursuitCap = [0, 1, 2, 2, 3, 3]
 
 type Traffic = Exclude<CarKind, 'police' | 'limits'>
+/** The vehicles parked across a roadblock's closed lanes (Hazards.tsx draws them) */
+export type Barricade = 'police' | 'apc' | 'jeep'
 type Zone = {
   density: number
   pace: number
@@ -265,6 +269,10 @@ type Zone = {
   late: boolean
   /** Rush hour on the last 30% of the section: traffic thickens to 24 cars/km */
   rush: boolean
+  /** Phase 8: shares of the traffic trucks dressed as a skin (design 8.7 3); the rest stay plain trucks */
+  skins: Partial<Record<Skin, number>>
+  /** Phase 8: who parks across a roadblock here (design 8.4) */
+  barricade: Barricade
 }
 const mix = (compact: number, sedan: number, limo: number, truck: number, armored: number, bike: number) => ({
   compact,
@@ -275,17 +283,38 @@ const mix = (compact: number, sedan: number, limo: number, truck: number, armore
   bike,
 })
 /** Cars per km across the four lanes, speed factor, kind ratios and patrols (spec 2.14, 2.12) */
+// Trucks: hydrogen tankers on the trunk road down to the plant, army trucks around the base, airport buses past the
+// plant branch (the base's trucks use the airport's shares from marks.plantJunction on).
 const zones: Record<SectionId, Zone> = {
-  kisara: { density: 16, pace: 0.85, mix: mix(5, 4, 1, 1, 0, 1), patrol: 0, army: false, late: false, rush: false },
-  midnight: { density: 18, pace: 1.1, mix: mix(2, 4, 1, 3, 0, 1), patrol: 0, army: false, late: false, rush: true },
-  trunk: { density: 22, pace: 1, mix: mix(2, 3, 3, 1, 0, 0), patrol: 1, army: false, late: false, rush: false },
-  temple: { density: 14, pace: 1.05, mix: mix(1, 3, 4, 1, 0, 2), patrol: 0, army: false, late: true, rush: false },
-  undersea: { density: 20, pace: 1, mix: mix(2, 3, 1, 4, 0, 0), patrol: 1, army: false, late: true, rush: false },
-  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2, army: true, late: true, rush: false },
-  airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false },
+  kisara: { density: 16, pace: 0.85, mix: mix(5, 4, 1, 1, 0, 1), patrol: 0, army: false, late: false, rush: false, skins: {}, barricade: 'police' },
+  midnight: { density: 18, pace: 1.1, mix: mix(2, 4, 1, 3, 0, 1), patrol: 0, army: false, late: false, rush: true, skins: {}, barricade: 'police' },
+  trunk: { density: 22, pace: 1, mix: mix(2, 3, 3, 1, 0, 0), patrol: 1, army: false, late: false, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
+  temple: { density: 14, pace: 1.05, mix: mix(1, 3, 4, 1, 0, 2), patrol: 0, army: false, late: true, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
+  undersea: { density: 20, pace: 1, mix: mix(2, 3, 1, 4, 0, 0), patrol: 1, army: false, late: true, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
+  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2, army: true, late: true, rush: false, skins: { tanker: 0.3, mtruck: 0.4 }, barricade: 'apc' },
+  airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
 }
 
-const grades: [Grade, number][] = [
+/** Who parks across a roadblock at s (Hazards.tsx) */
+export function barricadeAt(course: Course, s: number): Barricade {
+  return zones[course.sectionAt(s).id].barricade
+}
+
+/** Phase 8: the hydrogen plant link road. Tankers leave the leftmost lane at its first point (design 8.7 3) */
+const plantSpur = marks.plantSpur
+const plantExit = plantSpur[0][0]
+/** m/s on the link road; the tanker sent over the road crosses when the player is `lead` m short of the crossing */
+const spurTune = { speed: 21, lead: 125, signal: 350 }
+
+/** Where the plant link road passes over the middle of the player's carriageway: metres along it, and the road's s there */
+function spurCrossing() {
+  const spot: SpurRoad = { s: 0, x: 0, up: 0 }
+  const end = spurLength(plantSpur)
+  for (let d = 0; d < end; d += 1) if (spurRoadAt(plantSpur, d, spot).x >= 0 && spot.up > 3) return { d, s: spot.s }
+  return { d: end, s: plantSpur[plantSpur.length - 1][0] }
+}
+
+export const grades: [Grade, number][] = [
   ['NEURO', 450],
   ['S', 300],
   ['A', 180],
@@ -332,6 +361,11 @@ export function complete(course: Course): Course {
     return out
   }
   return course
+}
+
+/** The goal's name on the XYZ popup and the result screen: the last section's caption */
+export function goalCaption(course: Course) {
+  return course.sections[course.sections.length - 1].caption
 }
 
 /** Lateral offset (m) of searchlight k's beam on the road at run time t (spec 2.15) */
@@ -391,6 +425,11 @@ export type Vehicle = Car & {
   exit?: boolean
   /** Phase 8: height above the road surface (m) while on a link road */
   lift?: number
+  /**
+   * Phase 8: on the plant link road: metres driven along it and the lateral offset left over from the lane it came
+   * from (eased out over the first stretch). Off the lanes: no collisions, snatches or tethers
+   */
+  spur?: { d: number; shift: number }
   /** Payout factor (gold truck 2) and tether limit (s) */
   pay: number
   limit: number
@@ -648,6 +687,14 @@ export function createRun(
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
   const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
   const radioSaid = new Set<RadioKey>()
+  let radioKey: RadioKey | null = null
+  // Phase 8: the plant link road's crossing over the road, scratch points on it, and whether the show tanker went
+  const crossing = spurCrossing()
+  const spurEnd = spurLength(plantSpur)
+  const spot: SpurRoad = { s: 0, x: 0, up: 0 },
+    spotAhead: SpurRoad = { s: 0, x: 0, up: 0 }
+  let tankerSent = false
+  let show: Vehicle | null = null
 
   // --- small helpers ------------------------------------------------------
 
@@ -658,7 +705,10 @@ export function createRun(
 
   function talk(key: RadioKey, once = true) {
     if (once && radioSaid.has(key)) return
+    // The no-signal warning before the tunnel stays up 2 s over the LIMITS chatter (design 8.7 4)
+    if (key.startsWith('limits') && radioKey === 'tunnel' && view.radio && view.radio.age < 2) return
     radioSaid.add(key)
+    radioKey = key
     view.radio = { ...radio[key], age: 0 }
   }
 
@@ -728,7 +778,7 @@ export function createRun(
 
   function free(s: number, x: number, gap: number, except?: Vehicle) {
     for (const car of cars)
-      if (car.active && car !== except && car.role !== 'down' && Math.abs(car.s - s) < gap && Math.abs(car.x - x) < 2.6)
+      if (car.active && car !== except && car.role !== 'down' && !car.spur && Math.abs(car.s - s) < gap && Math.abs(car.x - x) < 2.6)
         return false
     return true
   }
@@ -772,6 +822,12 @@ export function createRun(
     car.ram = 2
     car.base = car.speed
     car.paint = kind === 'truck' && zone(s).army && random() < 0.6 ? 'military' : 'plain'
+    car.skin = role === 'traffic' && kind === 'truck' ? dress(s) : undefined
+    if (car.skin) car.paint = 'plain'
+    // Some tankers from well before the plant branch take its link road (design 8.7 3).
+    car.exit = car.skin === 'tanker' && s < plantExit - 300 && random() < 0.6
+    car.lift = 0
+    car.spur = undefined
     car.pay = 1
     car.limit = kind === 'armored' ? tuning.tether.long : tuning.tether.limit
     car.gang = undefined
@@ -785,6 +841,17 @@ export function createRun(
     // Half the bikes ride the lane line.
     if (kind === 'bike' && random() < 0.5) car.x += course.laneWidth * 0.5 * (lane === course.lanes - 1 ? -1 : 1)
     return car
+  }
+
+  /** A traffic truck's skin where it appears (zone shares; past the plant branch the airport's) */
+  function dress(s: number): Skin | undefined {
+    const skins = s >= marks.plantJunction ? zones.airport.skins : zone(s).skins
+    let roll = random()
+    for (const [skin, share] of Object.entries(skins) as [Skin, number][]) {
+      roll -= share
+      if (roll < 0) return skin
+    }
+    return undefined
   }
 
   function escort(ward: Vehicle, offset: number, lane: number) {
@@ -853,7 +920,7 @@ export function createRun(
     let best: Vehicle | null = null
     let gap = lookahead
     for (const other of cars) {
-      if (!other.active || other === car) continue
+      if (!other.active || other === car || other.spur) continue
       const d = other.s - car.s
       if (d <= 0 || d >= gap || Math.abs(other.x - x) > (other.width + car.width) / 2 + 0.3) continue
       gap = d
@@ -906,7 +973,12 @@ export function createRun(
     } else if (car.lane === car.goal && car.blink === 0) {
       const stuck = leader && gap < safe * 1.6 && leader.speed < car.desired - 2
       const merging = road && car.s > road.s - 260 && car.s < road.s && car.lane !== road.lane
-      if (merging) {
+      if (car.exit && car.s > plantExit - spurTune.signal) {
+        // Bound for the plant: over to the leftmost lane and signal left for the link road.
+        if (car.lane > 0) {
+          if (canEnter(car, car.lane - 1)) signal(car, -1, 0.6)
+        } else car.blink = -1
+      } else if (merging) {
         const direction = Math.sign(road.lane - car.lane)
         if (canEnter(car, car.lane + direction)) signal(car, direction, 0.6)
       } else if (stuck || car.restless <= 0) {
@@ -1194,7 +1266,7 @@ export function createRun(
     // Slipstream: following a car in the same lane fills the nitro.
     if (racing && !view.boosting) {
       for (const car of cars) {
-        if (!car.active || car.role === 'down') continue
+        if (!car.active || car.role === 'down' || car.spur) continue
         const gap = car.s - view.s - (car.length + player.length) / 2
         if (gap > 4 && gap < 20 && Math.abs(car.x - view.x) < 1.2) {
           gainNitro(tuning.nitro.slipstream * dt)
@@ -1252,7 +1324,7 @@ export function createRun(
     invulnerable -= dt
     const racing = view.phase === 'race'
     for (const car of cars) {
-      if (!car.active || car.role === 'down') continue
+      if (!car.active || car.role === 'down' || car.spur) continue
       const dx = car.s - view.s
       const dy = car.x - view.x
       car.touched += dt
@@ -1793,7 +1865,8 @@ export function createRun(
           emit('heat', Math.floor(view.heat))
         })
       } else if (kind === 'limits') {
-        if (event.state === 0 && view.phase === 'race' && view.s >= start && !pack) {
+        // Not while 新星狂走會 is still around: the two gangs never ride at once (design 8.5)
+        if (event.state === 0 && view.phase === 'race' && view.s >= start && !pack && !crew) {
           event.state = 1
           startPack(event)
         } else if (event.state === 0 && view.s > end) event.state = 9
@@ -1944,7 +2017,7 @@ export function createRun(
     let leader: Vehicle | null = null
     let gap = lookahead
     for (const other of cars) {
-      if (!other.active || other === car || other.gang) continue
+      if (!other.active || other === car || other.gang || other.spur) continue
       const d = other.s - car.s
       if (d <= 0 || d >= gap || Math.abs(other.x - car.x) > (other.width + car.width) / 2 + 0.3) continue
       gap = d
@@ -1957,7 +2030,7 @@ export function createRun(
   function roomAhead(car: Vehicle, x: number) {
     let room = 200
     for (const other of cars) {
-      if (!other.active || other === car || other.gang || other.role === 'down') continue
+      if (!other.active || other === car || other.gang || other.role === 'down' || other.spur) continue
       if (Math.abs(other.x - x) >= (other.width + car.width) / 2 + 0.3) continue
       const ds = other.s - car.s
       const reach = (other.length + car.length) / 2
@@ -2930,7 +3003,7 @@ export function createRun(
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
     }
     if (reason === 'goal') {
-      popup('bonus', 'XYZ', 'TATEYAMA PORT')
+      popup('bonus', 'XYZ', goalCaption(course))
       talk('goal', false)
     }
     if (reason === 'wrecked') {
@@ -3009,10 +3082,95 @@ export function createRun(
     else if (view.clock <= 0) end('timeup')
   }
 
+  // --- tankers to the hydrogen plant (phase 8) ------------------------------------------
+
+  /** A tanker in the leftmost lane at the link road's start turns onto it; any other car gives up the exit */
+  function enterSpur(car: Vehicle, d = 0) {
+    if (d === 0 && (car.lane !== 0 || Math.abs(car.x - course.laneX(0)) > 1)) {
+      car.exit = false
+      if (car.blink < 0 && car.lane === car.goal) car.blink = 0
+      return
+    }
+    spurRoadAt(plantSpur, d, spot)
+    car.spur = { d, shift: d === 0 ? car.x - spot.x : 0 }
+    car.cash = 0
+    car.scan = 0
+    car.locked = false
+    if (view.tether?.car === car.id) release()
+    followSpur(car, 0)
+  }
+
+  /** Drives along the link road: s, x and height from its track, heading from its slope; gone at its end */
+  function followSpur(car: Vehicle, dt: number) {
+    const on = car.spur!
+    car.speed = approach(car.speed, car === show ? car.desired : spurTune.speed, 3 * dt)
+    on.d += car.speed * dt
+    if (on.d >= spurEnd) {
+      car.active = false
+      return
+    }
+    spurRoadAt(plantSpur, on.d, spot)
+    spurRoadAt(plantSpur, on.d + 4, spotAhead)
+    car.s = spot.s
+    car.x = spot.x + on.shift * Math.max(0, 1 - on.d / 50)
+    car.lift = spot.up
+    car.yaw = Math.atan2(spotAhead.x - spot.x, Math.max(0.5, spotAhead.s - spot.s))
+    car.blink = on.d < 70 ? -1 : 0
+  }
+
+  /** Seconds until the player is spurTune.lead m short of the crossing at the current speed */
+  function crossingEta() {
+    return (crossing.s - spurTune.lead - view.s) / Math.max(view.speed, 8)
+  }
+
+  /**
+   * The show tanker (design 8.7 3): sent so that it passes over the road on the link road when the player is
+   * spurTune.lead m short of the crossing, like the landing jet. Timed from the player's s and speed; it starts in
+   * the leftmost lane at most 120 m before the link road, or on the link road when the player comes late. On the
+   * way it keeps adjusting its speed to the player's, so a crash or a burst of nitro does not spoil the moment.
+   */
+  function tankers() {
+    if (show) {
+      const p = show.spur ? show.spur.d : show.s - plantExit
+      if (!show.active || !show.exit) show = null
+      else if (p >= crossing.d) show.desired = spurTune.speed
+      else {
+        const eta = crossingEta()
+        show.desired = eta > 0.5 ? clamp((crossing.d - p) / eta, 12, 32) : 32
+      }
+      return
+    }
+    if (tankerSent || view.phase !== 'race' || view.s < plantExit - 1600) return
+    const eta = crossingEta()
+    const p = crossing.d - spurTune.speed * eta
+    if (p < -120) return
+    tankerSent = true
+    const s = p < 0 ? plantExit + p : plantExit
+    // Too late to show it crossing ahead (a start past the base, or a crawl): skip rather than pop it in close.
+    if (eta < 3 || s - view.s < 250) return
+    if (p < 0 && !free(s, course.laneX(0), 20)) {
+      tankerSent = false
+      return
+    }
+    const car = spawn('truck', s, 0, 'traffic', spurTune.speed)
+    if (!car) return
+    car.skin = 'tanker'
+    car.paint = 'plain'
+    car.exit = true
+    car.blink = -1
+    show = car
+    if (p >= 0) enterSpur(car, p)
+  }
+
   function traffic(dt: number) {
     for (const car of cars) {
       if (!car.active) continue
       car.hit += dt
+      if (car.spur) {
+        followSpur(car, dt)
+        if (car.s - view.s < -tuning.despawnBehind) car.active = false
+        continue
+      }
       if (car.role === 'down') {
         car.spin -= dt
         car.yaw += dt * 9
@@ -3027,10 +3185,15 @@ export function createRun(
       else steerTraffic(car, dt)
       car.s += car.speed * dt
       car.yaw = approach(car.yaw, car.speed > 1 ? Math.atan2(car.lat, car.speed) : 0, 1.2 * dt)
+      if (car.exit && car.s >= plantExit && car.role === 'traffic') {
+        enterSpur(car)
+        if (car.spur) continue
+      }
       const dx = car.s - view.s
       const gang = car.role === 'limits' || car.role === 'shinsei'
       const behind = car.role === 'pursuit' || (gang && car.job >= 0) ? 200 : tuning.despawnBehind
-      const ahead = gang && car.job === -2 ? 220 : tuning.spawnAhead[1] + 80
+      // The show tanker starts out of sight beyond the usual spawn distance.
+      const ahead = gang && car.job === -2 ? 220 : car.exit ? 900 : tuning.spawnAhead[1] + 80
       if (dx < -behind || dx > ahead || car.s > course.length + 40) {
         car.active = false
         car.locked = false
@@ -3067,6 +3230,7 @@ export function createRun(
     drive(dt, controls)
     if (view.phase === 'race') {
       populate(dt)
+      tankers()
       police(dt)
     }
     scripted(dt)

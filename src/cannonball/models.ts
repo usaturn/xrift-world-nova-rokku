@@ -67,6 +67,17 @@ export const gangLooks: Record<
   },
 }
 
+/**
+ * Where the lamps sit on each skin (car group coordinates, -Z forward, meters; measured on the GLBs, see the meshy3
+ * report): head- and tail-lamp spots and the roof lamps — the tanker's amber warning lamp, the army truck's dark red
+ * marker lamps, the bus's cyan destination band
+ */
+export const skinLooks: Record<Skin, { head: [number, number, number][]; tail: [number, number, number][]; beacon: [number, number, number][] }> = {
+  tanker: { head: [[-1.0, 0.8, -4.45], [1.0, 0.8, -4.45]], tail: [[-0.75, 1.05, 4.3], [0.75, 1.05, 4.3]], beacon: [[0, 3.15, -3.58]] },
+  mtruck: { head: [[-0.96, 1.6, -4.38], [0.96, 1.6, -4.38]], tail: [[-1.27, 2.03, 4.38], [1.27, 2.03, 4.38]], beacon: [[-0.9, 3.33, -3.67], [0.9, 3.33, -3.67]] },
+  bus: { head: [[-0.95, 0.65, -4.47], [0.95, 0.65, -4.47]], tail: [[-1.22, 0.95, 4.36], [1.22, 0.95, 4.36]], beacon: [[0, 2.5, -4.4]] },
+}
+
 /** First mesh of the GLB (baked), and the whole scene for single-instance props with several parts */
 export type Model = { geometry: T.BufferGeometry; material: T.Material; loaded: boolean; scene: T.Object3D | null }
 

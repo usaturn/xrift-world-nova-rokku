@@ -108,7 +108,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   const controls = useRef<Controls>({ forward: 0, right: 0, nitro: false, look: null })
   const lastInput = useRef(-Infinity)
   const finished = useRef(false)
-  const arrivedPort = useRef(false)
+  const arrivedGoal = useRef(false)
   const boardingTime = useRef(0)
   const seatedTime = useRef(0)
   const asked = useRef(0)
@@ -154,10 +154,10 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     (dt: number) => {
       if (finished.current) return
       run.tick(dt, controls.current)
-      // Reaching Tateyama port opens the hidden STREAM track. The result announces it on the first goal only.
+      // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
       const result = run.view.result
-      if (result?.reason === 'goal' && !arrivedPort.current) {
-        arrivedPort.current = true
+      if (result?.reason === 'goal' && !arrivedGoal.current) {
+        arrivedGoal.current = true
         if (unlock('cannonball')) result.unlocked = secrets.cannonball.title
       }
       playerSync.current?.()

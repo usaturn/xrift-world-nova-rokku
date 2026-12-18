@@ -1,6 +1,7 @@
 // Hazards drawn by core inside the course group: the SSS drone (wanted level 3+), the searchlight beams
 // sweeping the road (spec 2.15, same towers and sweep as the rules in run.ts), and the roadblock's
-// barricade (boards across the closed lanes, Black Hound cars at the Fesslar gate, army APCs at the base).
+// barricade (boards across the closed lanes; Black Hound cars, army APCs at the base, jeeps by the airfield:
+// barricadeAt() in run.ts).
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
@@ -8,11 +9,13 @@ import { course, searchlightTower } from './course'
 import { LimitsGang } from './Limits'
 import { ShinseiCrew } from './Shinsei'
 import { glowTexture, useModel } from './models'
-import { beamX, towers, type Run } from './run'
+import { barricadeAt, beamX, towers, type Barricade, type Run } from './run'
 import { roadPoint, type RoadFrame } from './types'
 
 /** Searchlight towers stand left of the road (course draws the towers, core the beams) */
 const towerSpot = searchlightTower
+/** Height of the flashing lamp on each barricade vehicle (the jeep's light bar is at 2.4 m, see the meshy3 report) */
+const lampHeight: Record<Barricade, number> = { police: 1.9, apc: 3.9, jeep: 2.7 }
 const beamPool = 6
 const blockPool = 3
 
@@ -26,6 +29,7 @@ export function Hazards({ run }: { run: Run }) {
   const droneModel = useModel('drone')
   const police = useModel('police')
   const apc = useModel('apc')
+  const jeep = useModel('jeep')
   const map = glowTexture()
   const lights = useMemo(() => course.events.filter((event) => event.kind === 'searchlight'), [])
   const scratch = useMemo(
@@ -105,7 +109,7 @@ export function Hazards({ run }: { run: Run }) {
     if (block) {
       const openX = course.laneX(block.lane)
       const halfOpen = block.width / 2
-      const base = course.sectionAt(block.s).id === 'base'
+      const who = barricadeAt(course, block.s)
       for (let lane = 0; lane < course.lanes; lane++) {
         if (lane === block.lane) continue
         const x = course.laneX(lane)
@@ -115,9 +119,10 @@ export function Hazards({ run }: { run: Run }) {
           roadPoint(course, block.s + 3, x, 0, frame, a)
           vehicle.position.set(a.x, a.y, a.z)
           vehicle.rotation.set(0, frame.yaw + Math.PI / 2 + (lane - block.lane) * 0.15, 0)
-          vehicle.children[0].visible = !base
-          vehicle.children[1].visible = base
-          vehicle.children[2].position.y = base ? 3.9 : 1.9
+          vehicle.children[0].visible = who === 'police'
+          vehicle.children[1].visible = who === 'apc'
+          vehicle.children[3].visible = who === 'jeep'
+          vehicle.children[2].position.y = lampHeight[who]
         }
       }
       // Boards: one per meter of closed road, leaving the open gap.
@@ -205,6 +210,7 @@ export function Hazards({ run }: { run: Run }) {
             <planeGeometry args={[1.4, 1.4]} />
             <meshBasicMaterial map={map} {...additive} color="#ff2040" side={T.DoubleSide} />
           </mesh>
+          <mesh geometry={jeep.geometry} material={jeep.material} visible={false} />
         </group>
       ))}
     </group>

@@ -58,13 +58,13 @@ export const radio: Record<RadioKey, { who: string; text: string }> = {
   midnight: { who: leon, text: 'ここから先は交通機動隊の縄張りだ' },
   tunnel: { who: tuner, text: 'トンネルは圏外だ。自分の目で走れ' },
   convoy: { who: destruct, text: '紅蓮の輸送車だ。張り付いて吸い尽くせ' },
-  // Phase 8: the section lines below are stand-ins until core writes them
+  // Entering the sections of the phase 8 route (the branch boards announce the exits, the radio does not)
   trunk: { who: miroir, text: '正門は閉じている。幹線道へ回りなさい' },
   temple: { who: leon, text: '沖の浮島が光ってる。見とれるなよ' },
-  undersea: { who: leon, text: '湾の下へ潜る。海底トンネルだ' },
+  undersea: { who: leon, text: '館山港の下へ潜る。海底トンネルだ' },
   base: { who: leon, text: '地上に出た。ここから先は軍の庭だ' },
   heat4: { who: hound, text: '機装対策課に出動を要請する' },
-  airport: { who: period, text: '水素プラントは過ぎた。空港は目の前だ' },
+  airport: { who: period, text: '水素プラントは過ぎた。滑走路の灯を追え' },
   goal: { who: period, text: '上出来だ。今夜はこれで XYZ' },
   busted: { who: period, text: '捕まったか。手持ちは諦めろ' },
   wrecked: { who: tuner, text: '車は直してやる。次は壊すな' },

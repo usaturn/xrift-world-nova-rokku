@@ -17,8 +17,9 @@ import {
   type RoadFrame,
   type RunView,
 } from './types'
-import { drawRouteMap } from './routeMap'
-import { boostTop } from './run'
+import { paintRouteCard } from './routeCard'
+import { drawRouteMap, followView } from './routeMap'
+import { boostTop, goalCaption, grades, tuning } from './run'
 
 export type Pen = CanvasRenderingContext2D
 export type Layout = 'pc' | 'landscape' | 'portrait' | 'dash' | 'banner'
@@ -625,14 +626,23 @@ function routeBand(c: Pen, x: number, y: number, w: number, view: RunView, cours
 
 const chasers: number[] = []
 
-/** The simplified route map (routeMap.ts) in a panel: where the run is between Kisara Tatara and Tateyama port */
-function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, t: number, labels: 'all' | 'current' = 'all', size?: number) {
+/**
+ * The wide-area route map (routeMap.ts) in a panel: where the run is between Kisara Tatara and Boso-Minami
+ * International Airport. `follow` (map units wide, 0 = the whole road) zooms in on the player for the small
+ * portrait and VR panels. During the countdown the panel shows tonight's route card instead (routeCard.ts).
+ */
+function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, t: number, labels: 'all' | 'current' = 'all', size?: number, follow = 0) {
+  if (view.phase === 'countdown') {
+    paintRouteCard(c, { x, y, w, h }, course, clamp01(1 - view.countdown / tuning.countdown), t, size ?? 'small')
+    return
+  }
   const accent = accentOf(view)
   frame(c, x, y, w, h, accent)
   pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
   chasers.length = 0
   for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
-  drawRouteMap(c, x + 5, y + 28, w - 10, h - 33, course, { s: view.s, next: view.next, chasers }, t, { labels, size })
+  const crop = follow ? followView(course, view.s, w - 10, h - 33, follow) : undefined
+  drawRouteMap(c, x + 5, y + 28, w - 10, h - 33, course, { s: view.s, next: view.next, chasers }, t, { labels, size, view: crop })
 }
 
 /** Straight radar in road coordinates: ±12 m across, 240 m ahead (square-root scale), 60 m behind */
@@ -1215,26 +1225,24 @@ function signalNotice(c: Pen, cx: number, y: number, view: RunView, memo: Memo, 
 
 type Ending = Exclude<Phase, 'boarding' | 'countdown' | 'race'>
 const endings: Record<Ending, [string, string, string]> = {
-  goal: ['XYZ', 'TATEYAMA PORT', cyan],
+  // The goal's caption is the last section's (ending())
+  goal: ['XYZ', '', cyan],
   wrecked: ['FLATLINE', '車両大破', red],
   busted: ['BUSTED 確保', 'ブラックハウンド交通機動隊', red],
   timeup: ['TIME UP', '時間切れ', gold],
   quit: ['降車', '走行中止', steel],
 }
 const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, quit: 0.5, busted: 0 }
-const grades: [string, number][] = [
-  ['D', 0],
-  ['C', 30],
-  ['B', 90],
-  ['A', 180],
-  ['S', 300],
-  ['NEURO', 450],
-]
 
+/** Title, caption and colour of an ending; the goal's caption names the course's last section */
+function ending(reason: Ending, course: Course): [string, string, string] {
+  const e = endings[reason] ?? endings.quit
+  return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
+}
+
+/** Rank for copper earned (run.ts grades, highest first) */
 function gradeOf(earned: number) {
-  let g = grades[0][0]
-  for (const [name, min] of grades) if (earned >= min) g = name
-  return g
+  return grades.find(([, min]) => earned >= min)?.[0] ?? grades[grades.length - 1][0]
 }
 
 /** Flat heart-monitor line for FLATLINE */
@@ -1320,7 +1328,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const a = t - memo.phaseAt
   const r = view.result
   const reason = (r?.reason ?? view.phase) as Ending
-  const [title, sub, color] = endings[reason] ?? endings.quit
+  const [title, sub, color] = ending(reason, course)
   const { w, h } = B
   if (reason === 'busted') {
     // The arrest's red / blue strobe, fading out after a few seconds: the result stays up until the player leaves.
@@ -1438,8 +1446,10 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   shine(c, grade, gx, gy + 40, grade.length > 2 ? 40 : 60, grade === 'NEURO' || grade === 'S' ? magenta : color, 'center', gw, 22, true)
   write(c, 'RANK', gx, gy + 84, 13, steel, 'center')
   if (r?.title) write(c, r.title, gx, gy + 106, 15, gold, 'center', gw)
-  const nextGrade = grades.find(([, min]) => min > earned)
-  if (nextGrade) write(c, 'あと ' + (nextGrade[1] - earned) + ' C で ' + nextGrade[0], gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
+  // run.ts works out the next rank; the HUD preview has no result and asks the same table
+  const above = grades.filter(([, min]) => min > earned).pop()
+  const next = r?.next ?? (above ? { grade: above[0], need: above[1] - earned } : undefined)
+  if (next) write(c, 'あと ' + next.need + ' C で ' + next.grade, gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
   c.restore()
   // No countdown: the result stays until the player leaves it. Quitting mid-run hands back at once.
   if (reason !== 'quit') {
@@ -1515,7 +1525,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the radio
     const mapH = Math.min(200, h / 2 - 40 - (y + 22))
     const mapW = mapH >= 90 ? 196 : 0
-    if (mapW) ar(() => mapPanel(c, 16, y + 22, mapW, mapH, view, course, t, 'current', 14))
+    if (mapW) ar(() => mapPanel(c, 16, y + 22, mapW, mapH, view, course, t, 'current', 14, 420))
     ar(() => radio(c, 16 + (mapW ? mapW + 10 : 0), y + 36, w - 32 - (mapW ? mapW + 10 : 0), view, 16))
     y += 70
     // Right of the map and above the road: warnings (two lines at most) and the countdown.
@@ -1622,7 +1632,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   }
   if (ended(view.phase)) {
     const r = view.result
-    const [title, , color] = endings[(r?.reason ?? view.phase) as Ending] ?? endings.quit
+    const [title, , color] = ending((r?.reason ?? view.phase) as Ending, course)
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
@@ -1656,7 +1666,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
     chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)
     // Under the wallet and the chain, above the radio line
-    mapPanel(c, w - 20 - 300, 268, 300, 182, view, course, t, 'current', 18)
+    mapPanel(c, w - 20 - 300, 268, 300, 182, view, course, t, 'current', 18, 420)
   })
   bustRing(c, w / 2, 250, 60, view, t)
   ar(() => popupStack(c, w / 2, 128, view, 2, 28))
@@ -1672,7 +1682,7 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   if (ended(view.phase)) {
     const r = view.result
     const reason = (r?.reason ?? view.phase) as Ending
-    const [title, sub, color] = endings[reason] ?? endings.quit
+    const [title, sub, color] = ending(reason, course)
     if (reason === 'quit') {
       shine(c, title, w / 2, h * 0.42, 110, color, 'center', w - 40, 24, true)
       write(c, sub, w / 2, h * 0.82, 30, white, 'center')

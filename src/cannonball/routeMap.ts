@@ -1,157 +1,163 @@
-// Simplified map of the Cannonball route: Tokyo N◎VA and Kisara Tatara in the north-east, down the Midnight Road
-// along the bay past the Fesslar principality and Temple Float to the Japanese army's Tateyama base and Tateyama port.
-// A hand-drawn schematic, north up, in map units (x east, y south). It is not to scale: the section boundaries of
-// the course (each section's `start`, then `course.length` for the goal) are pinned to nodes on the drawn road, and
-// a distance between two nodes is interpolated linearly along the drawn line.
+// The wide-area route map of the Cannonball run: Kisara Tatara in the north-east to Boso-Minami International Airport
+// in the south-west, drawn from the coordinates of NOVA-Boso.svg (routeGeo.ts; map units = the SVG's, x east, y south).
+// Where the run is: a few vertices of the drawn road are pinned to course distances (the start, the end of the city
+// link road, the gate branch, the tunnel portals, the hydrogen plant branch, the goal), and a distance between two
+// pins is placed linearly along the drawn line. The course follows the map in proportion, so the two stay close.
 // Pure canvas 2D drawing with no dependency on the HUD, so the storefront and posters can use it too.
+import { marks } from './course'
+import { areas, novaCentre, pins, routeLines, spurLines } from './routeGeo'
 import type { Course, SectionId } from './types'
 
 export type MapPen = CanvasRenderingContext2D
-type P = readonly [number, number]
 export type MapRect = { x: number; y: number; w: number; h: number }
 
-/** Crops of the map in map units. 'full' adds the airport in the south; 'route' is for small panels */
+/** Crops of the map in map units. 'full' is the whole sheet (storefront); 'route' frames the road for small panels */
 export const mapViews = {
-  full: { x: 2, y: 0, w: 96, h: 112 },
-  route: { x: 10, y: 2, w: 74, h: 80 },
+  full: { x: 0, y: 0, w: 2100, h: 1740 },
+  route: { x: 360, y: 300, w: 1290, h: 1260 },
 } satisfies Record<string, MapRect>
+const sheet = mapViews.full
 
 // ---------------------------------------------------------------------------
-// Geography (map units)
+// Geometry, built on the first draw (no Path2D at import, so node scripts can import this module)
 // ---------------------------------------------------------------------------
 
-/** Land; everything outside is the bay (west) */
-const land: P[] = [
-  [42, -80], [44, -2], [45.5, 6], [48.5, 13], [50.5, 20], [51, 26], [49, 31], [46, 35.5], [43, 38.5],
-  // Fesslar peninsula
-  [38, 37], [31, 36], [24, 36.5], [18.5, 38.5], [15, 43], [14.5, 49], [17, 54], [22, 56.5], [28, 56.2], [32.5, 54.5],
-  [35.2, 56], [35.3, 60], [33.5, 62.8],
-  // Tateyama base peninsula
-  [29, 63.5], [24, 62], [19, 62.2], [15.5, 64.5], [15, 68.5], [18, 71.5], [22.5, 73], [24.2, 75.5],
-  // Boso coast, the hydrogen plant headland and the airport
-  [22.5, 80], [19, 84.5], [14, 87.5], [9, 88.5], [6, 92], [7, 96], [11, 98], [14.5, 100], [14, 105], [12.5, 109], [13, 114], [12, 300],
-  // Far corners, so wide boxes show land beyond the view
-  [400, 300], [400, -80],
-]
-const lake: P[] = [[53.5, 11], [57, 8.5], [61.5, 9], [64, 12], [62.5, 16], [58, 17.2], [54.5, 15.5]]
-const river: P[] = [[62.8, 10.5], [65.5, 7], [67, 3.5], [69.5, -1]]
-const island: P[] = [[4, 68], [9, 66.5], [11, 70], [9.5, 75], [5, 75.5], [3.5, 72]]
-const kisaraBlock: P[] = [[56, 18.5], [64, 17.8], [66.5, 21], [65, 27.5], [57.5, 28.2], [54.5, 23]]
-const nova: P = [78, 12]
-const fesslar: P = [24, 46.5]
-const gate: P = [31, 41.6]
-const temple: P = [31.5, 58.6]
-const base: P = [23, 67.5]
-const airport: P = [20.5, 104]
-const plant: P = [11, 93]
-
-/** The course road. `node` marks the start of section i (0..5) and the goal (6) */
-const road: { p: P; node?: number }[] = [
-  { p: [62.5, 21.5], node: 0 },
-  { p: [59, 25.5] },
-  { p: [55.5, 29.5], node: 1 },
-  { p: [52.5, 33.5] },
-  { p: [49, 37.8] },
-  { p: [45.5, 41.8] },
-  { p: [41.8, 46], node: 2 },
-  { p: [40.2, 50] },
-  { p: [38.8, 54], node: 3 },
-  { p: [37.3, 58.2] },
-  { p: [36, 61.5] },
-  { p: [34.8, 65], node: 4 },
-  { p: [32.8, 68.8] },
-  { p: [30.6, 72], node: 5 },
-  { p: [28.5, 74.6] },
-  { p: [26.2, 77], node: 6 },
-]
-
-/** Other roads, drawn thin */
-const sideRoads: P[][] = [
-  // Kisara Tatara to central N◎VA
-  [[62.5, 21.5], [67, 19.5], [72, 16.5], nova],
-  // Junction to the principality's main gate
-  [[41.8, 46], [37, 43.2], gate],
-  // Base access
-  [[34, 66.6], [29, 67.2], base],
-  // Boso trunk road to the airport, with the hydrogen plant branch
-  [[26.2, 77], [25.5, 82], [23.5, 88], [22, 95], [20.5, 101], airport],
-  [[23.2, 90], [17, 92], plant],
-]
-
-/** Where the Midnight Road's name stands: east of its middle stretch */
-const midnightLabel: P = [51, 36.5]
-
-type Place = {
-  name: string
-  at: P
-  /** Offset of the label from `at` in ems, and its alignment */
-  dx: number
-  dy: number
-  align: CanvasTextAlign
-  section?: SectionId
-  /** Faint extras, drawn only with `minor` */
-  minor?: boolean
-  /** Small text (water and districts) */
-  small?: boolean
+type AreaKey = keyof typeof areas
+type PinKey = keyof typeof pins
+type Geo = {
+  /** The whole road as flat [x, y, ...] and the arc length (map units) at each vertex */
+  road: number[]
+  arcs: number[]
+  /** Arc where each kind of road ends: the city link road, the Midnight Road, then the Boso trunk road */
+  kinds: { end: number; color: string; dash: boolean }[]
+  pinArc: Record<PinKey, number>
+  paths: Record<AreaKey, Path2D>
+  spurs: Record<keyof typeof spurLines, Path2D>
 }
-const places: Place[] = [
-  { name: 'トーキョーN◎VA市街', at: nova, dx: 0, dy: 0, align: 'center' },
-  { name: '木更津湖', at: [58.5, 12.8], dx: 0, dy: -2.3, align: 'center', small: true },
-  { name: '木更タタラ街', at: [55, 23], dx: -0.4, dy: 0, align: 'right', section: 'kisara' },
-  { name: 'フェスラー公国', at: fesslar, dx: 0, dy: 0, align: 'center' },
-  { name: 'ミッドナイトロード', at: midnightLabel, dx: 0, dy: 0, align: 'left', section: 'midnight' },
-  { name: '公国正門', at: [41.8, 46], dx: 0.7, dy: 0.15, align: 'left', section: 'trunk' },
-  { name: 'テンプル・フロート', at: [37.3, 58.2], dx: 0.7, dy: 0, align: 'left', section: 'temple' },
-  { name: '日本軍館山基地', at: [34.8, 65], dx: 0.7, dy: 0.35, align: 'left', section: 'base' },
-  { name: '館山港', at: [26.2, 77], dx: 0.8, dy: 0.5, align: 'left', section: 'undersea' },
-  { name: '房総幹線道', at: [23.5, 88], dx: 0.6, dy: 0, align: 'left', minor: true, small: true },
-  { name: '房総南国際空港', at: airport, dx: 0.8, dy: 0.2, align: 'left', minor: true, small: true, section: 'airport' },
-  { name: '新館山水素発電所', at: [7.2, 77.5], dx: 0, dy: 0, align: 'center', minor: true, small: true },
-]
+let geo: Geo | null = null
 
-// ---------------------------------------------------------------------------
-// Course distance → map position
-// ---------------------------------------------------------------------------
-
-const arcs: number[] = [0]
-for (let i = 1; i < road.length; i++) {
-  const [ax, ay] = road[i - 1].p,
-    [bx, by] = road[i].p
-  arcs.push(arcs[i - 1] + Math.hypot(bx - ax, by - ay))
+function polyline(points: readonly number[], close: boolean) {
+  const p = new Path2D()
+  for (let i = 0; i < points.length; i += 2) {
+    if (i) p.lineTo(points[i], points[i + 1])
+    else p.moveTo(points[i], points[i + 1])
+  }
+  if (close) p.closePath()
+  return p
 }
-const nodeArcs: number[] = []
-road.forEach((r, i) => {
-  if (r.node !== undefined) nodeArcs[r.node] = arcs[i]
-})
 
-/** Distances (m) that the nodes stand for: each section's start, then the goal */
-function bounds(course: Course) {
-  const list = course.sections.slice(0, nodeArcs.length - 1).map((s) => s.start)
-  list.push(course.length)
-  return list
+/** Arc lengths of the road and its pins: no canvas needed */
+function roadGeometry() {
+  const road: number[] = []
+  const kinds: Geo['kinds'] = []
+  const legend: Record<keyof typeof routeLines, [string, boolean]> = {
+    link: ['#ff80bb', true],
+    midnight: ['#ffc455', false],
+    trunk: ['#49f4c9', false],
+    tunnel: ['#49f4c9', false],
+    afterTunnel: ['#49f4c9', false],
+    toAirport: ['#49f4c9', false],
+  }
+  const arcs: number[] = []
+  for (const [name, points] of Object.entries(routeLines) as [keyof typeof routeLines, readonly number[]][]) {
+    for (let i = road.length ? 2 : 0; i < points.length; i += 2) {
+      const n = road.length
+      arcs.push(n ? arcs[n / 2 - 1] + Math.hypot(points[i] - road[n - 2], points[i + 1] - road[n - 1]) : 0)
+      road.push(points[i], points[i + 1])
+    }
+    const [color, dash] = legend[name]
+    const last = kinds[kinds.length - 1]
+    if (last && last.color === color && last.dash === dash) last.end = arcs[arcs.length - 1]
+    else kinds.push({ end: arcs[arcs.length - 1], color, dash })
+  }
+  const pinArc = {} as Record<PinKey, number>
+  for (const [key, [px, py]] of Object.entries(pins) as [PinKey, readonly [number, number]][]) {
+    let found = -1
+    for (let i = 0; i < road.length && found < 0; i += 2) if (road[i] === px && road[i + 1] === py) found = i / 2
+    pinArc[key] = found >= 0 ? arcs[found] : NaN
+  }
+  return { road, arcs, kinds, pinArc }
+}
+let roadGeo: ReturnType<typeof roadGeometry> | null = null
+const roadOf = () => (roadGeo ??= roadGeometry())
+
+function geometry(): Geo {
+  if (geo) return geo
+  const paths = {} as Record<AreaKey, Path2D>
+  for (const key of Object.keys(areas) as AreaKey[]) paths[key] = polyline(areas[key], key !== 'riverNorth' && key !== 'riverToLake')
+  geo = {
+    ...roadOf(),
+    paths,
+    spurs: { gate: polyline(spurLines.gate, false), plant: polyline(spurLines.plant, false) },
+  }
+  return geo
+}
+
+// ---------------------------------------------------------------------------
+// Course distance → map position: pins
+// ---------------------------------------------------------------------------
+
+type Pinned = { s: number[]; arc: number[] }
+const pinned = new WeakMap<Course, Pinned>()
+
+/** The course distances the pinned vertices stand for, in order. Pins without a distance on this course drop out */
+function pinsOf(course: Course): Pinned {
+  const known = pinned.get(course)
+  if (known) return known
+  const { pinArc } = roadOf()
+  const tunnels = (course.events ?? []).filter((e) => e.kind === 'fortress')
+  const tunnel = tunnels[0]
+  const list: [number | undefined, PinKey][] = [
+    [0, 'start'],
+    [marks.cityEnd, 'link'],
+    [marks.junction, 'junction'],
+    [tunnel?.start, 'tunnelIn'],
+    [tunnel?.end, 'tunnelOut'],
+    [marks.plantJunction, 'plant'],
+    [course.length, 'goal'],
+  ]
+  const out: Pinned = { s: [], arc: [] }
+  for (const [s, key] of list) {
+    if (s === undefined || !(s >= 0 && s <= course.length) || !Number.isFinite(pinArc[key])) continue
+    out.s.push(s)
+    out.arc.push(pinArc[key])
+  }
+  // Development check (design D 7): the pins climb in both s and arc, and only one tunnel is pinned to the map
+  if (import.meta.env?.DEV) {
+    const climbs = out.s.every((s, i) => !i || (s > out.s[i - 1] && out.arc[i] > out.arc[i - 1]))
+    console.assert(climbs, 'routeMap: the pins must climb in s and along the drawn road', out)
+    console.assert(tunnels.length <= 1, 'routeMap: only one tunnel is pinned to the map')
+    console.assert(out.s.length === list.length, 'routeMap: a pin has no distance on this course', out)
+  }
+  pinned.set(course, out)
+  return out
 }
 
 /** Arc length along the drawn road (map units) for a course distance */
 export function mapArc(course: Course, s: number) {
-  const b = bounds(course)
-  if (s <= b[0]) return nodeArcs[0]
-  for (let i = 1; i < b.length; i++) {
-    if (s <= b[i]) {
-      const f = (s - b[i - 1]) / Math.max(1, b[i] - b[i - 1])
-      return nodeArcs[i - 1] + (nodeArcs[i] - nodeArcs[i - 1]) * f
-    }
-  }
-  return nodeArcs[b.length - 1] ?? arcs[arcs.length - 1]
+  const { s: at, arc } = pinsOf(course)
+  if (s <= at[0]) return arc[0]
+  for (let i = 1; i < at.length; i++)
+    if (s <= at[i]) return arc[i - 1] + ((arc[i] - arc[i - 1]) * (s - at[i - 1])) / Math.max(1, at[i] - at[i - 1])
+  return arc[arc.length - 1]
 }
 
 export type MapSpot = { x: number; y: number; angle: number }
 
 function spotAtArc(arc: number, out: MapSpot) {
-  let i = 1
-  while (i < arcs.length - 1 && arcs[i] < arc) i++
-  const [ax, ay] = road[i - 1].p,
-    [bx, by] = road[i].p
-  const f = Math.min(1, Math.max(0, (arc - arcs[i - 1]) / Math.max(1e-6, arcs[i] - arcs[i - 1])))
+  const { road, arcs } = roadOf()
+  let lo = 0,
+    hi = arcs.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (arcs[mid] <= arc) lo = mid
+    else hi = mid
+  }
+  const ax = road[lo * 2],
+    ay = road[lo * 2 + 1],
+    bx = road[hi * 2],
+    by = road[hi * 2 + 1]
+  const f = Math.min(1, Math.max(0, (arc - arcs[lo]) / Math.max(1e-6, arcs[hi] - arcs[lo])))
   out.x = ax + (bx - ax) * f
   out.y = ay + (by - ay) * f
   out.angle = Math.atan2(by - ay, bx - ax)
@@ -161,6 +167,25 @@ function spotAtArc(arc: number, out: MapSpot) {
 /** Map position (map units) and heading (canvas radians: 0 east, + toward south) of course distance `s` */
 export function routeSpot(course: Course, s: number, out: MapSpot = { x: 0, y: 0, angle: 0 }) {
   return spotAtArc(mapArc(course, s), out)
+}
+
+const followed: MapRect = { x: 0, y: 0, w: 0, h: 0 }
+const ahead: MapSpot = { x: 0, y: 0, angle: 0 },
+  here: MapSpot = { x: 0, y: 0, angle: 0 }
+/**
+ * A crop `width` map units wide that follows the player (portrait phones, the VR dashboard): centred between the
+ * player and the road 500 m on, north up, kept inside the sheet. Fits a box w × h. Returns a shared object.
+ */
+export function followView(course: Course, s: number, w: number, h: number, width = 420): MapRect {
+  routeSpot(course, s, here)
+  routeSpot(course, Math.min(course.length, s + 500), ahead)
+  const vw = Math.min(width, sheet.w),
+    vh = Math.min(sheet.h, (width * h) / Math.max(1, w))
+  followed.w = vw
+  followed.h = vh
+  followed.x = Math.max(sheet.x, Math.min(sheet.x + sheet.w - vw, (here.x + ahead.x) / 2 - vw / 2))
+  followed.y = Math.max(sheet.y, Math.min(sheet.y + sheet.h - vh, (here.y + ahead.y) / 2 - vh / 2))
+  return followed
 }
 
 // ---------------------------------------------------------------------------
@@ -181,13 +206,13 @@ export type RouteMapState = {
 }
 
 export type RouteMapStyle = {
-  /** Part of the map to fit into the box (default 'route') */
+  /** Part of the map to fit into the box (default 'route'), or a crop such as followView() */
   view?: keyof typeof mapViews | MapRect
   /** Label size in canvas units (default from the box width) */
   size?: number
   /** 'all' place names (default), only the highlighted section's, or none */
   labels?: 'all' | 'current' | 'none'
-  /** Draw the faint extras south of the port (default: when the view shows them) */
+  /** Draw the far-off names (N◎VA, the Pacific, the power plant island); default: when the view spans the sheet */
   minor?: boolean
   /** Event marks on the road: DAK gates, roadblocks, the tunnel (default true) */
   marks?: boolean
@@ -195,37 +220,78 @@ export type RouteMapStyle = {
   ground?: boolean
 }
 
+type Area = { key: AreaKey; fill: string; line?: string; hatch?: string; section?: SectionId }
+/** Areas in drawing order; `section` lights an area while the run is in that section */
+const areaLooks: Area[] = [
+  { key: 'lake', fill: '#0c3859e0', line: '#7fdcff40' },
+  { key: 'nova', fill: '#1a2a44c0', line: '#9fd8ff40' },
+  { key: 'kisara', fill: '#ff3fb418', line: '#ff3fb470', hatch: '#ff3fb440', section: 'kisara' },
+  { key: 'dream', fill: '#ff80bb30', line: '#ff80bb60' },
+  { key: 'fesslar', fill: '#7d5cff22', line: '#b49cff60', section: 'trunk' },
+  { key: 'temple', fill: '#3a576fc0', line: '#3fffd070', section: 'temple' },
+  { key: 'powerIsland', fill: '#3a3f4ac0', line: '#9fd8ff40' },
+  { key: 'port', fill: '#557389a0', line: '#9fd8ff60', section: 'undersea' },
+  { key: 'base', fill: '#514e55a0', line: '#e8f4ff60', hatch: '#e8f4ff30', section: 'base' },
+  { key: 'plant', fill: '#3a3f4ac0', line: '#49f4c960', section: 'base' },
+  { key: 'airport', fill: '#49637ab0', line: '#9fd8ff70', section: 'airport' },
+  { key: 'garrison', fill: '#ff315618', line: '#ff315670', hatch: '#ff315640', section: 'airport' },
+  { key: 'runway', fill: '#14283c', line: '#dff6ff60' },
+  { key: 'runway2', fill: '#14283c', line: '#dff6ff60' },
+]
+
+type Place = {
+  /** A section's label takes the section's name from the course */
+  section?: SectionId
+  name?: string
+  at: readonly [number, number]
+  align: CanvasTextAlign
+  /** Rotation (degrees) and offset of the label from `at` (ems) */
+  angle?: number
+  dy?: number
+  /** 'landmark' and 'small' show with labels 'all' on a big enough map; 'minor' only on the whole sheet */
+  kind: 'section' | 'landmark' | 'small' | 'minor'
+}
+const places: Place[] = [
+  { section: 'kisara', at: [1574, 367], align: 'center', dy: -1.4, kind: 'section' },
+  { section: 'midnight', at: [1238, 615], align: 'center', angle: -62, kind: 'section' },
+  { section: 'trunk', at: [1085, 820], align: 'left', kind: 'section' },
+  { section: 'temple', at: [1058, 939], align: 'left', kind: 'section' },
+  { section: 'undersea', at: [839, 1167], align: 'left', kind: 'section' },
+  { section: 'base', at: [540, 1262], align: 'left', kind: 'section' },
+  { section: 'airport', at: [470, 1470], align: 'left', kind: 'section' },
+  { name: '公国正門', at: [969, 688], align: 'right', kind: 'landmark' },
+  { name: 'フェスラー公国', at: [729, 777], align: 'center', kind: 'landmark' },
+  { name: '館山港', at: [563, 1085], align: 'right', kind: 'small' },
+  { name: '日本軍館山基地', at: [515, 1041], align: 'right', kind: 'small' },
+  { name: '水素プラント', at: [226, 1364], align: 'right', kind: 'small' },
+  { name: '日本軍房総南駐屯地', at: [704, 1491], align: 'left', kind: 'small' },
+  { name: '木更津湖', at: [1425, 256], align: 'center', kind: 'small' },
+  { name: 'トーキョーN◎VA', at: [1780, 80], align: 'center', kind: 'minor' },
+  { name: '太平洋', at: [272, 650], align: 'center', kind: 'minor' },
+  { name: '新館山水素発電所', at: [68, 799], align: 'left', kind: 'minor' },
+]
+
 const font = 'Arial, "Noto Sans JP", "IPAPGothic", "Yu Gothic", "Hiragino Sans", sans-serif'
 const sea = '#0a3554b8',
   ground = '#0d1520e8',
   coastLine = '#7fdcff70',
-  faint = '#9fd8ff38',
   label = '#dff6ff',
   green = '#5cff8a',
   red = '#ff3156',
   blue = '#3d7bff',
   amber = '#ffb340',
+  teal = '#49f4c9',
   white = '#f3fbff',
   ink = '#01060ee0'
 
-function path(c: MapPen, points: readonly P[], close = false) {
-  c.beginPath()
-  points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)))
-  if (close) c.closePath()
-}
-
-/** Road polyline between two arc lengths */
-function roadPath(c: MapPen, from: number, to: number) {
-  const a = spotAtArc(from, { x: 0, y: 0, angle: 0 })
-  c.beginPath()
-  c.moveTo(a.x, a.y)
-  for (let i = 1; i < road.length; i++) {
-    if (arcs[i] <= from) continue
-    if (arcs[i] >= to) break
-    c.lineTo(road[i].p[0], road[i].p[1])
-  }
-  const b = spotAtArc(to, { x: 0, y: 0, angle: 0 })
-  c.lineTo(b.x, b.y)
+/** Boxes of the names placed on this draw (x, y, w, h, ...), so a later name does not cover an earlier one */
+const taken: number[] = []
+function claim(x: number, y: number, w: number, h: number, force = false) {
+  if (!force)
+    for (let i = 0; i < taken.length; i += 4)
+      if (x < taken[i] + taken[i + 2] + 2 && x + w + 2 > taken[i] && y < taken[i + 1] + taken[i + 3] && y + h > taken[i + 1]) return false
+  taken.push(x, y, w, h)
+  return true
 }
 
 function pulse(t: number, rate = 2) {
@@ -238,12 +304,13 @@ function pulse(t: number, rate = 2) {
  */
 export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: number, course: Course, state: RouteMapState, t: number, style: RouteMapStyle = {}) {
   if (!(w > 0 && h > 0)) return
+  const g = geometry()
   const view = typeof style.view === 'object' ? style.view : mapViews[style.view ?? 'route']
   const k = Math.min(w / view.w, h / view.h)
   const ox = x + (w - view.w * k) / 2 - view.x * k,
     oy = y + (h - view.h * k) / 2 - view.y * k
   const size = style.size ?? Math.max(11, Math.min(17, w * 0.042))
-  const minor = style.minor ?? view.y + view.h > 90
+  const minor = style.minor ?? view.w >= 1800
   const labels = style.labels ?? 'all'
   const marks = style.marks ?? true
   const glow = Math.abs(c.getTransform().a) || 1
@@ -257,7 +324,9 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   const s = state.s
   const reachedArc = mapArc(course, state.reached ?? s ?? -Infinity)
   const current = state.section ?? (s !== undefined ? course.sectionAt(Math.max(0, Math.min(course.length, s))).id : undefined)
-  const accents = course.sections.map((sec) => sec.look?.accent ?? '#3ef4ff')
+  const section = course.sections.find((sec) => sec.id === current)
+  const accent = section?.look?.accent ?? '#3ef4ff'
+  const total = g.arcs[g.arcs.length - 1]
 
   c.save()
   c.beginPath()
@@ -266,230 +335,141 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   c.lineJoin = 'round'
   c.lineCap = 'round'
 
-  // Ground, drawn in map units
+  // 1-3. Sea and its grid, the glow along the coast, the land, the areas: drawn in map units
   c.save()
   c.translate(ox, oy)
   c.scale(k, k)
-  const line = 1 / k
+  const px = 1 / k
+  const land = g.paths.land
   if (style.ground !== false) {
     c.fillStyle = sea
     c.fillRect(bx0, by0, bx1 - bx0, by1 - by0)
-    path(c, land, true)
-    c.fillStyle = ground
-    c.fill()
-    path(c, island, true)
-    c.fill()
-  }
-  // Waves on the bay: short dashes, only on the water
-  c.save()
-  path(c, land, true)
-  c.rect(bx0 - 2, by0 - 2, bx1 - bx0 + 4, by1 - by0 + 4)
-  c.clip('evenodd')
-  c.strokeStyle = '#3ef4ff16'
-  c.lineWidth = line
-  c.setLineDash([2.2, 3.4])
-  for (let wy = Math.ceil(by0 / 4) * 4; wy < by1; wy += 4) {
-    c.beginPath()
-    c.moveTo(bx0 + (wy % 8 ? 2.5 : 0), wy)
-    c.lineTo(bx1, wy)
-    c.stroke()
-  }
-  c.setLineDash([])
-  c.restore()
-  // Coast
-  c.strokeStyle = coastLine
-  c.lineWidth = 1.3 * line
-  path(c, land, true)
-  c.stroke()
-  path(c, island, true)
-  c.stroke()
-  path(c, lake, true)
-  c.fillStyle = '#0d4268d0'
-  c.fill()
-  c.stroke()
-  path(c, river)
-  c.strokeStyle = '#0d4268d0'
-  c.lineWidth = 1.2
-  c.stroke()
-  c.strokeStyle = coastLine
-  c.lineWidth = line
-  c.stroke()
-
-  // Tokyo N◎VA: concentric rings and spokes of the central ward
-  c.strokeStyle = '#9fd8ff2a'
-  c.lineWidth = 1.2 * line
-  for (const r of [2.75, 5.5, 8.25, 11]) {
-    c.beginPath()
-    c.arc(nova[0], nova[1], r, 0, Math.PI * 2)
-    c.stroke()
-  }
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2
-    c.beginPath()
-    c.moveTo(nova[0] + Math.cos(a) * 2.75, nova[1] + Math.sin(a) * 2.75)
-    c.lineTo(nova[0] + Math.cos(a) * 11, nova[1] + Math.sin(a) * 11)
-    c.stroke()
-  }
-  c.fillStyle = '#9fd8ff30'
-  c.beginPath()
-  c.arc(nova[0], nova[1], 1.6, 0, Math.PI * 2)
-  c.fill()
-
-  // Kisara Tatara: hatched district
-  const kisaraLit = current === 'kisara'
-  path(c, kisaraBlock, true)
-  c.fillStyle = kisaraLit ? '#ff3fb430' : '#ff3fb418'
-  c.fill()
-  c.save()
-  c.clip()
-  c.strokeStyle = kisaraLit ? '#ff3fb470' : '#ff3fb440'
-  c.lineWidth = line
-  for (let d = -40; d < 40; d += 1.6) {
-    c.beginPath()
-    c.moveTo(54 + d, 17)
-    c.lineTo(54 + d + 12, 29)
-    c.stroke()
-  }
-  c.restore()
-  path(c, kisaraBlock, true)
-  c.strokeStyle = kisaraLit ? '#ff3fb4c0' : '#ff3fb470'
-  c.lineWidth = line
-  c.stroke()
-
-  // The Fesslar principality: a radial city on its own peninsula
-  const fessColor = '#ffc24a'
-  c.strokeStyle = fessColor + (current === 'trunk' ? '70' : '40')
-  c.lineWidth = 1.2 * line
-  for (const r of [2.4, 5.2, 8.2]) {
-    c.beginPath()
-    c.arc(fesslar[0], fesslar[1], r, 0, Math.PI * 2)
-    c.stroke()
-  }
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8
-    c.beginPath()
-    c.moveTo(fesslar[0] + Math.cos(a) * 2.4, fesslar[1] + Math.sin(a) * 2.4)
-    c.lineTo(fesslar[0] + Math.cos(a) * 8.2, fesslar[1] + Math.sin(a) * 8.2)
-    c.stroke()
-  }
-  c.fillStyle = fessColor + '30'
-  c.beginPath()
-  c.arc(fesslar[0], fesslar[1], 2.4, 0, Math.PI * 2)
-  c.fill()
-  // The main gate: two towers and a lintel
-  c.fillStyle = fessColor + (current === 'trunk' ? 'e0' : '90')
-  c.fillRect(gate[0] - 1.5, gate[1] - 1.2, 0.8, 2.4)
-  c.fillRect(gate[0] + 0.7, gate[1] - 1.2, 0.8, 2.4)
-  c.fillRect(gate[0] - 1.9, gate[1] - 1.6, 3.8, 0.7)
-
-  // Japanese army base: a fenced block with a grid
-  const baseLit = current === 'base'
-  c.strokeStyle = baseLit ? '#e8f4ffa0' : '#e8f4ff50'
-  c.lineWidth = line
-  c.setLineDash([1.2, 0.8])
-  c.strokeRect(base[0] - 4, base[1] - 2.8, 8, 5.6)
-  c.setLineDash([])
-  c.fillStyle = baseLit ? '#e8f4ff30' : '#e8f4ff14'
-  c.fillRect(base[0] - 4, base[1] - 2.8, 8, 5.6)
-  c.beginPath()
-  for (let gx = -2; gx <= 2; gx += 2) {
-    c.moveTo(base[0] + gx, base[1] - 2.8)
-    c.lineTo(base[0] + gx, base[1] + 2.8)
-  }
-  c.moveTo(base[0] - 4, base[1])
-  c.lineTo(base[0] + 4, base[1])
-  c.stroke()
-
-  // Temple Float: a moored platform in the bay with a pier to the shore
-  const templeLit = current === 'temple'
-  c.strokeStyle = templeLit ? '#3fffd0a0' : '#3fffd050'
-  c.lineWidth = 1.2 * line
-  c.beginPath()
-  c.moveTo(temple[0] + 1.6, temple[1] + 0.2)
-  c.lineTo(35.4, 58.4)
-  c.stroke()
-  c.save()
-  c.translate(temple[0], temple[1])
-  c.rotate(-0.35)
-  c.fillStyle = templeLit ? '#3fffd060' : '#3fffd030'
-  c.fillRect(-2, -1.1, 4, 2.2)
-  c.strokeRect(-2, -1.1, 4, 2.2)
-  c.restore()
-
-  // Island of the New Tateyama hydrogen power plant, the hydrogen plant and the airport (faint)
-  if (minor) {
-    c.strokeStyle = faint
-    c.lineWidth = line
-    c.beginPath()
-    c.arc(7.2, 71, 1.4, 0, Math.PI * 2)
-    c.stroke()
-    c.beginPath()
-    c.arc(plant[0], plant[1], 1.6, 0, Math.PI * 2)
-    c.stroke()
-    c.lineWidth = 1.4
-    c.strokeStyle = '#9fd8ff26'
-    c.beginPath()
-    c.moveTo(airport[0] - 5, airport[1] - 1.5)
-    c.lineTo(airport[0] + 6, airport[1] + 1.8)
-    c.moveTo(airport[0] - 4, airport[1] + 1.2)
-    c.lineTo(airport[0] + 5, airport[1] + 4)
-    c.stroke()
-  }
-  c.restore()
-
-  // Roads (canvas units for line widths)
-  const stroke = (points: readonly P[], color: string, width: number) => {
-    c.beginPath()
-    points.forEach(([px, py], i) => (i ? c.lineTo(sx(px), sy(py)) : c.moveTo(sx(px), sy(py))))
-    c.strokeStyle = color
-    c.lineWidth = width
-    c.stroke()
-  }
-  sideRoads.forEach((points, i) => {
-    if (i >= 3 && !minor) {
-      stroke(points.slice(0, 3), faint, 2)
-      return
-    }
-    stroke(points, faint, 2)
-  })
-  const roadLine = (from: number, to: number, color: string, width: number) => {
     c.save()
-    c.translate(ox, oy)
-    c.scale(k, k)
-    roadPath(c, from, to)
+    c.beginPath()
+    c.rect(bx0 - 2, by0 - 2, bx1 - bx0 + 4, by1 - by0 + 4)
+    const water = new Path2D()
+    water.rect(bx0 - 2, by0 - 2, bx1 - bx0 + 4, by1 - by0 + 4)
+    water.addPath(land)
+    c.clip(water, 'evenodd')
+    c.strokeStyle = '#3ef4ff14'
+    c.lineWidth = px
+    c.beginPath()
+    for (let gx = Math.ceil(bx0 / 105) * 105; gx < bx1; gx += 105) {
+      c.moveTo(gx, by0)
+      c.lineTo(gx, by1)
+    }
+    for (let gy = Math.ceil(by0 / 105) * 105; gy < by1; gy += 105) {
+      c.moveTo(bx0, gy)
+      c.lineTo(bx1, gy)
+    }
+    c.stroke()
     c.restore()
-    c.strokeStyle = color
-    c.lineWidth = width
+    // The glow off the coast: wide faint strokes of the land outline, the land covers the inland half
+    c.strokeStyle = '#3ef4ff0c'
+    c.lineWidth = 140
+    c.stroke(land)
+    c.strokeStyle = '#3ef4ff10'
+    c.lineWidth = 70
+    c.stroke(land)
+    c.fillStyle = ground
+    c.fill(land)
+  }
+  c.strokeStyle = coastLine
+  c.lineWidth = 1.3 * px
+  c.stroke(land)
+  for (const area of areaLooks) {
+    const path = g.paths[area.key]
+    const lit = area.section !== undefined && area.section === current
+    c.fillStyle = area.fill
+    c.fill(path)
+    if (lit) {
+      c.fillStyle = accent + '30'
+      c.fill(path)
+    }
+    if (area.hatch) {
+      c.save()
+      c.clip(path)
+      c.strokeStyle = lit ? accent + '80' : area.hatch
+      c.lineWidth = px
+      c.beginPath()
+      for (let d = -1800; d < 2200; d += 12) {
+        c.moveTo(d, 0)
+        c.lineTo(d + 1740, 1740)
+      }
+      c.stroke()
+      c.restore()
+    }
+    if (area.line) {
+      c.strokeStyle = lit ? accent : area.line
+      c.lineWidth = (lit ? 1.6 : 1) * px
+      c.stroke(path)
+    }
+  }
+  c.strokeStyle = '#7ed1e570'
+  c.lineWidth = Math.max(1.2 * px, 4)
+  c.stroke(g.paths.riverNorth)
+  c.stroke(g.paths.riverToLake)
+  // N◎VA: ring roads around the central ward
+  c.strokeStyle = '#9fd8ff38'
+  c.lineWidth = 1.2 * px
+  for (const r of [40, 90, 150]) {
+    c.beginPath()
+    c.arc(novaCentre[0], novaCentre[1], r, 0, Math.PI * 2)
     c.stroke()
   }
-  const total = nodeArcs[nodeArcs.length - 1]
-  roadLine(0, total, ink, 9)
-  course.sections.forEach((sec, i) => {
-    const a = nodeArcs[i],
-      b = nodeArcs[i + 1]
-    if (a === undefined || b === undefined) return
-    const color = accents[i]
-    const lit = sec.id === current
-    roadLine(a, b, color + (lit ? '70' : '48'), lit ? 5 : 4)
-    const done = Math.min(b, reachedArc)
-    if (done > a) {
-      c.save()
-      c.shadowColor = color
-      c.shadowBlur = 6 * glow
-      roadLine(a, done, color, 4.5)
-      c.restore()
+  // 4. Side roads: the gate's link road (amber) and the hydrogen plant branch (teal), thin and faint
+  c.lineWidth = 2 * px
+  c.strokeStyle = amber + '90'
+  c.stroke(g.spurs.gate)
+  c.strokeStyle = teal + '90'
+  c.stroke(g.spurs.plant)
+  c.restore()
+
+  // 5. The road (canvas units for line widths): ink under it all, the legend's colours, the driven part lit
+  const roadLine = (from: number, to: number, color: string, width: number, dash: number[] = []) => {
+    if (to <= from) return
+    const a = spotAtArc(from, spot)
+    c.beginPath()
+    c.moveTo(sx(a.x), sy(a.y))
+    for (let i = 1; i < g.arcs.length; i++) {
+      if (g.arcs[i] <= from) continue
+      if (g.arcs[i] >= to) break
+      c.lineTo(sx(g.road[i * 2]), sy(g.road[i * 2 + 1]))
     }
-    if (lit) {
-      c.save()
-      c.globalAlpha *= 0.35 + 0.4 * pulse(t, 1.2)
-      roadLine(a, b, color, 9)
-      c.restore()
+    const b = spotAtArc(to, spot)
+    c.lineTo(sx(b.x), sy(b.y))
+    c.strokeStyle = color
+    c.lineWidth = width
+    c.setLineDash(dash)
+    c.stroke()
+    c.setLineDash([])
+  }
+  const legend = (from: number, to: number, alpha: string, width: number) => {
+    let start = 0
+    for (const kind of g.kinds) {
+      roadLine(Math.max(from, start), Math.min(to, kind.end), kind.color + alpha, width, kind.dash ? [width * 1.6, width * 1.2] : [])
+      start = kind.end
     }
-  })
-  // Section boundaries: short ticks across the road
+  }
   const spot: MapSpot = { x: 0, y: 0, angle: 0 }
-  for (let i = 1; i < nodeArcs.length - 1; i++) {
-    spotAtArc(nodeArcs[i], spot)
+  roadLine(0, total, ink, 9)
+  legend(0, total, '55', 4)
+  if (reachedArc > 0) {
+    c.save()
+    c.shadowBlur = 6 * glow
+    c.shadowColor = white
+    legend(0, Math.min(total, reachedArc), '', 4.5)
+    c.restore()
+  }
+  if (section) {
+    c.save()
+    c.globalAlpha *= 0.35 + 0.4 * pulse(t, 1.2)
+    roadLine(mapArc(course, section.start), mapArc(course, section.end), accent, 9)
+    c.restore()
+  }
+  // 6. Section boundaries: short ticks across the road
+  for (let i = 1; i < course.sections.length; i++) {
+    spotAtArc(mapArc(course, course.sections[i].start), spot)
     const nx = -Math.sin(spot.angle),
       ny = Math.cos(spot.angle)
     c.strokeStyle = '#01060e'
@@ -500,35 +480,37 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
     c.stroke()
   }
 
+  // 7. Marks: the tunnel, the DAK gates, the roadblocks
   if (marks) {
-    // The tunnel (fortress zone): amber hatching across the road
     for (const e of course.events ?? []) {
       if (e.kind !== 'fortress') continue
-      const a = mapArc(course, e.start),
-        b = mapArc(course, e.end)
-      c.save()
-      c.translate(ox, oy)
-      c.scale(k, k)
-      roadPath(c, a, b)
-      c.restore()
-      c.strokeStyle = amber
-      c.lineWidth = 7
-      c.setLineDash([1.5, 2.5])
-      c.stroke()
-      c.setLineDash([])
+      roadLine(mapArc(course, e.start), mapArc(course, e.end), amber, 7, [1.5, 2.5])
+      // Portal bars across the road at both ends
+      for (const end of [e.start, e.end]) {
+        routeSpot(course, end, spot)
+        c.save()
+        c.translate(sx(spot.x), sy(spot.y))
+        c.rotate((-23 * Math.PI) / 180)
+        const bw = Math.max(3, 10 * k),
+          bh = Math.max(9, 28 * k)
+        c.fillStyle = ink
+        c.fillRect(-bw / 2 - 1, -bh / 2 - 1, bw + 2, bh + 2)
+        c.fillStyle = amber
+        c.fillRect(-bw / 2, -bh / 2, bw, bh)
+        c.restore()
+      }
     }
-    // DAK gates: diamonds, dim once passed
     const passed = state.next ?? -1
     ;(course.checkpoints ?? []).forEach((cp, i) => {
       routeSpot(course, cp.s, spot)
       const done = passed >= 0 ? i < passed : (state.reached ?? s ?? -1) >= cp.s
-      const px = sx(spot.x),
-        py = sy(spot.y)
+      const qx = sx(spot.x),
+        qy = sy(spot.y)
       c.beginPath()
-      c.moveTo(px, py - 5.5)
-      c.lineTo(px + 5.5, py)
-      c.lineTo(px, py + 5.5)
-      c.lineTo(px - 5.5, py)
+      c.moveTo(qx, qy - 5.5)
+      c.lineTo(qx + 5.5, qy)
+      c.lineTo(qx, qy + 5.5)
+      c.lineTo(qx - 5.5, qy)
       c.closePath()
       c.fillStyle = done ? '#0e3a22' : green
       c.fill()
@@ -536,20 +518,19 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       c.lineWidth = 1.5
       c.stroke()
     })
-    // Roadblocks: a red cross at the barricade line
     for (const e of course.events ?? []) {
       if (e.kind !== 'roadblock') continue
       routeSpot(course, e.end, spot)
-      const px = sx(spot.x),
-        py = sy(spot.y)
+      const qx = sx(spot.x),
+        qy = sy(spot.y)
       const gone = (state.reached ?? s ?? -1) > e.end
       c.strokeStyle = ink
       c.lineWidth = 5
       c.beginPath()
-      c.moveTo(px - 5, py - 5)
-      c.lineTo(px + 5, py + 5)
-      c.moveTo(px + 5, py - 5)
-      c.lineTo(px - 5, py + 5)
+      c.moveTo(qx - 5, qy - 5)
+      c.lineTo(qx + 5, qy + 5)
+      c.moveTo(qx + 5, qy - 5)
+      c.lineTo(qx - 5, qy + 5)
       c.stroke()
       c.strokeStyle = gone ? red + '70' : red
       c.lineWidth = 2.4
@@ -557,7 +538,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
     }
   }
 
-  // Start bar and the goal flag
+  // 8. Start bar, goal flag, place names, pursuers, the player
   spotAtArc(0, spot)
   {
     const nx = -Math.sin(spot.angle),
@@ -571,61 +552,93 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   }
   spotAtArc(total, spot)
   {
-    const px = sx(spot.x),
-      py = sy(spot.y)
+    const qx = sx(spot.x),
+      qy = sy(spot.y)
     c.strokeStyle = white
     c.lineWidth = 2
     c.beginPath()
-    c.moveTo(px, py + 2)
-    c.lineTo(px, py - 20)
+    c.moveTo(qx, qy + 2)
+    c.lineTo(qx, qy - 20)
     c.stroke()
     const fw = 14,
       fh = 9
     c.fillStyle = ink
-    c.fillRect(px, py - 20, fw, fh)
+    c.fillRect(qx, qy - 20, fw, fh)
     for (let i = 0; i < 4; i++)
       for (let j = 0; j < 2; j++) {
         if ((i + j) % 2) continue
         c.fillStyle = white
-        c.fillRect(px + (i * fw) / 4, py - 20 + (j * fh) / 2, fw / 4, fh / 2)
+        c.fillRect(qx + (i * fw) / 4, qy - 20 + (j * fh) / 2, fw / 4, fh / 2)
       }
   }
 
-  // Place names, kept inside the box
   if (labels !== 'none') {
-    for (const place of places) {
-      if (place.minor && !minor) continue
+    // Landmarks need room: the PC panel and the result screens (about 0.2 canvas units per map unit and up)
+    const roomy = k >= 0.2 || view.w <= 900
+    // Section names first (the lit one before the rest), then the other names where they do not hit one already placed
+    const order = (place: Place) => (place.section === current ? 0 : place.section ? 1 : place.kind === 'landmark' ? 2 : place.kind === 'small' ? 3 : 4)
+    taken.length = 0
+    for (const place of [...places].sort((a, b) => order(a) - order(b))) {
       const lit = place.section !== undefined && place.section === current
       if (labels === 'current' && !lit) continue
-      const fontSize = place.small ? size * 0.82 : lit ? size * 1.12 : size
-      const index = place.section ? course.sections.findIndex((sec) => sec.id === place.section) : -1
-      const color = lit ? accents[index] : place.minor ? '#9fd8ff88' : place.small ? '#9fd8ffb0' : label
+      if (place.kind === 'minor' && !minor) continue
+      if ((place.kind === 'landmark' || place.kind === 'small') && !roomy) continue
+      const name = place.section ? course.sections.find((sec) => sec.id === place.section)?.name : place.name
+      if (!name) continue
+      const small = place.kind === 'small' || place.kind === 'minor'
+      const fontSize = small ? size * 0.82 : lit ? size * 1.12 : size
+      const color = lit ? accent : place.kind === 'minor' ? '#9fd8ff88' : small ? '#9fd8ffb0' : place.kind === 'landmark' ? '#ffd9a0' : label
       c.font = 'bold ' + fontSize + 'px ' + font
-      const tw = c.measureText(place.name).width
+      const tw = c.measureText(name).width
       const pad = 4
-      let left = sx(place.at[0]) + place.dx * fontSize
-      if (place.align === 'center') left -= tw / 2
-      else if (place.align === 'right') left -= tw
-      left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
-      const py = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + place.dy * fontSize))
+      if (!place.section) {
+        // Off the box, or over a name already placed: leave it out (section names are kept in the box instead)
+        const ax = sx(place.at[0]),
+          ay = sy(place.at[1])
+        if (ax < x || ax > x + w || ay < y || ay > y + h) continue
+        const left = place.align === 'center' ? ax - tw / 2 : place.align === 'right' ? ax - tw : ax
+        if (!claim(left, ay - fontSize * 0.6, tw, fontSize * 1.2)) continue
+      }
       c.save()
-      c.textAlign = 'left'
       c.textBaseline = 'middle'
       c.lineJoin = 'round'
       c.strokeStyle = ink
       c.lineWidth = Math.max(3, fontSize * 0.28)
-      c.strokeText(place.name, left, py)
       if (lit) {
         c.shadowColor = color
         c.shadowBlur = 10 * glow
       }
       c.fillStyle = color
-      c.fillText(place.name, left, py)
+      if (place.angle) {
+        // A rotated name (the Midnight Road along its road): centred on its anchor, the anchor kept in the box
+        const ax = Math.max(x + pad + fontSize, Math.min(x + w - pad - fontSize, sx(place.at[0]))),
+          ay = Math.max(y + tw / 2, Math.min(y + h - tw / 2, sy(place.at[1])))
+        const cos = Math.abs(Math.cos((place.angle * Math.PI) / 180)),
+          sin = Math.abs(Math.sin((place.angle * Math.PI) / 180))
+        const bw = tw * cos + fontSize * sin,
+          bh = tw * sin + fontSize * cos
+        claim(ax - bw / 2, ay - bh / 2, bw, bh, true)
+        c.translate(ax, ay)
+        c.rotate((place.angle * Math.PI) / 180)
+        c.textAlign = 'center'
+        c.strokeText(name, 0, 0)
+        c.shadowBlur = lit ? 10 * glow : 0
+        c.fillText(name, 0, 0)
+      } else {
+        let left = sx(place.at[0])
+        if (place.align === 'center') left -= tw / 2
+        else if (place.align === 'right') left -= tw
+        left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
+        const ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + (place.dy ?? 0) * fontSize))
+        if (place.section) claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, true)
+        c.textAlign = 'left'
+        c.strokeText(name, left, ly)
+        c.fillText(name, left, ly)
+      }
       c.restore()
     }
   }
 
-  // Pursuers: blinking red / blue dots on the road
   if (state.chasers?.length) {
     const on = Math.floor(t * 3) % 2 === 0
     for (const cs of state.chasers) {
@@ -641,19 +654,18 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
     }
   }
 
-  // The player: a ring that pulses outward and an arrow along the road
   if (s !== undefined) {
     routeSpot(course, s, spot)
-    const px = sx(spot.x),
-      py = sy(spot.y)
+    const qx = sx(spot.x),
+      qy = sy(spot.y)
     const p = (t * 1.1) % 1
     c.strokeStyle = `rgba(243, 251, 255, ${0.7 * (1 - p)})`
     c.lineWidth = 2
     c.beginPath()
-    c.arc(px, py, 6 + p * 14, 0, Math.PI * 2)
+    c.arc(qx, qy, 6 + p * 14, 0, Math.PI * 2)
     c.stroke()
     c.save()
-    c.translate(px, py)
+    c.translate(qx, qy)
     c.rotate(spot.angle)
     c.shadowColor = white
     c.shadowBlur = 10 * glow
