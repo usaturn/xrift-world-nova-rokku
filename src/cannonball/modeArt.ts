@@ -388,7 +388,7 @@ export function markReach(size: number): [above: number, below: number] {
  * The mark of a firing (`mark`: a popup 'mode' younger than flashLength) centred on (cx, cy) in a see-through band
  * `maxW` wide: it slams down from large to `size` with a flash, a shock ring and a split of colour, sparks and
  * streaks of light burst along the band, a glint sweeps it once, then it lifts and fades by flashLength. The mode's
- * Latin name sits on the band's upper rule, the reason (mark.sub, 'ニトロ ×2') small on the lower one: markReach.
+ * Latin name sits on the band's upper rule, the reason (mark.sub) small on the lower one: markReach.
  * A long mark shrinks to fit maxW.
  */
 export function drawModeFlash(c: Pen, look: ModeLook, mark: Popup, cx: number, cy: number, maxW: number, size: number) {

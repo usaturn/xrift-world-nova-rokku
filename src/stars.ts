@@ -46,15 +46,18 @@ export type DeadSignalMode = 'finisher' | 'dance'
 export type CannonballMode = 'oracle' | 'judgment' | 'escape' | 'breakthrough'
 export type StarMode = 'invincible' | DeadSignalMode | CannonballMode | undefined
 
+/** Shared by the driving rules and the effect descriptions on the poster and HUD. */
+export const cannonballBonuses = { nitroDuration: 3, comboSeconds: 12, neuro: 9 } as const
+
 /**
  * CANNONBALL's hidden modes, for the poster and the run: the name, the mark shown when the effect fires,
  * the colour, and the line under START. The how-to pages leave them out on purpose.
  */
 export const cannonballModeInfo: Record<CannonballMode, { name: string; flash: string; color: string; line: string }> = {
-  breakthrough: { name: '強行突破', flash: '《突破》', color: '#ffb36b', line: '包囲をニトロで突破・検問でも傷まない' },
-  escape: { name: 'ブーストアップ', flash: '《脱出》', color: '#7ff4ff', line: 'ニトロの持続と速さが 2 倍' },
-  judgment: { name: 'チェイン', flash: '《天罰》', color: '#ffa5e2', line: 'コンボ 6 秒・ニトロ中は広くかすめ取る' },
-  oracle: { name: 'バキューム', flash: '《神の御言葉》', color: '#ffd76e', line: 'ニューロ ×3・輸送車を一気に吸う' },
+  breakthrough: { name: '強行突破', flash: '《突破》', color: '#ffb36b', line: 'ニトロで周囲をテイクダウン・検問無傷' },
+  escape: { name: 'ブーストアップ', flash: '《脱出》', color: '#7ff4ff', line: `ニトロ持続 ${cannonballBonuses.nitroDuration} 倍・最高速アップ` },
+  judgment: { name: 'チェイン', flash: '《天罰》', color: '#ffa5e2', line: `コンボ ${cannonballBonuses.comboSeconds} 秒・ニトロ中は広くかすめ取る` },
+  oracle: { name: 'バキューム', flash: '《神の御言葉》', color: '#ffd76e', line: `ニューロ ×${cannonballBonuses.neuro}・輸送車を一気に吸う` },
 }
 /** Invincibility keeps its plain name */
 export const invincibleInfo = { name: '無敵', color: '#46c8ff' }

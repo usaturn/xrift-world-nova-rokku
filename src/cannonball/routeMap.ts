@@ -253,26 +253,25 @@ type Place = {
   name?: string
   at: readonly [number, number]
   align: CanvasTextAlign
-  /** Rotation (degrees) and offset of the label from `at` (ems) */
-  angle?: number
+  /** Vertical offset from `at` (ems) */
   dy?: number
   /** 'landmark' and 'small' show with labels 'all' on a big enough map; 'minor' only on the whole sheet */
   kind: 'section' | 'landmark' | 'small' | 'minor'
 }
 const places: Place[] = [
-  { section: 'kisara', at: [1574, 367], align: 'center', dy: -1.4, kind: 'section' },
-  { section: 'midnight', at: [1238, 615], align: 'center', angle: -62, kind: 'section' },
-  { section: 'trunk', at: [1085, 820], align: 'left', kind: 'section' },
-  { section: 'temple', at: [1058, 939], align: 'left', kind: 'section' },
+  { section: 'kisara', at: [1574, 367], align: 'center', dy: -1.05, kind: 'section' },
+  { section: 'midnight', at: [1110, 555], align: 'right', kind: 'section' },
+  { section: 'trunk', at: [1170, 780], align: 'left', kind: 'section' },
+  { section: 'temple', at: [1090, 965], align: 'left', kind: 'section' },
   { section: 'undersea', at: [839, 1167], align: 'left', kind: 'section' },
-  { section: 'base', name: '館山基地', at: [640, 1088], align: 'right', dy: -2.0, kind: 'section' },
-  { section: 'base', name: '水素プラント', at: [478, 1336], align: 'right', dy: -0.85, kind: 'section' },
+  { section: 'undersea', name: '館山港', at: [510, 1100], align: 'right', kind: 'section' },
+  { section: 'base', name: '館山基地', at: [590, 1010], align: 'right', dy: -0.9, kind: 'section' },
+  { section: 'base', name: '水素プラント', at: [455, 1336], align: 'right', dy: -0.45, kind: 'section' },
   { section: 'airport', at: [470, 1470], align: 'left', kind: 'section' },
   { name: '公国正門', at: [969, 688], align: 'right', kind: 'landmark' },
-  { name: 'フェスラー公国', at: [729, 777], align: 'center', kind: 'landmark' },
-  { name: '館山港', at: [640, 1088], align: 'right', dy: -0.7, kind: 'small' },
-  { name: '日本軍房総南駐屯地', at: [704, 1491], align: 'left', kind: 'small' },
-  { name: '木更津湖', at: [1425, 256], align: 'center', kind: 'small' },
+  { name: 'フェスラー公国', at: [729, 792], align: 'center', kind: 'landmark' },
+  { name: '日本軍房総南駐屯地', at: [704, 1585], align: 'left', kind: 'small' },
+  { name: '木更津湖', at: [1375, 224], align: 'center', kind: 'small' },
   { name: 'トーキョーN◎VA', at: [1780, 80], align: 'center', kind: 'minor' },
   { name: '太平洋', at: [272, 650], align: 'center', kind: 'minor' },
   { name: '新館山水素発電所', at: [68, 799], align: 'left', kind: 'minor' },
@@ -583,8 +582,13 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (labels !== 'none') {
     // Landmarks need room: the PC panel and the result screens (about 0.2 canvas units per map unit and up)
     const roomy = k >= 0.2 || view.w <= 900
+    // On short overview panels leave space between the port, the base and the plant.
+    const labelSize = labels === 'all' ? Math.min(size, Math.max(10, k * 100)) : size
     // Section names first (the lit one before the rest), then the other names where they do not hit one already placed
-    const order = (place: Place) => (place.section === current ? 0 : place.section ? 1 : place.kind === 'landmark' ? 2 : place.kind === 'small' ? 3 : 4)
+    const order = (place: Place) => {
+      if (place.section) return place.section === current ? 0 : 1
+      return place.kind === 'landmark' ? 2 : place.kind === 'small' ? 3 : 4
+    }
     taken.length = 0
     for (const place of [...places].sort((a, b) => order(a) - order(b))) {
       const lit = place.section !== undefined && place.section === current
@@ -594,25 +598,24 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       const name = place.name ?? (place.section ? course.sections.find((sec) => sec.id === place.section)?.name : undefined)
       if (!name) continue
       const small = place.kind === 'small' || place.kind === 'minor'
-      const fontSize = small ? size * 0.82 : lit ? size * 1.12 : size
+      const fontSize = labelSize * (small ? 0.82 : lit ? 1.12 : 1)
       const color = lit ? accent : place.kind === 'minor' ? '#9fd8ff88' : small ? '#9fd8ffb0' : place.kind === 'landmark' ? '#ffd9a0' : label
       c.font = 'bold ' + fontSize + 'px ' + font
       const tw = c.measureText(name).width
       const pad = 4
-      let plainLeft = 0,
-        plainLy = 0
-      if (!place.section) {
-        // Off the box, or over a name already placed: leave it out (section names are kept in the box instead)
-        const ax = sx(place.at[0]),
-          ay = sy(place.at[1])
+      const ax = sx(place.at[0])
+      const ay = sy(place.at[1])
+      let left = place.align === 'center' ? ax - tw / 2 : place.align === 'right' ? ax - tw : ax
+      let ly = ay + (place.dy ?? 0) * fontSize
+      if (place.section) {
+        // Keep the route names inside the panel, even in a crop following the player.
+        left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
+        ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, ly))
+      } else {
         if (ax < x || ax > x + w || ay < y || ay > y + h) continue
-        const left = place.align === 'center' ? ax - tw / 2 : place.align === 'right' ? ax - tw : ax
-        const ly = ay + (place.dy ?? 0) * fontSize
         if (left < x + pad || left + tw > x + w - pad || ly < y + fontSize * 0.7 || ly > y + h - fontSize * 0.7) continue
-        if (!claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2)) continue
-        plainLeft = left
-        plainLy = ly
       }
+      if (!claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, !!place.section)) continue
       c.save()
       c.textBaseline = 'middle'
       c.lineJoin = 'round'
@@ -623,36 +626,9 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
         c.shadowBlur = 10 * glow
       }
       c.fillStyle = color
-      if (place.angle) {
-        // A rotated name (the Midnight Road along its road): centred on its anchor, the anchor kept in the box
-        const ax = Math.max(x + pad + fontSize, Math.min(x + w - pad - fontSize, sx(place.at[0]))),
-          ay = Math.max(y + tw / 2, Math.min(y + h - tw / 2, sy(place.at[1])))
-        const cos = Math.abs(Math.cos((place.angle * Math.PI) / 180)),
-          sin = Math.abs(Math.sin((place.angle * Math.PI) / 180))
-        const bw = tw * cos + fontSize * sin,
-          bh = tw * sin + fontSize * cos
-        claim(ax - bw / 2, ay - bh / 2, bw, bh, true)
-        c.translate(ax, ay)
-        c.rotate((place.angle * Math.PI) / 180)
-        c.textAlign = 'center'
-        c.strokeText(name, 0, 0)
-        c.shadowBlur = lit ? 10 * glow : 0
-        c.fillText(name, 0, 0)
-      } else {
-        let left = plainLeft,
-          ly = plainLy
-        if (place.section) {
-          left = sx(place.at[0])
-          if (place.align === 'center') left -= tw / 2
-          else if (place.align === 'right') left -= tw
-          left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
-          ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + (place.dy ?? 0) * fontSize))
-          claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, true)
-        }
-        c.textAlign = 'left'
-        c.strokeText(name, left, ly)
-        c.fillText(name, left, ly)
-      }
+      c.textAlign = 'left'
+      c.strokeText(name, left, ly)
+      c.fillText(name, left, ly)
       c.restore()
     }
   }
