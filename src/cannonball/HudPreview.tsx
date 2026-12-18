@@ -22,7 +22,7 @@ import { ArTags } from './ArTags'
 import { CourseScene } from './CourseScene'
 import { course } from './course'
 import { CutVeil } from './CutVeil'
-import { tuning } from './run'
+import { ageReadouts, refillNitro, tuning } from './run'
 import {
   arLayer,
   carSize,
@@ -144,6 +144,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     speed: 0,
     maxSpeed: 86,
     nitro: 0.5,
+    nitroGains: [],
     boosting: false,
     damage: 0.08,
     cash: 0,
@@ -244,6 +245,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.stats = { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 }
     view.popups.length = 0
     view.feed.length = 0
+    view.nitroGains.length = 0
     view.cars.length = 0
     for (let i = 0; i < 8; i++) {
       const car = blankCar(ids++)
@@ -259,11 +261,11 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
   function popup(kind: PopupKind, text: string, sub?: string, car?: number) {
     view.popups.push({ id: ids++, kind, text, sub, age: 0, car })
   }
-  /** Like run.ts chatter, without its queue: a line on the comms log (the newest of three) */
+  /** Like run.ts chatter, without its queue: a line on the comms log */
   function say(who: string, text: string, side: Side = 'crew', urgent = false) {
     const line = { who, text, side, age: 0, ...(urgent ? { urgent: true } : {}) }
     view.feed.push(line)
-    if (view.feed.length > 3) view.feed.shift()
+    if (view.feed.length > tuning.feed.max) view.feed.shift()
     view.radio = line
   }
   function once(name: string, at: number, run: () => void) {
@@ -318,9 +320,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > 3) view.popups.shift()
     for (const car of view.cars) car.hit += dt
-    for (const line of view.feed) line.age += dt
-    while (view.feed.length && view.feed[0].age > 6) view.feed.shift()
-    view.radio = view.feed[view.feed.length - 1] ?? null
+    ageReadouts(view, dt)
     if (t < 4) {
       view.boardLeft = 20 - t
       return
@@ -341,14 +341,16 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.boosting = e >= 14 && e < 18
     view.speed = 58 + 6 * Math.sin(e * 0.4) + (view.boosting ? 22 : 0)
     view.stats.topSpeed = Math.max(view.stats.topSpeed, view.speed)
-    view.nitro = Math.min(1, Math.max(0, view.nitro + dt * (view.boosting ? -tuning.nitro.hold : 0.04)))
+    if (view.boosting) view.nitro = Math.max(0, view.nitro - dt * tuning.nitro.hold)
+    if (e > 2 && e < 4) refillNitro(view, dt * tuning.nitro.slipstream, 'スリップストリーム')
+    once('skim', 27, () => refillNitro(view, 0.05, 'かすめ取り'))
     travel += view.speed * dt
     view.clock = Math.max(0, view.clock - dt)
     view.heat = Math.min(5, e < 21 ? 0.3 + e * 0.05 : 1.3 + (e - 21) * 0.2)
     view.multiplier = Math.round((1 + Math.min(10, view.combo) * 0.1) * (1 + Math.floor(view.heat) * 0.15) * 10) / 10
     view.comboTime = Math.max(0, view.comboTime - dt)
     if (view.comboTime <= 0) view.combo = 0
-    view.hint = e < 6 ? 'ロックした車の横に並んで TAP でテザー' : null
+    view.hint = e < 6 ? 'ロックした車の横に並んでテザー' : null
 
     once('radio1', 1, () => say('フィクサー', '湾岸は今夜も満車だ。財布の厚い車から行け'))
     // Practice target: drops back to us, gets locked, then tethered from 4 to 9.5 s.
@@ -387,6 +389,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       const cp = course.checkpoints[view.next]
       const bonus = cp?.bonus ?? 30
       view.clock += bonus
+      refillNitro(view, 0.1, 'DAK通過')
       view.sent = view.cash
       view.next = Math.min(course.checkpoints.length, view.next + 1)
       view.checkpoint = course.checkpoints[view.next]?.s ?? course.length
@@ -461,6 +464,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     once('fortressIn', 30, () => say('ナビ', 'フォートレス帯。ここから先は圏外だ'))
     once('takedown', 38, () => {
       view.stats.takedowns++
+      refillNitro(view, 0.25, '追手撃破')
       chain()
       popup('takedown', 'TAKEDOWN', '追跡車を排除')
     })

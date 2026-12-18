@@ -393,6 +393,9 @@ export type Side = 'crew' | 'hound' | 'limits' | 'shinsei' | 'civilian' | 'other
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
 export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
 
+/** A recent nitro gain for the HUD breakdown. `amount` is the actual gauge gain (0..1); `age` advances in run.tick */
+export type NitroGain = { source: string; amount: number; age: number }
+
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
 export type Result = {
@@ -444,9 +447,10 @@ export interface RunView {
   /** m/s; HUD shows km/h */
   speed: number
   maxSpeed: number
-  /** 0..1 nitro gauge, and whether nitro is burning */
+  /** 0..1 nitro gauge, whether nitro is burning, and recent gains (oldest first, at most two) */
   nitro: number
   boosting: boolean
+  nitroGains: NitroGain[]
   /** 0..1 body damage; 1 = wrecked */
   damage: number
   /** Copper snatched this run (before any penalty) and copper held before the run */
@@ -487,9 +491,9 @@ export interface RunView {
   roadblock: { s: number; lane: number; width: number } | null
   /** SSS drone hovering ahead (heat 3+) */
   drone: { s: number; x: number; h: number } | null
-  /** The newest comms log line while it is up (the same object as the last of `feed`), or null */
+  /** The newest comms log line while it is still active (the same object as the last of `feed`), or null */
   radio: Radio | null
-  /** Added by messages: the comms log, oldest first, at most three lines. Lines leave after a few seconds */
+  /** Added by messages: the comms log, oldest first, at most five lines. Older lines stay until pushed out */
   feed: FeedLine[]
   /** One-line tutorial hint under the crosshair */
   hint: string | null

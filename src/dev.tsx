@@ -10,6 +10,7 @@ import { XRiftProvider } from '@xrift/world-components'
 import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
+import { devShift } from './cannonball/secondaryInput'
 import xriftConfig from '../xrift.json'
 
 const rootElement = document.getElementById('root')
@@ -20,6 +21,10 @@ const worldConfig = xriftConfig.world as {
   camera?: CameraConfig
   outputBufferType?: string
 }
+
+// PhysicsPlayer stops keyboard events in window capture, so install first.
+const stopShift = devShift?.listen()
+if (import.meta.hot && stopShift) import.meta.hot.dispose(stopShift)
 
 createRoot(rootElement).render(
   <XRiftProvider baseUrl="/">
