@@ -90,6 +90,8 @@ export const chats = {
   goldTruck: { who: leon, lines: ['金色のトラックだ。荷は倍の値がつく'], once: true },
   houndDown: { who: destruct, lines: ['ハウンドが一台転がった。いい音だ'], cool: 25 },
   houndGone: { who: leon, lines: ['追手は消えた。今のうちに稼げ'], cool: 25 },
+  // Added by kaze: a pursuer still close as a cut ends, so it reads as having chased the car over the road skipped
+  cutChase: { who: destruct, lines: ['まだ食らいついてくる。しつこいね'], cool: 20 },
   narukami: { who: leon, lines: ['N◎VA 軍の鳴雷だ。張り合うな、逃げろ'], once: true },
   goal: { who: period, lines: ['上出来だ。今夜はこれで XYZ'], urgent: true },
   busted: { who: period, lines: ['捕まったか。手持ちは諦めろ'], urgent: true },

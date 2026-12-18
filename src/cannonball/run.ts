@@ -73,6 +73,8 @@ export type Cue =
   | 'call'
   | 'slam'
   | 'boss'
+  // Added by kaze: a cut begins (the veil falls)
+  | 'cut'
 
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
@@ -2160,6 +2162,16 @@ export function createRun(
     return car.active && car.role === 'limits' && car.job >= 0
   }
 
+  /** Added by kaze: a hound in pursuit, a LIMITS car or a 新星狂走會 rider on the player within 150 m */
+  function chased() {
+    return cars.some(
+      (car) =>
+        car.active &&
+        Math.abs(car.s - view.s) <= 150 &&
+        (car.role === 'pursuit' || riding(car) || (car.role === 'shinsei' && car.job >= 0)),
+    )
+  }
+
   /** The side of the player with room for a car alongside, keeping `side` when it still fits */
   function roomySide(car: Vehicle) {
     const beside = (car.width + player.width) / 2 + 0.8
@@ -3295,6 +3307,7 @@ export function createRun(
     if (nextCut < course.cuts.length && view.s >= course.cuts[nextCut].s && run.ended < 0) {
       view.cut = { index: nextCut, age: 0, length: cutLength(course.cuts[nextCut]) }
       nextCut++
+      emit('cut')
       return
     }
     const section = course.sectionAt(view.s)
@@ -3468,8 +3481,11 @@ export function createRun(
     // drives on as the veil starts to lift.
     const cut = view.cut
     if (cut) {
+      const held = cutFrozen(cut)
       cut.age += dt
       if (cutFrozen(cut)) return
+      // Driving on: a pursuer still close gets a line, so it reads as having chased the car over the road skipped.
+      if (held && chased()) chatter('cutChase')
       if (cut.age >= cut.length) view.cut = null
     }
     run.t += dt

@@ -101,6 +101,8 @@ const hiss: Partial<Record<Cue, [BiquadFilterType, number, number, number, numbe
   takedown: ['lowpass', 2200, 250, 0.5, 0.3],
   wrecked: ['lowpass', 2000, 200, 1.2, 0.3],
   section: ['bandpass', 4000, 800, 0.12, 0.08],
+  // Added by kaze: the veil of a cut falls, a hiss sweeping down
+  cut: ['lowpass', 3600, 140, 0.5, 0.2],
 }
 
 // About +8 dB over the first mix (0.23): the music sat under the engine and wind
