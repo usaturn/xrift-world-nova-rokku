@@ -99,8 +99,9 @@ export const tuning = {
   /** Body repaired at each DAK gate */
   dakRepair: 0.2,
   countdown: 3,
-  resultTime: 5,
-  skipAfter: 1.5,
+  /** The result stays until the player stands up (Space, mobile jump, VR A: at once) or clicks (mobile interact,
+   *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
+  skipAfter: 2,
   popupLife: 2.6,
   radioLife: 4,
   capacity: 56,
@@ -404,7 +405,7 @@ export type Run = {
   quit(): void
   /** Raise a popup from outside the rules (boarding hints) */
   say(kind: PopupKind, text: string, sub?: string): void
-  /** True once the result has been on screen long enough, or was skipped */
+  /** True once the player skipped the result (click, mobile interact, VR trigger) or quit; it never closes by itself */
   done(): boolean
 }
 
@@ -526,7 +527,7 @@ export function createRun(
     action,
     quit,
     say: (kind, text, sub) => popup(kind, text, sub),
-    done: () => skipped || run.ended >= tuning.resultTime,
+    done: () => skipped,
   }
 
   let popupId = 0
@@ -1068,7 +1069,8 @@ export function createRun(
     run.car.braking = forward < -0.3 || run.ended >= 0
     if (run.ended >= 0) {
       // Endings: the goal and time up coast down over 2 s, a wreck spins out, a bust stops hard.
-      const rate = view.phase === 'busted' ? 30 : view.phase === 'wrecked' ? 25 : endSpeed / 2
+      // At least 4 m/s²: the result stays up, and a car ending at a standstill must not roll on for good once bumped.
+      const rate = view.phase === 'busted' ? 30 : view.phase === 'wrecked' ? 25 : Math.max(4, endSpeed / 2)
       view.speed = Math.max(0, view.speed - rate * dt)
       if (view.phase === 'wrecked' && run.ended < 1.5) run.car.spin += dt * 7 * (1 - run.ended / 1.5)
     } else if (!racing) view.speed = 0
@@ -1361,6 +1363,7 @@ export function createRun(
   }
 
   function hint(): ActionHint {
+    // The result screen: back to the arcade, once the run's last taps can no longer land here.
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
     if (view.phase !== 'race') return 'none'
     if (tetherable()) return 'tether'

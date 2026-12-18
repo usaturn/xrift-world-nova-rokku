@@ -391,6 +391,8 @@ function remember(view: RunView, memo: Memo, t: number) {
 
 /** Glitch strength 0..1 for the HUD shader: hits, crashes, the AR dropping and heavy damage */
 export function glitchLevel(view: RunView, memo: Memo, t: number) {
+  // The result settles after its first seconds: it stays up until the player leaves, so it must stay legible.
+  if (ended(view.phase) && t - memo.phaseAt > 3) return 0
   const hit = 1 - clamp01((t - memo.damageAt) / 0.3)
   const crash = view.popups.some((p) => p.kind === 'crash' && p.age < 0.3) ? 0.8 : 0
   const signal = view.signal ?? 1
@@ -825,7 +827,7 @@ function bars(c: Pen, x: number, y: number, w: number, view: RunView, t: number,
   cells(c, bx + 12, by + 26, bw - 24, 12, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
 }
 
-const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭へ', none: '' } as const
+const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '' } as const
 
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
   const action = view.action ?? 'none'
@@ -1250,6 +1252,54 @@ function flatline(c: Pen, x: number, y: number, w: number, a: number) {
   c.stroke()
 }
 
+/** Leaving the result, per device: the seat's stand-up works at once; the click / interact button / trigger once
+ *  run.ts takes it (view.action 'skip', 2 s after the ending), so that part is dimmed until then. On phones the
+ *  platform's interact button is the click (tapping the screen only looks around) */
+const backKeys: Record<Layout, [key: string, alt: string]> = {
+  pc: ['SPACE', 'クリック'],
+  landscape: ['ジャンプ', 'インタラクト'],
+  portrait: ['ジャンプ', 'インタラクト'],
+  dash: ['A ボタン', 'トリガー'],
+  banner: ['A ボタン', 'トリガー'],
+}
+
+/** "[SPACE] で店頭に戻る ／クリックでも可" in a blinking frame, centered on (cx, cy), at most maxW wide */
+function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView, t: number, size = 26, maxW = Infinity) {
+  const [key, alt] = backKeys[kind]
+  const rest = 'で店頭に戻る'
+  const note = '／' + alt + 'でも可'
+  setFont(c, size * 0.78)
+  const kw = c.measureText(key).width + size * 0.9
+  setFont(c, size)
+  const rw = c.measureText(rest).width
+  setFont(c, size * 0.66)
+  const nw = c.measureText(note).width
+  const gap = size * 0.4
+  const pad = size * 0.75
+  // Sized for the whole line from the start, so nothing moves when the click part appears
+  const bw = pad + kw + gap + rw + gap + nw + pad
+  const bh = size * 1.9
+  const on = blink(t, 1.6)
+  c.save()
+  c.translate(cx, cy)
+  if (bw > maxW) c.scale(maxW / bw, maxW / bw)
+  frame(c, -bw / 2, -bh / 2, bw, bh, on ? white : cyan, 10, on ? '#3ef4ff3c' : '#020f1fe8')
+  let x = -bw / 2 + pad
+  const kh = size * 1.2
+  chamfer(c, x, -kh / 2, kw, kh, size * 0.2)
+  c.fillStyle = on ? white : '#f3fbff1a'
+  c.fill()
+  c.strokeStyle = white
+  c.lineWidth = 2
+  c.stroke()
+  write(c, key, x + kw / 2, 1, size * 0.78, on ? ink : white, 'center')
+  x += kw + gap
+  shine(c, rest, x, 0, size, white, 'left', undefined, 8)
+  x += rw + gap
+  write(c, note, x, 1, size * 0.66, view.action === 'skip' ? '#dff6ffd8' : '#dff6ff40', 'left')
+  c.restore()
+}
+
 function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
   const a = t - memo.phaseAt
   const r = view.result
@@ -1257,8 +1307,12 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const [title, sub, color] = endings[reason] ?? endings.quit
   const { w, h } = B
   if (reason === 'busted') {
+    // The arrest's red / blue strobe, fading out after a few seconds: the result stays up until the player leaves.
+    c.save()
+    c.globalAlpha *= 1 - clamp01((a - 4) / 2)
     c.fillStyle = Math.floor(t * 2) % 2 ? 'rgba(255, 30, 60, 0.16)' : 'rgba(40, 90, 255, 0.16)'
     c.fillRect(0, 0, w, h)
+    c.restore()
   }
   c.fillStyle = `rgba(1, 6, 14, ${0.6 * ease(a / 0.5)})`
   c.fillRect(0, 0, w, h)
@@ -1347,7 +1401,8 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const mx = portrait ? col : x + pw * 0.58
   const mw = portrait ? colW * 0.6 : pw * 0.38
   const my = portrait ? statsEnd + 10 : y + 172
-  const mh = portrait ? Math.max(150, Math.min(340, y + ph - 56 - my)) : ph - 172 - 200
+  // The bottom strip of the panel is kept for the way back (backPrompt).
+  const mh = portrait ? Math.max(150, Math.min(340, y + ph - 86 - my)) : ph - 172 - 244
   const grade = r?.grade ?? gradeOf(earned)
   const gx = portrait ? col + colW * 0.8 : mx + mw / 2
   const gw = portrait ? colW * 0.38 : mw
@@ -1368,8 +1423,13 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const nextGrade = grades.find(([, min]) => min > earned)
   if (nextGrade) write(c, 'あと ' + (nextGrade[1] - earned) + ' C で ' + nextGrade[0], gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
   c.restore()
-  const left = Math.max(0, Math.ceil(5 - a))
-  if (a > 1.5) write(c, 'クリック／タップで店頭へ (' + left + ')', w / 2, y + ph - 24, 16, '#dff6ffcc', 'center')
+  // No countdown: the result stays until the player leaves it. Quitting mid-run hands back at once.
+  if (reason !== 'quit') {
+    c.save()
+    c.globalAlpha *= ease((a - 0.8) / 0.3)
+    backPrompt(c, w / 2, portrait ? y + ph - 44 : y + ph - 36, B.kind, view, t, portrait ? 34 : 30, pw - 40)
+    c.restore()
+  }
   c.restore()
 }
 
@@ -1550,7 +1610,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
     write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 270, 34, magenta, 'center')
-    if (t - memo.phaseAt > 1.5) write(c, 'TRIGGER で店頭へ', lx, 400, 26, white, 'center')
+    if (r?.reason !== 'quit' && t - memo.phaseAt > 0.8) backPrompt(c, lx, 400, 'dash', view, t, 30, w - 380)
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
     frame(c, w - 20 - 300, 28, 300, 456, color)
@@ -1589,9 +1649,17 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   if (view.phase === 'boarding') return
   if (ended(view.phase)) {
     const r = view.result
-    const [title, sub, color] = endings[(r?.reason ?? view.phase) as Ending] ?? endings.quit
-    shine(c, title, w / 2, h * 0.42, 110, color, 'center', w - 40, 24, true)
-    write(c, sub, w / 2, h * 0.82, 30, white, 'center')
+    const reason = (r?.reason ?? view.phase) as Ending
+    const [title, sub, color] = endings[reason] ?? endings.quit
+    if (reason === 'quit') {
+      shine(c, title, w / 2, h * 0.42, 110, color, 'center', w - 40, 24, true)
+      write(c, sub, w / 2, h * 0.82, 30, white, 'center')
+      return
+    }
+    // Title, its caption, and the way back under them
+    shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
+    write(c, sub, w / 2, h * 0.59, 26, white, 'center')
+    if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)
     return
   }
   if (countdown(c, w / 2, h / 2, view, memo, t, 150)) return

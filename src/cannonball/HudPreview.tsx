@@ -36,7 +36,8 @@ import {
 const go = 7
 const raceLength = 44
 const bustedAt = 31
-const resultLength = 8
+/** The real result stays until the player leaves it; the preview loops after this long */
+const resultLength = 12
 
 type State = 'all' | 'boarding' | 'countdown' | 'race' | 'fortress' | 'busted' | 'result'
 type Ending = Exclude<Phase, 'boarding' | 'countdown' | 'race'>
@@ -279,7 +280,8 @@ function createRun(s0: number, ending: Ending) {
     for (const [g, min] of grades) if (earned >= min) grade = g
     view.phase = reason
     view.tether = null
-    view.action = 'skip'
+    // Like run.ts: the click (mobile interact, VR trigger) back to the arcade counts from 2 s after the ending.
+    view.action = 'none'
     view.result = {
       earned,
       penalty: held - kept,
@@ -316,6 +318,7 @@ function createRun(s0: number, ending: Ending) {
     }
     if (t >= end) {
       if (view.phase === 'race') finish()
+      view.action = t - end >= 2 ? 'skip' : 'none'
       return
     }
     view.phase = 'race'

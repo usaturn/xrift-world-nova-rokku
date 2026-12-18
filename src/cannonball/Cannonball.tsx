@@ -3,7 +3,10 @@
 //
 // Order of events (spec 2.2, 2.17):
 //   mount -> sit(seat) (or, after 2 s, a teleport beside the door to board by hand) -> onEnter -> countdown
-//   -> race -> goal / wrecked / busted / timeup -> result (5 s, skippable after 1.5 s) -> finish(earned) once
+//   -> race -> goal / wrecked / busted / timeup -> result, on screen until the player leaves it:
+//        standing up (Space, mobile jump, VR A; at once) -> onLeave -> finish(earned) once
+//        click, mobile interact or VR trigger (from 2 s, run.ts skipAfter) -> run.done() -> finish(earned) once
+//        (the seat found empty for 1 s without onLeave also counts as standing up)
 //   standing up mid-run (Space, mobile jump, VR A) -> onLeave -> quit (half the held cash) -> finish once
 //   before boarding: the "back to the arcade" terminal, 60 s without boarding, or walking 25 m away -> finish(0)
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -109,6 +112,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   const asked = useRef(0)
   const arrived = useRef(false)
   const retried = useRef(1)
+  const emptySeat = useRef(0)
   const car = useRef<Group>(null)
   const playerSync = useRef<(() => void) | null>(null)
   const trafficSync = useRef<(() => void) | null>(null)
@@ -291,7 +295,13 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       }
       if (boardingTime.current > boardingLimit) end(0)
     }
-    const next = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭へ', none: '待機' }[view.action]
+    // The result waits for the player. Should the seat ever drop them without onLeave, the click sphere is gone
+    // with it: hand the take back rather than leave them stuck behind the result.
+    if (seated && run.ended >= 0 && !finished.current) {
+      emptySeat.current = getOccupantId(seatId) === null ? emptySeat.current + delta : 0
+      if (emptySeat.current > 1) end(view.result?.earned ?? 0)
+    }
+    const next = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 
