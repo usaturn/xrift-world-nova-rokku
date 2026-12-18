@@ -132,6 +132,10 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   const seatId = 'cannonball-' + (localUser?.id ?? 'local')
   const [seated, setSeated] = useState(false)
   const [hint, setHint] = useState('ニトロ')
+  // A PC (a fine pointer, as the HUD's screenLayout tells it, and not in VR) fires nitro with Shift only: its click
+  // tethers, jams, resumes and skips, but never falls back to nitro. Phones (インタラクト) and VR (trigger) still do.
+  const finePointer = useMemo(() => !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches), [])
+  const pcClick = useCallback(() => finePointer && !gl.xr.isPresenting, [finePointer, gl])
 
   const controls = useRef<Controls>({ forward: 0, right: 0, nitro: false, look: null })
   const lastInput = useRef(-Infinity)
@@ -372,7 +376,9 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       emptySeat.current = getOccupantId(seatId) === null ? emptySeat.current + delta : 0
       if (emptySeat.current > 1) end(view.result?.earned ?? 0)
     }
-    const next = run.paused ? '再開' : { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '待機' }[view.action]
+    const next = run.paused
+      ? '再開'
+      : { tether: 'テザー', jam: 'ジャミング', nitro: pcClick() ? 'ニトロは Shift' : 'ニトロ', skip: '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 
@@ -401,7 +407,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
               id="cannonball-action"
               interactionText={hint}
               onInteract={() => {
-                run.action()
+                run.action(!pcClick())
                 holdSound()
               }}
             >

@@ -889,7 +889,7 @@ const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニト
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
   const action = view.action ?? 'none'
   if (action === 'none') return
-  const verb = kind === 'pc' ? 'CLICK' : kind === 'dash' ? 'TRIGGER' : 'TAP'
+  const verb = kind === 'pc' ? (action === 'nitro' ? 'SHIFT' : 'CLICK') : kind === 'dash' ? 'TRIGGER' : 'TAP'
   const label = verb + ': ' + actionText[action]
   const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : view.nitro >= 0.15 ? cyan : steel
   setFont(c, size)
