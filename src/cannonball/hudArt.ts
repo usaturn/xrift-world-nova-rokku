@@ -8,6 +8,10 @@ import { coins } from '../harpo/wallet'
 import { cannonballModeInfo, invincibleInfo, isCannonballMode } from '../stars'
 import {
   carSize,
+  cutFrozen,
+  cutSlide,
+  cutTiming,
+  gameName,
   type Car,
   type CarKind,
   type Course,
@@ -412,7 +416,7 @@ export function glitchLevel(view: RunView, memo: Memo, t: number) {
 // Pieces shared by the layouts
 // ---------------------------------------------------------------------------
 
-type Box = { kind: Layout; w: number; h: number; top: number }
+export type Box = { kind: Layout; w: number; h: number; top: number }
 
 function rollRow(c: Pen, rolls: Roll[], total: number, x: number, y: number, cell: number, size: number, t: number, color: string, glowAt = -9, glowIndex = -1) {
   const values = Object.values(coins(total))
@@ -551,7 +555,7 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   const cps = course.checkpoints ?? []
   const next = view.next ?? 0
   const cp = cps[next]
-  const label = cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.length - view.s))
+  const label = cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
   shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
 }
 
@@ -1436,7 +1440,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, 'CANNONBALL MIDNIGHT  //  RUN REPORT', w / 2, y + 26, 13, steel, 'center')
+  write(c, `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
@@ -1483,7 +1487,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
 
   const stats = view.stats
   const counts: [string, string][] = [
-    ['距離', ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
+    ['距離', (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
     ['かすめ取り', String(stats?.skims ?? r?.snatches ?? 0)],
     ['テザー', String(stats?.tethers ?? 0)],
     ['ニューロ', String(stats?.neuro ?? 0)],
@@ -1521,7 +1525,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.save()
   c.globalAlpha *= ease((a - 1.1) / 0.4)
   frame(c, mx, my, mw, mh, color, 12, '#020c18c0')
-  pair(c, '到達点', 'REACHED ' + ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
+  pair(c, '到達点', 'REACHED ' + (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
   const reached = Math.min(course.length, r?.distance ?? view.s)
   const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
   drawRouteMap(c, mx + 5, my + 28, mw - 10, mh - 33, course, { s: reached, next: passed }, t, { labels: 'all', size: portrait ? 13 : 14 })
@@ -1601,7 +1605,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       const index = course.sections.findIndex((s) => s.id === view.section.id)
       write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0') + '  ' + view.section.name, 30, y + 17, 16, white, 'left', (w - 60) * 0.6)
       const cp = (course.checkpoints ?? [])[view.next ?? 0]
-      write(c, cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(course.length - view.s), w - 30, y + 17, 16, cp ? green : magenta, 'right')
+      write(c, cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 30, y + 17, 16, cp ? green : magenta, 'right')
       routeBand(c, 34, y + 40, w - 68, view, course, t)
     })
     y += 74
@@ -1740,7 +1744,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
     frame(c, w - 20 - 300, 28, 300, 456, color)
-    pair(c, '到達点', 'REACHED ' + (reached / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
+    pair(c, '到達点', 'REACHED ' + (course.mapDistance(reached) / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
     drawRouteMap(c, w - 20 - 300 + 5, 60, 290, 418, course, { s: reached, next: passed }, t, { labels: 'all', size: 15 })
     return
   }
@@ -1799,6 +1803,78 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   warnings(c, w / 2, 24, view, t, 32, w - 40, 3)
 }
 
+/**
+ * Distance on a cut's caption (added by kaze): whole km from 10 km, one decimal from 1 km, hundreds of metres below.
+ * Rounded first, so 9.97 km reads 10 km and 960 m reads 1.0 km
+ */
+export function captionDistance(m: number): string {
+  const hundreds = Math.round(Math.max(0, m) / 100)
+  if (hundreds >= 100) return Math.round(hundreds / 10) + ' km'
+  if (hundreds >= 10) return (hundreds / 10).toFixed(1) + ' km'
+  return hundreds * 100 + ' m'
+}
+
+/**
+ * A cut (added by kaze), in place of the layout while the run stands still behind the veil: the caption counting
+ * down to the place ahead, its English name, and the route map with the car's mark sliding over the road skipped
+ * (the told distance from the cut's `from` to its `to`), the section after the cut lit and the place pulsing.
+ * Layouts (spec 4.5): PC the caption at about 20% of the height and the map in the middle; phones held sideways
+ * keep to 0.56w − 16 like the result (XRift's buttons top right); portrait keeps above 68% of the height (the
+ * joystick below); the VR dashboard a small caption and the map; the VR banner the caption alone, large.
+ */
+export function paintCut(c: Pen, B: Box, view: RunView, course: Course, t: number) {
+  const cut = view.cut
+  const data = cut ? course.cuts[cut.index] : undefined
+  if (!cut || !data) return
+  const { w, h, kind } = B
+  const d = data.from + (data.to - data.from) * cutSlide(cut)
+  const caption = '── ' + data.place + 'まで ' + captionDistance(course.mapDistance(data.at) - d) + ' ──'
+  const after = course.sectionAt(data.s)
+  const accent = after.look?.accent ?? cyan
+  const en = (x: number, y: number, size: number, max: number) => {
+    spaced(c, size * 0.25)
+    write(c, '▶▶ ' + data.en, x, y, size, accent, 'center', max)
+    c.letterSpacing = '0px'
+  }
+  const map = (x: number, y: number, mw: number, mh: number, size?: number) => {
+    frame(c, x, y, mw, mh, accent)
+    pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
+    const state = { s: data.s, d, next: view.next, section: after.id, target: data.at }
+    drawRouteMap(c, x + 5, y + 28, mw - 10, mh - 33, course, state, t, { view: 'route', labels: mw < 420 || mh < 300 ? 'current' : 'all', size })
+  }
+  c.save()
+  // The card comes up as the veil falls
+  c.globalAlpha *= ease(cut.age / cutTiming.out)
+  if (kind === 'banner') {
+    shine(c, caption, w / 2, h * 0.4, 64, white, 'center', w - 40, 16)
+    en(w / 2, h * 0.76, 26, w - 40)
+  } else if (kind === 'dash') {
+    frame(c, 4, 4, w - 8, h - 8, accent, 18, '#020c18e6')
+    shine(c, caption, w / 2, 46, 34, white, 'center', w - 60, 12)
+    en(w / 2, 84, 16, w - 60)
+    map((w - 600) / 2, 108, 600, h - 108 - 20, 15)
+  } else if (kind === 'portrait') {
+    const mw = w - 32
+    const top = B.top + 10
+    shine(c, caption, w / 2, top + 24, 36, white, 'center', mw, 12)
+    en(w / 2, top + 66, 17, mw)
+    const my = top + 96
+    map(16, my, mw, Math.max(120, h * 0.68 - my), 14)
+  } else {
+    const phone = kind === 'landscape'
+    // Phones held sideways: clear of XRift's buttons in the top-right corner (from about 78% of the width)
+    const pw = phone ? Math.min(w - 32, w * 0.56 - 16) : Math.min(w - 32, 1060)
+    const mw = phone ? pw : Math.min(760, w * 0.62)
+    const cy = h * (phone ? 0.16 : 0.17)
+    shine(c, caption, w / 2, cy, phone ? 40 : 44, white, 'center', pw, 14)
+    en(w / 2, cy + (phone ? 42 : 46), phone ? 17 : 18, pw)
+    const mh = h * (phone ? 0.58 : 0.5)
+    const my = phone ? h * 0.25 : (h - mh) / 2
+    map((w - mw) / 2, my, mw, mh, phone ? 13 : 15)
+  }
+  c.restore()
+}
+
 /** Pause (added by pause), per device: how to resume and how to go back. Only the PC has the Space key; elsewhere
  *  the pause comes from leaving the tab, and the action resumes (run.ts) */
 const pauseLines: Record<Layout, [resume: string, back: string]> = {
@@ -1849,6 +1925,8 @@ export function screenLayout(canvasWidth: number, canvasHeight: number): Layout 
 
 /** Seconds between repaints: faster while something on the HUD is animating */
 export function repaintGap(view: RunView, memo: Memo, t: number) {
+  // A cut's card moves all along (added by kaze)
+  if (view.cut) return 1 / 30
   if (ended(view.phase)) return t - memo.phaseAt < 2.6 ? 1 / 30 : 1 / 8
   const moving =
     view.phase === 'countdown' ||
@@ -1888,7 +1966,11 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   c.globalAlpha = 1
   remember(view, memo, t)
   const paused = !!view.paused && !ended(view.phase)
-  if (layout === 'dash') paintDash(c, B, view, course, memo, t)
+  // Behind a cut's veil (added by kaze) its card takes the place of every layout; the pause goes on top of it.
+  const cutting = !ended(view.phase) && cutFrozen(view.cut)
+  if (cutting) {
+    if (layout !== 'banner' || !paused) paintCut(c, B, view, course, t)
+  } else if (layout === 'dash') paintDash(c, B, view, course, memo, t)
   // The banner board hangs over the road: while paused it carries the pause alone.
   else if (layout === 'banner') {
     if (!paused) paintBoard(c, B, view, course, memo, t)

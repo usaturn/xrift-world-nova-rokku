@@ -5,6 +5,9 @@
 //   &end=<phase>         ending for ?hud and ?hud=result: goal (default), wrecked, busted, timeup or quit
 //   &t=<seconds>         freeze at this many seconds into the chosen part (for screenshots)
 //   &s=<meters>          where to stand on the course (default 1700)
+//   ?hud=cut&cut=<1-5>   a cut's card and veil (added by kaze), standing where that cut starts, in the race just after
+//                        GO; &a=<seconds> freezes it this far into the cut (else it plays in a loop). The whole script
+//                        (?hud) has no cut: its section change at 12 s is a border without one
 // The player stands still on the road; traffic moves relative to the fake speed and drives past.
 // The layout follows the device: use the DevTools device emulation (coarse pointer) for the phone layouts.
 import { useEffect, useMemo, useRef } from 'react'
@@ -17,10 +20,13 @@ import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
 import { CourseScene } from './CourseScene'
 import { course } from './course'
+import { CutVeil } from './CutVeil'
 import {
   arLayer,
   carSize,
   courseOrigin,
+  cutLength,
+  cutVeil,
   roadPoint,
   type Car,
   type CarKind,
@@ -40,7 +46,7 @@ const bustedAt = 31
 /** The real result stays until the player leaves it; the preview loops after this long */
 const resultLength = 12
 
-type State = 'all' | 'boarding' | 'countdown' | 'race' | 'fortress' | 'busted' | 'result'
+type State = 'all' | 'boarding' | 'countdown' | 'race' | 'fortress' | 'busted' | 'result' | 'cut'
 type Ending = Exclude<Phase, 'boarding' | 'countdown' | 'race'>
 
 function windowOf(state: State, end: number): [number, number] {
@@ -542,14 +548,18 @@ function FakeTraffic({ view }: { view: RunView }) {
   )
 }
 
-const states: State[] = ['boarding', 'countdown', 'race', 'fortress', 'busted', 'result']
+const states: State[] = ['boarding', 'countdown', 'race', 'fortress', 'busted', 'result', 'cut']
 const endings: Ending[] = ['goal', 'wrecked', 'busted', 'timeup', 'quit']
 
 export function HudPreview() {
   const query = new URLSearchParams(window.location.search)
   const asked = query.get('hud') as State | null
   const state: State = asked && states.includes(asked) ? asked : 'all'
-  const s0 = Number(query.get('s')) || 1700
+  // ?hud=cut: which cut (1-5) and how far into it
+  const cutIndex = state === 'cut' ? Math.min(course.cuts.length, Math.max(1, Number(query.get('cut')) || 1)) - 1 : -1
+  const cut = cutIndex >= 0 ? course.cuts[cutIndex] : undefined
+  const cutAge = query.has('a') ? Number(query.get('a')) : undefined
+  const s0 = cut ? cut.s : Number(query.get('s')) || 1700
   const freeze = query.has('t') ? Number(query.get('t')) : undefined
   const askedEnd = query.get('end') as Ending | null
   const ending: Ending = state === 'busted' ? 'busted' : askedEnd && endings.includes(askedEnd) ? askedEnd : 'goal'
@@ -584,7 +594,15 @@ export function HudPreview() {
   const spot = useMemo(() => new Vector3(), [])
   useFrame(({ clock, camera }) => {
     const [from, to] = span
-    run.advance(from + (freeze ?? clock.elapsedTime % (to - from)))
+    if (cut) {
+      // A moment into the race, before the script's events; the run stands in the section before the cut
+      run.advance(go + 1)
+      const { view } = run
+      const length = cutLength(cut)
+      view.section = course.sectionAt(cut.s - 0.01)
+      view.cut = { index: cutIndex, age: cutAge ?? clock.elapsedTime % (length + 0.8), length }
+      arLayer.value = view.signal * (1 - cutVeil(view.cut))
+    } else run.advance(from + (freeze ?? clock.elapsedTime % (to - from)))
     const t = clock.elapsedTime
     const tries = placed.current
     if (t < 60 && t - tries.last > 1) {
@@ -610,6 +628,7 @@ export function HudPreview() {
         {/* Stands in for the player's car group, so the VR boards can be checked with the emulator. */}
         <group position={[stand.p.x, stand.p.y, stand.p.z]} rotation-y={stand.yaw}>
           <ArDash view={run.view} course={course} />
+          <CutVeil view={run.view} />
         </group>
         <ArTags view={run.view} course={course} />
       </group>

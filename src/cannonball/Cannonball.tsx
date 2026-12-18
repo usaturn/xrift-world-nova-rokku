@@ -23,7 +23,7 @@ import {
   type SeatControlInput,
   type SeatOccupant,
 } from '@xrift/world-components'
-import { BackSide, Color, FogExp2, Vector3, type Group } from 'three'
+import { BackSide, Color, FogExp2, PerspectiveCamera, Vector3, type Group } from 'three'
 import type { PlayProps } from '../harpo/Harpo'
 import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
@@ -33,12 +33,13 @@ import { ArTags } from './ArTags'
 import { useDriveAudio } from './audio'
 import { course } from './course'
 import { CourseScene } from './CourseScene'
+import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue } from './run'
 import { Traffic } from './Traffic'
-import { arLayer, cockpit, courseOrigin, roadPoint, type Look, type RoadFrame } from './types'
+import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
 complete(course)
 
@@ -93,17 +94,40 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     cue.current = audio.cue
   }, [audio.cue])
   const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), devOptions()))
-  // Development: expose the run for browser checks.
+  // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
+  // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
+  // as a PNG data URL, so the cockpit can be checked in any direction without a headset.
   useEffect(() => {
     if (!import.meta.env.DEV) return
-    const dev = window as unknown as { cannonball?: typeof run; cannonballScene?: typeof scene }
+    const dev = window as unknown as {
+      cannonball?: typeof run
+      cannonballScene?: typeof scene
+      cannonballPeek?: (yawDeg: number, pitchDeg: number, eyeY?: number) => string
+    }
     dev.cannonball = run
     dev.cannonballScene = scene
+    dev.cannonballPeek = (yawDeg, pitchDeg, eyeY) => {
+      const group = car.current
+      if (!group) return ''
+      const main = camera instanceof PerspectiveCamera ? camera : null
+      const { width, height } = gl.domElement
+      const peek = new PerspectiveCamera(main?.fov ?? 70, width / Math.max(1, height), main?.near ?? 0.05, main?.far ?? 2000)
+      peek.rotation.order = 'YXZ'
+      peek.position.set(cockpit.eye[0], eyeY ?? cockpit.eye[1], cockpit.eye[2])
+      peek.rotation.set((pitchDeg * Math.PI) / 180, (yawDeg * Math.PI) / 180, 0)
+      group.add(peek)
+      peek.updateMatrixWorld(true)
+      gl.render(scene, peek)
+      const url = gl.domElement.toDataURL('image/png')
+      group.remove(peek)
+      return url
+    }
     return () => {
       delete dev.cannonball
       delete dev.cannonballScene
+      delete dev.cannonballPeek
     }
-  }, [run, scene])
+  }, [run, scene, camera, gl])
   // One seat per visitor: a seat somebody sits on is unusable on everyone else's client.
   const seatId = 'cannonball-' + (localUser?.id ?? 'local')
   const [seated, setSeated] = useState(false)
@@ -272,11 +296,15 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     const { view } = run
     const { frame, v, w, look } = scratch
     // Sky and fog follow the section (blended at the borders); thinner on nitro, dense in the tunnel.
+    // A cut (added by kaze): the run already stands in the next section, so the sky before it stays while the veil
+    // falls and changes once it is nearly dark.
+    const cut = view.cut
+    const dark = cut ? cutVeil(cut) : 0
     if (view.phase === 'boarding') {
       look.background = course.atmosphere.background
       look.fog = course.atmosphere.fog
       look.density = course.atmosphere.density
-    } else course.lookAt(Math.max(0, view.s), look)
+    } else course.lookAt(Math.max(0, cut && cut.age < cutTiming.out && dark <= 0.9 ? course.cuts[cut.index].s - 0.01 : view.s), look)
     const fortress = course.events.some((e) => e.kind === 'fortress' && view.s >= e.start && view.s <= e.end)
     const density = fortress ? 0.008 : look.density * (view.boosting ? 0.8 : 1)
     if (scene.fog instanceof FogExp2) {
@@ -284,7 +312,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       scene.fog.density = density
     }
     if (scene.background instanceof Color) scene.background.set(look.background)
-    arLayer.value = view.signal
+    arLayer.value = view.signal * (1 - dark)
 
     if (performance.now() - lastInput.current > inputStale) step(delta)
     // The action and the dev hooks may pause or resume too: keep the sound in step.
@@ -306,6 +334,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
         camera.getWorldPosition(w)
         car.current.worldToLocal(w)
         if (Math.abs(w.x) < 1.5 && w.y > 0.4 && w.y < 2 && Math.abs(w.z) < 1.5) cockpit.eye = [w.x, w.y, w.z]
+        if (import.meta.env.DEV) console.debug('cannonball eye', cockpit.eye.map((v) => v.toFixed(3)).join(' '))
       }
     }
 
@@ -383,6 +412,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
             </Interactable>
           )}
           <ArDash view={run.view} course={course} />
+          <CutVeil view={run.view} />
         </PlayerCar>
         <ArTags view={run.view} course={course} />
         {/* Hideout: the terminal back to the arcade (the floor and walls are CourseScene's Hideout) */}

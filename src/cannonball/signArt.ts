@@ -2,8 +2,7 @@
 // All text here is original to this world.
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 import { random } from '../build'
-import { marks } from './course'
-import type { GuideSign } from './types'
+import { gameName, type GuideSign } from './types'
 
 /** Corners in Batch.quad order: (l,b) (r,b) (r,t) (l,t) */
 export type UV = number[]
@@ -400,9 +399,13 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
         const arrow = exit && i === 0
         if (arrow) exitArrow(c, 52, y, 60, exit)
         c.fillStyle = '#ffffff'
+        // The distance first: the place name gets what is left of the row (it is wider now that distances run to 106 km)
+        c.font = `700 56px ${LATIN}`
+        const kmWidth = c.measureText(km).width
+        const x0 = arrow ? 90 : 34
         c.textAlign = 'left'
-        c.font = fit(c, place, arrow ? 250 : 300, 58, '700', JP)
-        c.fillText(place, arrow ? 90 : 34, y)
+        c.font = fit(c, place, Math.min(arrow ? 250 : 300, w - 34 - kmWidth - 18 - x0), 58, '700', JP)
+        c.fillText(place, x0, y)
         c.textAlign = 'right'
         c.font = `700 56px ${LATIN}`
         c.fillText(km, w - 34, y)
@@ -451,7 +454,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     c.lineWidth = 3
     c.strokeRect(6, 6, w - 12, h - 12)
     c0(c)
-    neonText(c, 'CANNONBALL MIDNIGHT ─ 操作', w / 2, 40, `900 34px ${JP}`, '#ff2bd6', '#ffe8fa', 8)
+    neonText(c, `${gameName.title} ─ 操作`, w / 2, 40, `900 34px ${JP}`, '#ff2bd6', '#ffe8fa', 8)
     const cols: [string, string[]][] = [
       ['PC', ['W 全開 / S ブレーキ', 'A・D 車線 / Shift ニトロ', 'クリック アクション', 'Space 一時停止', 'Backspace 降りる＝中断']],
       ['スマホ', ['スティック上 全開', 'スティック下 ブレーキ', 'スティック左右 車線', 'インタラクト アクション', 'ジャンプ 降りる＝中断']],
@@ -517,7 +520,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     }),
   )
 
-  // The tunnel's name plate over the portal, with its length from course.ts
+  // The tunnel's name plate over the portal (no length: inside, the told distance runs faster than the drive)
   const undersea = atlas.add(640, 140, (c, w, h) => {
     c.fillStyle = '#0e2440'
     c.fillRect(0, 0, w, h)
@@ -548,7 +551,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     c.fillStyle = '#fff'
     c.font = `800 58px ${JP}`
     c.fillText('館山海底トンネル', 376, h * 0.4)
-    const latin = `TATEYAMA UNDERSEA TUNNEL   L = ${marks.undersea[1] - marks.undersea[0]} m`
+    const latin = 'TATEYAMA UNDERSEA TUNNEL'
     c.font = fit(c, latin, 480, 24, '700', LATIN)
     c.fillText(latin, 376, h * 0.78)
   })

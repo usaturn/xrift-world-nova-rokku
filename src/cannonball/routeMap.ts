@@ -5,7 +5,7 @@
 // pins is placed linearly along the drawn line. The course follows the map in proportion, so the two stay close.
 // Pure canvas 2D drawing with no dependency on the HUD, so the storefront and posters can use it too.
 import { marks } from './course'
-import { areas, novaCentre, pins, routeLines, spurLines } from './routeGeo'
+import { areas, metresPerUnit, novaCentre, pins, roadArcs, routeLines, spurLines } from './routeGeo'
 import type { Course, SectionId } from './types'
 
 export type MapPen = CanvasRenderingContext2D
@@ -14,7 +14,7 @@ export type MapRect = { x: number; y: number; w: number; h: number }
 /** Crops of the map in map units. 'full' is the whole sheet (storefront); 'route' frames the road for small panels */
 export const mapViews = {
   full: { x: 0, y: 0, w: 2100, h: 1740 },
-  route: { x: 360, y: 300, w: 1290, h: 1260 },
+  route: { x: 200, y: 300, w: 1450, h: 1260 },
 } satisfies Record<string, MapRect>
 const sheet = mapViews.full
 
@@ -46,9 +46,9 @@ function polyline(points: readonly number[], close: boolean) {
   return p
 }
 
-/** Arc lengths of the road and its pins: no canvas needed */
+/** The road and its pins (routeGeo.ts roadArcs) with the legend's kinds of road: no canvas needed */
 function roadGeometry() {
-  const road: number[] = []
+  const { road, arcs, lineEnd, pinArc } = roadArcs()
   const kinds: Geo['kinds'] = []
   const legend: Record<keyof typeof routeLines, [string, boolean]> = {
     link: ['#ff80bb', true],
@@ -58,23 +58,11 @@ function roadGeometry() {
     afterTunnel: ['#49f4c9', false],
     toAirport: ['#49f4c9', false],
   }
-  const arcs: number[] = []
-  for (const [name, points] of Object.entries(routeLines) as [keyof typeof routeLines, readonly number[]][]) {
-    for (let i = road.length ? 2 : 0; i < points.length; i += 2) {
-      const n = road.length
-      arcs.push(n ? arcs[n / 2 - 1] + Math.hypot(points[i] - road[n - 2], points[i + 1] - road[n - 1]) : 0)
-      road.push(points[i], points[i + 1])
-    }
+  for (const name of Object.keys(routeLines) as (keyof typeof routeLines)[]) {
     const [color, dash] = legend[name]
     const last = kinds[kinds.length - 1]
-    if (last && last.color === color && last.dash === dash) last.end = arcs[arcs.length - 1]
-    else kinds.push({ end: arcs[arcs.length - 1], color, dash })
-  }
-  const pinArc = {} as Record<PinKey, number>
-  for (const [key, [px, py]] of Object.entries(pins) as [PinKey, readonly [number, number]][]) {
-    let found = -1
-    for (let i = 0; i < road.length && found < 0; i += 2) if (road[i] === px && road[i + 1] === py) found = i / 2
-    pinArc[key] = found >= 0 ? arcs[found] : NaN
+    if (last && last.color === color && last.dash === dash) last.end = lineEnd[name]
+    else kinds.push({ end: lineEnd[name], color, dash })
   }
   return { road, arcs, kinds, pinArc }
 }
@@ -130,6 +118,11 @@ function pinsOf(course: Course): Pinned {
     console.assert(out.s.length === list.length, 'routeMap: a pin has no distance on this course', out)
   }
   pinned.set(course, out)
+  // sectionEdge reads the pins, so it is checked once they are stored: the boundaries grow along the road
+  if (import.meta.env?.DEV) {
+    const edges = course.sections.map((sec) => sectionEdge(course, sec.start))
+    console.assert(edges.every((e, i) => !i || e >= edges[i - 1]) && sectionEdge(course, course.length) >= edges[edges.length - 1], 'routeMap: the section boundaries must grow along the road (sectionEdge)', edges)
+  }
   return out
 }
 
@@ -164,9 +157,19 @@ function spotAtArc(arc: number, out: MapSpot) {
   return out
 }
 
-/** Map position (map units) and heading (canvas radians: 0 east, + toward south) of course distance `s` */
+/** Map position (map units) and heading (canvas radians: 0 east, + toward south) of course distance `s`, by the told distance */
 export function routeSpot(course: Course, s: number, out: MapSpot = { x: 0, y: 0, angle: 0 }) {
-  return spotAtArc(mapArc(course, s), out)
+  return spotAtArc(course.mapDistance(s) / metresPerUnit, out)
+}
+
+/**
+ * Where the section boundary `b` lies on the map (map units): the pinned position, kept between the told distance just
+ * before and at `b`. A boundary with a cut falls inside the stretch the cut skips; one without sits on the told distance.
+ */
+export function sectionEdge(course: Course, b: number): number {
+  const lo = course.mapDistance(b - 0.001) / metresPerUnit,
+    hi = course.mapDistance(b) / metresPerUnit
+  return Math.min(hi, Math.max(lo, mapArc(course, b)))
 }
 
 const followed: MapRect = { x: 0, y: 0, w: 0, h: 0 }
@@ -174,11 +177,12 @@ const ahead: MapSpot = { x: 0, y: 0, angle: 0 },
   here: MapSpot = { x: 0, y: 0, angle: 0 }
 /**
  * A crop `width` map units wide that follows the player (portrait phones, the VR dashboard): centred between the
- * player and the road 500 m on, north up, kept inside the sheet. Fits a box w × h. Returns a shared object.
+ * player and the road 72 map units (4.3 km) on, north up, kept inside the sheet. Fits a box w × h. Returns a shared object.
  */
 export function followView(course: Course, s: number, w: number, h: number, width = 420): MapRect {
-  routeSpot(course, s, here)
-  routeSpot(course, Math.min(course.length, s + 500), ahead)
+  const d = course.mapDistance(s) / metresPerUnit
+  spotAtArc(d, here)
+  spotAtArc(Math.min(course.mapLength / metresPerUnit, d + 72), ahead)
   const vw = Math.min(width, sheet.w),
     vh = Math.min(sheet.h, (width * h) / Math.max(1, w))
   followed.w = vw
@@ -197,12 +201,16 @@ export type RouteMapState = {
   s?: number
   /** Distance painted as already driven; defaults to `s` */
   reached?: number
+  /** The told distance (m on the map's scale) of the car and the lit road, placed directly. Without it, from `s`/`reached` */
+  d?: number
   /** Index of the next DAK gate: earlier ones are drawn as passed */
   next?: number
   /** Section to highlight; defaults to the section at `s` */
   section?: SectionId
   /** Course distances of pursuing police cars */
   chasers?: number[]
+  /** Added by kaze: a place to pulse (course m; drawn at its told distance), e.g. what a cut's caption counts down to */
+  target?: number
 }
 
 export type RouteMapStyle = {
@@ -257,13 +265,12 @@ const places: Place[] = [
   { section: 'trunk', at: [1085, 820], align: 'left', kind: 'section' },
   { section: 'temple', at: [1058, 939], align: 'left', kind: 'section' },
   { section: 'undersea', at: [839, 1167], align: 'left', kind: 'section' },
-  { section: 'base', at: [540, 1262], align: 'left', kind: 'section' },
+  { section: 'base', name: '館山基地', at: [640, 1088], align: 'right', dy: -2.0, kind: 'section' },
+  { section: 'base', name: '水素プラント', at: [478, 1336], align: 'right', dy: -0.85, kind: 'section' },
   { section: 'airport', at: [470, 1470], align: 'left', kind: 'section' },
   { name: '公国正門', at: [969, 688], align: 'right', kind: 'landmark' },
   { name: 'フェスラー公国', at: [729, 777], align: 'center', kind: 'landmark' },
-  { name: '館山港', at: [563, 1085], align: 'right', kind: 'small' },
-  { name: '日本軍館山基地', at: [515, 1041], align: 'right', kind: 'small' },
-  { name: '水素プラント', at: [226, 1364], align: 'right', kind: 'small' },
+  { name: '館山港', at: [640, 1088], align: 'right', dy: -0.7, kind: 'small' },
   { name: '日本軍房総南駐屯地', at: [704, 1491], align: 'left', kind: 'small' },
   { name: '木更津湖', at: [1425, 256], align: 'center', kind: 'small' },
   { name: 'トーキョーN◎VA', at: [1780, 80], align: 'center', kind: 'minor' },
@@ -322,7 +329,8 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   const sx = (mx: number) => ox + mx * k,
     sy = (my: number) => oy + my * k
   const s = state.s
-  const reachedArc = mapArc(course, state.reached ?? s ?? -Infinity)
+  const litFrom = state.reached ?? s
+  const reachedArc = (state.d ?? (litFrom === undefined ? -Infinity : course.mapDistance(litFrom))) / metresPerUnit
   const current = state.section ?? (s !== undefined ? course.sectionAt(Math.max(0, Math.min(course.length, s))).id : undefined)
   const section = course.sections.find((sec) => sec.id === current)
   const accent = section?.look?.accent ?? '#3ef4ff'
@@ -464,12 +472,12 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (section) {
     c.save()
     c.globalAlpha *= 0.35 + 0.4 * pulse(t, 1.2)
-    roadLine(mapArc(course, section.start), mapArc(course, section.end), accent, 9)
+    roadLine(sectionEdge(course, section.start), sectionEdge(course, section.end), accent, 9)
     c.restore()
   }
   // 6. Section boundaries: short ticks across the road
   for (let i = 1; i < course.sections.length; i++) {
-    spotAtArc(mapArc(course, course.sections[i].start), spot)
+    spotAtArc(sectionEdge(course, course.sections[i].start), spot)
     const nx = -Math.sin(spot.angle),
       ny = Math.cos(spot.angle)
     c.strokeStyle = '#01060e'
@@ -484,7 +492,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (marks) {
     for (const e of course.events ?? []) {
       if (e.kind !== 'fortress') continue
-      roadLine(mapArc(course, e.start), mapArc(course, e.end), amber, 7, [1.5, 2.5])
+      roadLine(course.mapDistance(e.start) / metresPerUnit, course.mapDistance(e.end) / metresPerUnit, amber, 7, [1.5, 2.5])
       // Portal bars across the road at both ends
       for (const end of [e.start, e.end]) {
         routeSpot(course, end, spot)
@@ -583,7 +591,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       if (labels === 'current' && !lit) continue
       if (place.kind === 'minor' && !minor) continue
       if ((place.kind === 'landmark' || place.kind === 'small') && !roomy) continue
-      const name = place.section ? course.sections.find((sec) => sec.id === place.section)?.name : place.name
+      const name = place.name ?? (place.section ? course.sections.find((sec) => sec.id === place.section)?.name : undefined)
       if (!name) continue
       const small = place.kind === 'small' || place.kind === 'minor'
       const fontSize = small ? size * 0.82 : lit ? size * 1.12 : size
@@ -591,13 +599,19 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       c.font = 'bold ' + fontSize + 'px ' + font
       const tw = c.measureText(name).width
       const pad = 4
+      let plainLeft = 0,
+        plainLy = 0
       if (!place.section) {
         // Off the box, or over a name already placed: leave it out (section names are kept in the box instead)
         const ax = sx(place.at[0]),
           ay = sy(place.at[1])
         if (ax < x || ax > x + w || ay < y || ay > y + h) continue
         const left = place.align === 'center' ? ax - tw / 2 : place.align === 'right' ? ax - tw : ax
-        if (!claim(left, ay - fontSize * 0.6, tw, fontSize * 1.2)) continue
+        const ly = ay + (place.dy ?? 0) * fontSize
+        if (left < x + pad || left + tw > x + w - pad || ly < y + fontSize * 0.7 || ly > y + h - fontSize * 0.7) continue
+        if (!claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2)) continue
+        plainLeft = left
+        plainLy = ly
       }
       c.save()
       c.textBaseline = 'middle'
@@ -625,12 +639,16 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
         c.shadowBlur = lit ? 10 * glow : 0
         c.fillText(name, 0, 0)
       } else {
-        let left = sx(place.at[0])
-        if (place.align === 'center') left -= tw / 2
-        else if (place.align === 'right') left -= tw
-        left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
-        const ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + (place.dy ?? 0) * fontSize))
-        if (place.section) claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, true)
+        let left = plainLeft,
+          ly = plainLy
+        if (place.section) {
+          left = sx(place.at[0])
+          if (place.align === 'center') left -= tw / 2
+          else if (place.align === 'right') left -= tw
+          left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
+          ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + (place.dy ?? 0) * fontSize))
+          claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, true)
+        }
         c.textAlign = 'left'
         c.strokeText(name, left, ly)
         c.fillText(name, left, ly)
@@ -642,7 +660,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (state.chasers?.length) {
     const on = Math.floor(t * 3) % 2 === 0
     for (const cs of state.chasers) {
-      routeSpot(course, cs, spot)
+      spotAtArc(Math.max(0, (s !== undefined ? course.mapDistance(s) + (cs - s) : course.mapDistance(cs)) / metresPerUnit), spot)
       c.fillStyle = ink
       c.beginPath()
       c.arc(sx(spot.x), sy(spot.y), 5, 0, Math.PI * 2)
@@ -654,8 +672,39 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
     }
   }
 
-  if (s !== undefined) {
-    routeSpot(course, s, spot)
+  if (state.target !== undefined) {
+    // Under the player's mark: a dot and two rings spreading from it
+    routeSpot(course, state.target, spot)
+    const qx = sx(spot.x),
+      qy = sy(spot.y)
+    c.save()
+    const alpha = c.globalAlpha
+    c.strokeStyle = accent
+    c.lineWidth = 2
+    for (const lag of [0, 0.5]) {
+      const p = (t * 0.9 + lag) % 1
+      c.globalAlpha = alpha * 0.9 * (1 - p)
+      c.beginPath()
+      c.arc(qx, qy, 5 + p * 18, 0, Math.PI * 2)
+      c.stroke()
+    }
+    c.globalAlpha = alpha
+    c.fillStyle = ink
+    c.beginPath()
+    c.arc(qx, qy, 5.5, 0, Math.PI * 2)
+    c.fill()
+    c.fillStyle = accent
+    c.shadowColor = accent
+    c.shadowBlur = (6 + 6 * pulse(t, 1.8)) * glow
+    c.beginPath()
+    c.arc(qx, qy, 3.6, 0, Math.PI * 2)
+    c.fill()
+    c.restore()
+  }
+
+  if (s !== undefined || state.d !== undefined) {
+    if (state.d !== undefined) spotAtArc(state.d / metresPerUnit, spot)
+    else routeSpot(course, s as number, spot)
     const qx = sx(spot.x),
       qy = sy(spot.y)
     const p = (t * 1.1) % 1

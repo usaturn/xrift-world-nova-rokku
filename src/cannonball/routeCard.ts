@@ -15,6 +15,18 @@ const face = 'Arial, "Noto Sans JP", "IPAPGothic", "Yu Gothic", "Hiragino Sans",
 
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2)
 
+/** The course distance whose told distance (course.mapDistance, which never goes back) is `d` */
+function courseAt(course: Course, d: number): number {
+  let lo = 0,
+    hi = course.length
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (course.mapDistance(mid) < d) lo = mid
+    else hi = mid
+  }
+  return hi
+}
+
 /** Draw a bordered label, squeezed into `width`; returns the width it took */
 function label(c: CanvasRenderingContext2D, value: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign, width: number) {
   c.font = 'bold ' + size + 'px ' + face
@@ -81,15 +93,17 @@ export function paintRouteCard(
   // The map: the whole sheet, every place name; the car and the lit road run with `progress`.
   const areaY = y + head + pad * 0.4,
     areaH = h - head - foot - pad * 0.8
-  const s = progress === undefined ? undefined : ease(Math.min(1, Math.max(0, progress))) * course.length
-  drawRouteMap(c, x + pad * 0.5, areaY, w - pad, areaH, course, s === undefined ? {} : { s, reached: s }, t, {
+  // The car runs along the map at a steady pace (told distance d); the course distance only decides what is passed
+  const d = progress === undefined ? undefined : ease(Math.min(1, Math.max(0, progress))) * course.mapLength
+  const s = d === undefined ? undefined : courseAt(course, d)
+  drawRouteMap(c, x + pad * 0.5, areaY, w - pad, areaH, course, s === undefined ? {} : { s, reached: s, d }, t, {
     view: 'full',
     labels,
     size: Math.round(base * 0.8),
   })
 
   const last = course.sections[course.sections.length - 1]
-  const km = (course.length / 1000).toFixed(1) + ' km'
+  const km = (course.mapLength / 1000).toFixed(1) + ' km'
   c.fillStyle = rim + '88'
   c.fillRect(x + pad, y + h - foot, w - 2 * pad, Math.max(1, base * 0.08))
   ends(c, x + pad, y + h - foot * 0.48, w - 2 * pad, base, [km, base * 1.05, cyan], [

@@ -101,6 +101,8 @@ const hiss: Partial<Record<Cue, [BiquadFilterType, number, number, number, numbe
   takedown: ['lowpass', 2200, 250, 0.5, 0.3],
   wrecked: ['lowpass', 2000, 200, 1.2, 0.3],
   section: ['bandpass', 4000, 800, 0.12, 0.08],
+  // Added by kaze: the veil of a cut falls, a hiss sweeping down
+  cut: ['lowpass', 3600, 140, 0.5, 0.2],
 }
 
 // About +8 dB over the first mix (0.23): the music sat under the engine and wind
@@ -611,7 +613,8 @@ export function useDriveAudio(enabled: boolean) {
         box.duck = duck
         voices.bus.gain.gain.setTargetAtTime(duck, t, 0.3)
       }
-      voices.bus.filter.frequency.setTargetAtTime(view.signal < 0.5 ? 700 : 20000, t, 0.2)
+      // Muffled in the tunnel, and a little less behind a cut's veil (added by kaze); the music plays on
+      voices.bus.filter.frequency.setTargetAtTime(view.signal < 0.5 ? 700 : view.cut ? 900 : 20000, t, 0.2)
     },
     [box],
   )

@@ -10,6 +10,10 @@ import type { StarMode } from '../stars'
 /** Where course-local (0,0,0) sits inside the world group. Far from Rokku so neither sees the other. */
 export const courseOrigin: Point = [6000, 0, 0]
 
+/** The game's display name. The internal id stays 'cannonball'. No space in the title: the shop tab breaks the title
+ *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
+export const gameName = { title: '疾風（カゼ）になれ', subtitle: '～真夜中の強奪行～' } as const
+
 // ---------------------------------------------------------------------------
 // Constants that the rules (core) and the overlays (hud) must agree on
 // ---------------------------------------------------------------------------
@@ -88,7 +92,7 @@ export type GuideSign = { at: number; rows: [string, string][]; exit?: 'left' | 
 /** Security rank of an area. Scales the wanted level gained there and colors the HUD */
 export type Rank = 'red' | 'yellow' | 'green' | 'white'
 
-/** Sky, fog and HUD accent of a section. course.lookAt blends neighbours over ±150 m */
+/** Sky, fog and HUD accent of a section. course.lookAt blends neighbours over ±150 m (and switches at a cut) */
 export type Look = { background: string; fog: string; density: number; accent: string }
 
 export type Section = {
@@ -123,6 +127,56 @@ export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchli
  * For 'searchlight' the towers stand at start + 75 + 150k (k = 0, 1, ...) while < end.
  */
 export type CourseEvent = { kind: EventKind; start: number; end: number }
+
+/** A cut: where the told distance jumps over the map between two stretches of the course */
+export type Cut = {
+  /** Course distance (m) where the run stops for the cut */
+  s: number
+  /** The place the caption counts down to, in Japanese and English, and its course distance (m) */
+  place: string
+  en: string
+  at: number
+  /** Told distance (m) just before and just after the cut */
+  from: number
+  to: number
+}
+
+/**
+ * Added by kaze: a cut while it plays (RunView.cut). `index` into course.cuts, seconds since it began and its length.
+ * The run stands still behind the veil until `length - cutTiming.fade`, then drives on while the veil lifts.
+ */
+export type CutView = { index: number; age: number; length: number }
+
+/**
+ * Timing of a cut (s): the veil falls over `out`; the car's mark slides on the map until `settle` before the veil
+ * lifts over the last `fade`. The length runs from `base` plus `perKm` per km skipped, kept to [shortest, longest]
+ */
+export const cutTiming = { out: 0.3, settle: 0.2, fade: 0.4, base: 1.4, perKm: 0.03, shortest: 1.6, longest: 2.6 } as const
+
+/** Seconds a cut plays: longer for more road skipped */
+export function cutLength(cut: Cut): number {
+  const { base, perKm, shortest, longest } = cutTiming
+  return Math.min(longest, Math.max(shortest, base + (perKm * (cut.to - cut.from)) / 1000))
+}
+
+/** Darkness of the veil 0..1: falls over `out`, holds, lifts over the last `fade` */
+export function cutVeil(cut: CutView): number {
+  const { out, fade } = cutTiming
+  return Math.max(0, Math.min(1, cut.age / out, (cut.length - cut.age) / fade))
+}
+
+/** Behind the veil: the run stands still (clock, position, traffic, cash, heat) and the action does nothing */
+export function cutFrozen(cut: CutView | null | undefined): boolean {
+  return !!cut && cut.age < cut.length - cutTiming.fade
+}
+
+/** How far the car's mark has slid from the told distance before the cut to the one after, 0..1 (ease in and out) */
+export function cutSlide(cut: CutView): number {
+  const { out, settle, fade } = cutTiming
+  const span = cut.length - fade - settle - out
+  const p = span > 0 ? Math.max(0, Math.min(1, (cut.age - out) / span)) : cut.age >= out ? 1 : 0
+  return p * p * (3 - 2 * p)
+}
 
 export interface Course {
   /** Total centerline length (m), from the start line (s = 0) to the goal at the airport */
@@ -160,6 +214,16 @@ export interface Course {
   garage: { s: number; x: number }
   /** Blended look at s, written into `out` and returned */
   lookAt(s: number, out: Look): Look
+  /**
+   * Told distance (m on the wide-area map's scale, about 106 km in all) at course distance s, clamped to
+   * [0, length]: what the signs, the nav and the results show. Runs at the course's pace inside the stretches, jumps
+   * at the cuts and never decreases
+   */
+  mapDistance(s: number): number
+  /** Told distance of the goal: the drawn road's whole length (m) */
+  mapLength: number
+  /** Where the told distance jumps, in order of s */
+  cuts: Cut[]
 }
 
 /** Course-local position of (s, lateral x) plus height above the road surface. Works on [-pre, length + post] */
@@ -438,4 +502,6 @@ export interface RunView {
   limits?: GangView | null
   /** Added by shinsei: the 新星狂走會 event, or null */
   shinsei?: CrewView | null
+  /** Added by kaze: the cut playing between two stretches of the course (blackout, caption, route map), or null */
+  cut?: CutView | null
 }

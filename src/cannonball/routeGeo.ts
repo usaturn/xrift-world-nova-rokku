@@ -1,6 +1,11 @@
 // Geography of the wide-area route map: coordinates from NOVA-Boso.svg (viewBox 0 0 2100 1740), so map units
 // are the SVG's (x east, y south). Curves are flattened to polylines and rounded to whole units; each array is
 // [x0, y0, x1, y1, ...]. Coordinates only: no text of the setting documents. Drawn by routeMap.ts.
+// Scale: 1 map unit ≈ 60 m (the reference image's scale bar: 12 km ≈ 200 units), so the drawn road is about 106 km.
+// course.ts turns course distances into distances on this scale (roadArcs, metresPerUnit), so this file imports nothing.
+
+/** Metres per map unit (the reference image's scale bar) */
+export const metresPerUnit = 60
 
 /** The course road in driving order, one polyline per kind of road (the legend's colours) */
 export const routeLines = {
@@ -45,6 +50,11 @@ export const pins = {
   link: [1355, 417],
   /** The branch for the principality's gate (marks.junction) */
   junction: [1061, 807],
+  /**
+   * Temple Float (marks.temple.s): the road vertex nearest the centre of areas.temple. Only course.ts pins it (the
+   * told distance); routeMap.ts keeps its own list without it
+   */
+  temple: [967, 923],
   /** The undersea tunnel's portals (the fortress event's start and end) */
   tunnelIn: [716, 1088],
   tunnelOut: [640, 1121],
@@ -52,6 +62,39 @@ export const pins = {
   plant: [515, 1336],
   goal: [423, 1497],
 } as const
+
+let joined: ReturnType<typeof roadArcs> | null = null
+/**
+ * The course road: routeLines joined in order as flat [x, y, ...], the arc length (map units) at each vertex, the arc
+ * where each line ends and the arc of each pin (NaN for a pin that is not a vertex of the road). No canvas needed.
+ * Built on the first call; later calls return the same object.
+ */
+export function roadArcs(): {
+  road: number[]
+  arcs: number[]
+  lineEnd: Record<keyof typeof routeLines, number>
+  pinArc: Record<keyof typeof pins, number>
+} {
+  if (joined) return joined
+  const road: number[] = [],
+    arcs: number[] = []
+  const lineEnd = {} as Record<keyof typeof routeLines, number>
+  for (const [name, points] of Object.entries(routeLines) as [keyof typeof routeLines, readonly number[]][]) {
+    for (let i = road.length ? 2 : 0; i < points.length; i += 2) {
+      const n = road.length
+      arcs.push(n ? arcs[n / 2 - 1] + Math.hypot(points[i] - road[n - 2], points[i + 1] - road[n - 1]) : 0)
+      road.push(points[i], points[i + 1])
+    }
+    lineEnd[name] = arcs[arcs.length - 1]
+  }
+  const pinArc = {} as Record<keyof typeof pins, number>
+  for (const [key, [px, py]] of Object.entries(pins) as [keyof typeof pins, readonly [number, number]][]) {
+    let found = -1
+    for (let i = 0; i < road.length && found < 0; i += 2) if (road[i] === px && road[i + 1] === py) found = i / 2
+    pinArc[key] = found >= 0 ? arcs[found] : NaN
+  }
+  return (joined = { road, arcs, lineEnd, pinArc })
+}
 
 /** Centre of N◎VA's ring roads */
 export const novaCentre = [1765, 249] as const

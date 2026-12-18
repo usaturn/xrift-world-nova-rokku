@@ -8,6 +8,8 @@ import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
   carSize,
+  cutFrozen,
+  cutLength,
   reach,
   sideGap,
   type ActionHint,
@@ -71,6 +73,8 @@ export type Cue =
   | 'call'
   | 'slam'
   | 'boss'
+  // Added by kaze: a cut begins (the veil falls)
+  | 'cut'
 
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
@@ -107,8 +111,9 @@ export const tuning = {
   damageSlow: 0.15,
   /** Every hit is scaled by this: the body wore out too fast at 1 */
   damageScale: 0.5,
-  /** Body repaired at each DAK gate */
-  dakRepair: 0.2,
+  /** Body repaired at a DAK gate: `amount` for a transfer of `standard` C (× payoutScale), in proportion, at most `max`.
+   *  Nothing is repaired when nothing is held */
+  dakRepair: { standard: 40, amount: 0.4, max: 1 },
   countdown: 3,
   /** The result stays until the player stands up (PC Backspace, mobile jump, VR A: at once) or clicks (mobile interact,
    *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
@@ -302,6 +307,13 @@ const zones: Record<SectionId, Zone> = {
   undersea: { density: 20, pace: 1, mix: mix(2, 3, 1, 4, 0, 0), patrol: 1, army: false, late: true, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
   base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2, army: true, late: true, rush: false, skins: { tanker: 0.3, mtruck: 0.4 }, barricade: 'apc' },
   airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
+}
+
+/** Body repaired at a DAK gate for `held` C transferred: proportional, capped by the damage and `dakRepair.max`; 0 if nothing is held */
+export function dakRepairFor(held: number, damage: number) {
+  if (held <= 0) return 0
+  const { standard, amount, max } = tuning.dakRepair
+  return Math.min(damage, max, (amount * held) / (standard * tuning.payoutScale))
 }
 
 /** Who parks across a roadblock at s (Hazards.tsx) */
@@ -616,8 +628,11 @@ export function createRun(
     stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
     limits: null,
     shinsei: null,
+    cut: null,
   }
   let skipped = false
+  /** Added by kaze: index into course.cuts of the next cut ahead (cuts.length once all are behind) */
+  let nextCut = 0
   const run: Run = {
     view,
     cars,
@@ -1757,7 +1772,7 @@ export function createRun(
   function hint(): ActionHint {
     // The result screen: back to the arcade, once the run's last taps can no longer land here.
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
-    if (view.phase !== 'race') return 'none'
+    if (view.phase !== 'race' || cutFrozen(view.cut)) return 'none'
     if (tetherable()) return 'tether'
     // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
     if (jammable() && !(breakthrough && boxed())) return 'jam'
@@ -1799,6 +1814,8 @@ export function createRun(
   function action() {
     // While paused the action only resumes: the same tap must not also fire nitro or miss a tether.
     if (run.paused) return togglePause()
+    // Behind a cut's veil it does nothing: taps held through it must not fire a tether or nitro on resuming.
+    if (cutFrozen(view.cut)) return
     const kind = hint()
     if (kind === 'skip') {
       skipped = true
@@ -2151,6 +2168,16 @@ export function createRun(
 
   function riding(car: Vehicle) {
     return car.active && car.role === 'limits' && car.job >= 0
+  }
+
+  /** Added by kaze: a hound in pursuit, a LIMITS car or a 新星狂走會 rider on the player within 150 m */
+  function chased() {
+    return cars.some(
+      (car) =>
+        car.active &&
+        Math.abs(car.s - view.s) <= 150 &&
+        (car.role === 'pursuit' || riding(car) || (car.role === 'shinsei' && car.job >= 0)),
+    )
   }
 
   /** The side of the player with room for a car alongside, keeping `side` when it still fits */
@@ -3160,6 +3187,9 @@ export function createRun(
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
       view.section = course.sectionAt(from)
+      // The cuts at or before the start are behind the run: a start on a section's first metre shows none there.
+      nextCut = course.cuts.findIndex((c) => c.s > from)
+      if (nextCut < 0) nextCut = course.cuts.length
       for (const event of events) if (event.end < from || (event.kind !== 'roadblock' && event.start < from)) event.state = 9
       fill(from)
     }
@@ -3181,6 +3211,8 @@ export function createRun(
   }
 
   function end(reason: Phase) {
+    // A quit or a stand-up behind a cut's veil: the result comes up at once.
+    view.cut = null
     if (run.ended >= 0) return
     // Quitting from the pause: the result is not paused.
     run.paused = false
@@ -3278,6 +3310,14 @@ export function createRun(
       } else if (level >= 2) chatter('reiHeat')
     } else if (level === 0 && lastLevel > 0 && spoken.has('reiFirst')) chatter('reiLost')
     lastLevel = level
+    // A cut (added by kaze): the run stops here for the blackout. The rest of the frame waits, so the new section's
+    // banner, its sound and its line come on the first frame after it (view.section still holds the old one).
+    if (nextCut < course.cuts.length && view.s >= course.cuts[nextCut].s && run.ended < 0) {
+      view.cut = { index: nextCut, age: 0, length: cutLength(course.cuts[nextCut]) }
+      nextCut++
+      emit('cut')
+      return
+    }
     const section = course.sectionAt(view.s)
     if (section !== view.section) {
       view.section = section
@@ -3299,11 +3339,13 @@ export function createRun(
       popup('checkpoint', `+${checkpoint.bonus} EXTEND`, 'DAK')
       const held = view.cash - view.sent
       if (held > 0) {
+        const repair = dakRepairFor(held, view.damage)
         view.sent = view.cash
-        popup('bonus', `送金 +${held} C`, 'DAK TRANSFER')
+        view.damage -= repair
+        const percent = Math.round(repair * 100)
+        popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `DAK TRANSFER  修理 +${percent}%` : 'DAK TRANSFER')
         chatter('dak')
       } else chatter('dakTime')
-      view.damage = Math.max(0, view.damage - tuning.dakRepair)
       gainNitro(0.1)
       emit('checkpoint')
       view.next++
@@ -3445,6 +3487,17 @@ export function createRun(
     // Paused: no time passes, and none is owed on resuming.
     if (run.paused) return
     const dt = clamp(rawDt, 0, 0.05)
+    // Behind a cut's veil (added by kaze) nothing moves, the clock, the popups and the comms log neither; the run
+    // drives on as the veil starts to lift.
+    const cut = view.cut
+    if (cut) {
+      const held = cutFrozen(cut)
+      cut.age += dt
+      if (cutFrozen(cut)) return
+      // Driving on: a pursuer still close gets a line, so it reads as having chased the car over the road skipped.
+      if (held && chased()) chatter('cutChase')
+      if (cut.age >= cut.length) view.cut = null
+    }
     run.t += dt
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()
