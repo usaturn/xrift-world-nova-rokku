@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { Interactable, LAYERS, useXRift } from '@xrift/world-components'
 import { CanvasTexture, Color, Euler, Raycaster, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Group, type Mesh, type MeshBasicMaterial, type Object3D } from 'three'
-import { starTotal, type StarMode } from '../stars'
+import type { StarMode } from '../stars'
 import { Batch, side } from '../build'
 import { course } from '../cannonball/course'
 import { paintRouteCard } from '../cannonball/routeCard'
@@ -122,8 +122,6 @@ type Props = {
   games: readonly Game[]
   index: number
   choose: (index: number) => void
-  /** Lit stars of the selected game's guard artist */
-  guarded: number
   mode: StarMode
   scores: Score[]
   bank: number
@@ -132,7 +130,7 @@ type Props = {
   z: number
 }
 
-export function Launcher({ games, index, choose, guarded, mode, scores, bank, sound, start, z }: Props) {
+export function Launcher({ games, index, choose, mode, scores, bank, sound, start, z }: Props) {
   const game = games[index]
   const theme = game.theme
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)
@@ -167,7 +165,6 @@ export function Launcher({ games, index, choose, guarded, mode, scores, bank, so
             scores,
             bank,
             portrait,
-            { name: game.guard.artist, count: guarded, total: starTotal(game.guard.artist) },
             mode,
             games,
             games.map((entry) => textures[urls.indexOf(baseUrl + entry.art)]?.image as Picture | undefined),
@@ -180,7 +177,7 @@ export function Launcher({ games, index, choose, guarded, mode, scores, bank, so
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, guarded, mode, guide, shown, games, index, textures, urls, baseUrl])
+  }, [game, art, shopName, scores, bank, portrait, mode, guide, shown, games, index, textures, urls, baseUrl])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])

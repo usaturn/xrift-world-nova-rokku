@@ -6,7 +6,7 @@ import * as T from 'three'
 import { course } from './course'
 import { useModel } from './models'
 import type { Loot as Fling, Run } from './run'
-import { carSize, roadPoint, type RoadFrame } from './types'
+import { carSize, cutFrozen, roadPoint, type RoadFrame } from './types'
 
 const pool = { cash: 28, case: 10 }
 const flight = 0.5
@@ -37,7 +37,8 @@ export function Loot({ run }: { run: Run }) {
 
   useFrame((_, delta) => {
     const { view } = run
-    const dt = Math.min(delta, 0.05)
+    // Paused (added by pause) or behind a cut's veil: the pieces hang where they are.
+    const dt = run.paused || cutFrozen(view.cut) ? 0 : Math.min(delta, 0.05)
     // Launch new pieces from the car they were taken from.
     for (const fling of run.loot) {
       if (fling.id <= state.seen) continue

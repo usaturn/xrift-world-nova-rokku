@@ -195,7 +195,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   }, [])
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, away, guard, arcade } = useHarpo(sound, position, scale, lit)
+  const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position
@@ -296,7 +296,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
           </group>
         )}
       </group>
-      <StarLights lit={lit} guard={guard} />
+      <StarLights lit={lit} />
       <Contact geometry={city.contact} />
       {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>

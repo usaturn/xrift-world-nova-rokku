@@ -1,6 +1,6 @@
 // VR boards for Cannonball, mounted as a child of the player's car group so they ride with the seat:
 //   a dashboard (0.8 × 0.4 m) just below the line of sight, tilted toward the eye, with the instruments,
-//   wallet, wanted level, action hint, radio and a small radar;
+//   wallet, wanted level, action hint, comms log and a small radar;
 //   a banner (4 × 1 m) nine meters ahead for section names, the countdown, warnings and the result.
 // Outside XR it renders nothing: ArHud covers screens.
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'

@@ -5,8 +5,13 @@
 // Layouts: 'pc', 'landscape' (phone held sideways), 'portrait', and the two VR boards 'dash' and 'banner'.
 // Everything is drawn in virtual units (900 tall on wide screens, 760 wide on tall ones); paintHud scales the pen.
 import { coins } from '../harpo/wallet'
+import { cannonballModeInfo, invincibleInfo, isCannonballMode } from '../stars'
 import {
   carSize,
+  cutFrozen,
+  cutSlide,
+  cutTiming,
+  gameName,
   type Car,
   type CarKind,
   type Course,
@@ -16,6 +21,7 @@ import {
   type Rank,
   type RoadFrame,
   type RunView,
+  type Side,
 } from './types'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
@@ -72,6 +78,8 @@ export const popupColors: Record<PopupKind, string> = {
   jackpot: gold,
   miss: steel,
   steal: red,
+  // Drawn in the run's mode colour (modeOf); this is only the fallback
+  mode: gold,
 }
 
 // ---------------------------------------------------------------------------
@@ -408,7 +416,7 @@ export function glitchLevel(view: RunView, memo: Memo, t: number) {
 // Pieces shared by the layouts
 // ---------------------------------------------------------------------------
 
-type Box = { kind: Layout; w: number; h: number; top: number }
+export type Box = { kind: Layout; w: number; h: number; top: number }
 
 function rollRow(c: Pen, rolls: Roll[], total: number, x: number, y: number, cell: number, size: number, t: number, color: string, glowAt = -9, glowIndex = -1) {
   const values = Object.values(coins(total))
@@ -547,7 +555,7 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   const cps = course.checkpoints ?? []
   const next = view.next ?? 0
   const cp = cps[next]
-  const label = cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.length - view.s))
+  const label = cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
   shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
 }
 
@@ -720,27 +728,64 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
   c.fill()
 }
 
-function radio(c: Pen, x: number, y: number, w: number, view: RunView, size = 17) {
-  const r = view.radio
-  if (!r || r.age > 4.2) return
-  c.save()
-  c.globalAlpha *= clamp01(r.age / 0.2) * (1 - clamp01((r.age - 3.8) / 0.4))
+/**
+ * Speaker colors of the comms log. The crew speaks in the section's accent; Black Hound in blue, LIMITS in their acid
+ * (limitsArt), 新星狂走會 in crimson (shinseiArt), the traffic's drivers in pale grey
+ */
+const sideColors: Record<Exclude<Side, 'crew'>, string> = {
+  hound: '#6aa8ff',
+  limits: '#b6ff1f',
+  shinsei: '#ff2e55',
+  civilian: '#c9d3dc',
+  other: '#9fe0d0',
+}
+
+/** Height of a comms log panel of `rows` lines (see feed) */
+function feedHeight(rows: number, size: number, stacked: boolean) {
+  return rows * (stacked ? size * 2.45 : size * 1.5) + size * 0.9
+}
+
+/**
+ * The comms log (view.feed): its newest `rows` lines in a panel of fixed size with its top-left at (x, y), the newest
+ * at the bottom and the older ones dimmed; the newest types itself out. `stacked`: the speaker above the line (narrow
+ * panels), else before it on the same row. Nothing while the log is empty.
+ */
+function feed(c: Pen, x: number, y: number, w: number, rows: number, view: RunView, size: number, stacked: boolean) {
+  const shown = (view.feed ?? []).slice(-rows)
+  if (!shown.length) return
+  const life = tuning.feed.life
+  const fade = (age: number) => clamp01(age / 0.2) * (1 - clamp01((age - (life - 0.6)) / 0.6))
+  const panel = Math.max(...shown.map((line) => fade(line.age)))
+  if (panel <= 0) return
   const accent = accentOf(view)
-  setFont(c, size)
-  const shown = Array.from(r.text)
-    .slice(0, Math.ceil(r.age * 28))
-    .join('')
-  const body = '「' + shown + (shown.length < r.text.length ? '▌' : '」')
-  setFont(c, size * 0.8)
-  const ww = c.measureText(r.who).width
-  setFont(c, size)
-  const width = Math.min(w, ww + c.measureText('「' + r.text + '」').width + 46)
-  frame(c, x, y - 17, width, 34, accent, 8)
-  c.fillStyle = accent
-  c.fillRect(x + 6, y - 11, 3, 22)
-  write(c, r.who, x + 16, y, size * 0.8, accent)
-  write(c, body, x + 24 + ww, y, size, white, 'left', width - ww - 32)
+  const rowH = stacked ? size * 2.45 : size * 1.5
+  const pad = size * 0.45
+  c.save()
+  c.globalAlpha *= panel
+  frame(c, x, y, w, feedHeight(rows, size, stacked), accent, 8, '#020f1fb0')
   c.restore()
+  shown.forEach((line, i) => {
+    const top = y + pad + (rows - shown.length + i) * rowH
+    const newest = i === shown.length - 1
+    const color = line.side === 'crew' ? accent : sideColors[line.side]
+    const chars = Array.from(line.text)
+    const typed = Math.ceil(line.age * 28)
+    const body = typed < chars.length ? chars.slice(0, typed).join('') + '▌' : line.text
+    c.save()
+    c.globalAlpha *= fade(line.age) * (newest ? 1 : 0.55)
+    c.fillStyle = color
+    c.fillRect(x + 8, top + rowH * 0.16, 3, rowH * 0.68)
+    if (stacked) {
+      write(c, line.who, x + 18, top + size * 0.62, size * 0.74, color, 'left', w - 30)
+      write(c, body, x + 18, top + size * 1.7, size, white, 'left', w - 30)
+    } else {
+      setFont(c, size * 0.8)
+      const ww = Math.min(c.measureText(line.who).width, w * 0.34)
+      write(c, line.who, x + 18, top + rowH / 2, size * 0.8, color, 'left', ww)
+      write(c, body, x + 28 + ww, top + rowH / 2, size, white, 'left', w - ww - 40)
+    }
+    c.restore()
+  })
 }
 
 /** Speed and tachometer arc; nitro (3 cells, aqua while burning) and body arcs on either side */
@@ -855,21 +900,63 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   shine(c, label, cx, y, size, color, 'center', undefined, 6)
 }
 
+/** The run's star mode for the HUD: a hidden mode's name and colour, or invincibility's; null in a plain run */
+function modeOf(view: RunView) {
+  if (view.mode === 'invincible') return invincibleInfo
+  return isCannonballMode(view.mode) ? cannonballModeInfo[view.mode] : null
+}
+
+/**
+ * "MODE 強行突破" in the mode's colour, in a small frame starting at x (or centred on it), its middle at cy. Nothing in
+ * a plain run. The layouts draw it outside ar(): it stays in the tunnel.
+ */
+function modeChip(c: Pen, x: number, cy: number, view: RunView, size: number, align: 'left' | 'center' = 'left') {
+  const info = modeOf(view)
+  if (!info) return
+  const small = size * 0.72
+  setFont(c, small)
+  spaced(c, 1.6)
+  const tagW = c.measureText('MODE').width
+  c.letterSpacing = '0px'
+  setFont(c, size)
+  const nameW = c.measureText(info.name).width
+  const pad = size * 0.8
+  const gap = size * 0.55
+  const w = pad + tagW + gap + nameW + pad
+  const h = size * 1.75
+  const left = align === 'center' ? x - w / 2 : x
+  frame(c, left, cy - h / 2, w, h, info.color, Math.round(h * 0.3), '#020f1fd8')
+  setFont(c, small)
+  spaced(c, 1.6)
+  c.textAlign = 'left'
+  c.textBaseline = 'middle'
+  c.fillStyle = info.color
+  c.fillText('MODE', left + pad, cy + 1)
+  c.letterSpacing = '0px'
+  shine(c, info.name, left + pad + tagW + gap, cy, size, info.color, 'left', undefined, 8)
+}
+
 function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, size = 26) {
-  const list: Popup[] = []
+  // The newest mark of a hidden mode keeps the top row while it lasts: the snatches and tethers that fire it come
+  // with popups of their own, which would push it out at once.
+  let pinned: Popup | undefined
+  for (const p of view.popups) if (p.kind === 'mode' && p.age <= 2.6) pinned = p
+  const list: Popup[] = pinned ? [pinned] : []
   for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
     const p = view.popups[i]
-    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.age > 2.6) continue
+    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.age > 2.6 || p === pinned) continue
     list.push(p)
   }
   let yy = y
   for (const p of list) {
     const big = p.kind === 'jackpot' || p.kind === 'takedown' || p.kind === 'crash' || p.kind === 'perfect'
-    const s = (big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
+    // A hidden mode's mark (《突破》 and the rest): larger still, in the mode's colour
+    const mark = p.kind === 'mode'
+    const s = (mark ? size * 1.5 : big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
     c.save()
     c.globalAlpha *= 1 - clamp01((p.age - 2) / 0.6)
-    const color = popupColors[p.kind]
-    shine(c, p.text, cx, yy, s, color, 'center', undefined, big ? 18 : 10, true)
+    const color = mark ? (modeOf(view)?.color ?? popupColors.mode) : popupColors[p.kind]
+    shine(c, p.text, cx, yy, s, color, 'center', undefined, big || mark ? 18 : 10, true)
     if (p.sub) write(c, p.sub, cx, yy + s * 0.72, size * 0.55, '#dff6ffcc', 'center')
     c.restore()
     yy += s * (p.sub ? 1.5 : 1.15)
@@ -1159,8 +1246,10 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
   }
 }
 
-function quitNote(c: Pen, x: number, y: number, align: CanvasTextAlign = 'left') {
-  write(c, 'ジャンプで降車＝中断（手持ち半分）', x, y, 13, '#dff6ff99', align)
+/** The way out of a run, per device (PC: Backspace; Space pauses instead of standing up) */
+function quitNote(c: Pen, x: number, y: number, kind: Layout, align: CanvasTextAlign = 'left') {
+  const note = kind === 'pc' ? 'SPACE 一時停止 ／ BACKSPACE で降車＝中断（手持ち半分）' : 'ジャンプで降車＝中断（手持ち半分）'
+  write(c, note, x, y, 13, '#dff6ff99', align)
 }
 
 /** Speed lines, the heat strobe (red/blue at 1 Hz), the last-5-seconds red edge and the hit flash */
@@ -1264,18 +1353,18 @@ function flatline(c: Pen, x: number, y: number, w: number, a: number) {
   c.stroke()
 }
 
-/** Leaving the result, per device: the seat's stand-up works at once; the click / interact button / trigger once
- *  run.ts takes it (view.action 'skip', 2 s after the ending), so that part is dimmed until then. On phones the
- *  platform's interact button is the click (tapping the screen only looks around) */
+/** Leaving the result, per device: Backspace (PC) and the seat's stand-up work at once; the click / interact
+ *  button / trigger once run.ts takes it (view.action 'skip', 2 s after the ending), so that part is dimmed until
+ *  then. On phones the platform's interact button is the click (tapping the screen only looks around) */
 const backKeys: Record<Layout, [key: string, alt: string]> = {
-  pc: ['SPACE', 'クリック'],
+  pc: ['BACKSPACE', 'クリック'],
   landscape: ['ジャンプ', 'インタラクト'],
   portrait: ['ジャンプ', 'インタラクト'],
   dash: ['A ボタン', 'トリガー'],
   banner: ['A ボタン', 'トリガー'],
 }
 
-/** "[SPACE] で店頭に戻る ／クリックでも可" in a blinking frame, centered on (cx, cy), at most maxW wide */
+/** "[BACKSPACE] で店頭に戻る ／クリックでも可" in a blinking frame, centered on (cx, cy), at most maxW wide */
 function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView, t: number, size = 26, maxW = Infinity) {
   const [key, alt] = backKeys[kind]
   const rest = 'で店頭に戻る'
@@ -1351,7 +1440,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, 'CANNONBALL MIDNIGHT  //  RUN REPORT', w / 2, y + 26, 13, steel, 'center')
+  write(c, `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
@@ -1398,7 +1487,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
 
   const stats = view.stats
   const counts: [string, string][] = [
-    ['距離', ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
+    ['距離', (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km'],
     ['かすめ取り', String(stats?.skims ?? r?.snatches ?? 0)],
     ['テザー', String(stats?.tethers ?? 0)],
     ['ニューロ', String(stats?.neuro ?? 0)],
@@ -1436,7 +1525,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.save()
   c.globalAlpha *= ease((a - 1.1) / 0.4)
   frame(c, mx, my, mw, mh, color, 12, '#020c18c0')
-  pair(c, '到達点', 'REACHED ' + ((r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
+  pair(c, '到達点', 'REACHED ' + (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
   const reached = Math.min(course.length, r?.distance ?? view.s)
   const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
   drawRouteMap(c, mx + 5, my + 28, mw - 10, mh - 33, course, { s: reached, next: passed }, t, { labels: 'all', size: portrait ? 13 : 14 })
@@ -1499,6 +1588,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     clock(c, 16 + third / 2, y + 18, view, t, tone, 34)
     shine(c, String(Math.round(view.speed * 3.6)), 16 + third * 1.5, y + 48, 40, signal < 0.5 ? amber : white, 'center', undefined, 8, true)
     write(c, 'km/h', 16 + third * 1.5, y + 80, 13, tone, 'center')
+    // The run's mode over the speed
+    modeChip(c, 16 + third * 1.5, y + 16, view, 14, 'center')
     ar(() => {
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
       for (let i = 0; i < 5; i++) star(c, 16 + third * 2 + 26 + i * 34, y + 36, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
@@ -1514,31 +1605,32 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       const index = course.sections.findIndex((s) => s.id === view.section.id)
       write(c, String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0') + '  ' + view.section.name, 30, y + 17, 16, white, 'left', (w - 60) * 0.6)
       const cp = (course.checkpoints ?? [])[view.next ?? 0]
-      write(c, cp ? 'DAK ' + distance(Math.max(0, cp.s - view.s)) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(course.length - view.s), w - 30, y + 17, 16, cp ? green : magenta, 'right')
+      write(c, cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 30, y + 17, 16, cp ? green : magenta, 'right')
       routeBand(c, 34, y + 40, w - 68, view, course, t)
     })
     y += 74
     bars(c, 16, y, w - 32, view, t, false)
     y += 58
-    quitNote(c, 20, y + 4)
-    // A small map on the left, clear of the crosshair; the radio goes beside it
-    // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the radio
+    quitNote(c, 20, y + 4, kind)
+    // A small map on the left, clear of the crosshair; the comms log goes beside it
+    // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the log
     const mapH = Math.min(200, h / 2 - 40 - (y + 22))
     const mapW = mapH >= 90 ? 196 : 0
     if (mapW) ar(() => mapPanel(c, 16, y + 22, mapW, mapH, view, course, t, 'current', 14, 420))
-    ar(() => radio(c, 16 + (mapW ? mapW + 10 : 0), y + 36, w - 32 - (mapW ? mapW + 10 : 0), view, 16))
-    y += 70
-    // Right of the map and above the road: warnings (two lines at most) and the countdown.
-    // Without the map (a tablet) the slot spans the width and keeps to one line.
+    // Right of the map and above the road: the comms log (two lines, always in the same place), then the warnings
+    // (two lines at most) and the countdown. Without the map (a tablet) the slot spans the width and keeps to one line.
     const slotX = 16 + (mapW ? mapW + 10 : 0)
     const slotW = w - 16 - slotX
     const slotCx = slotX + slotW / 2
+    ar(() => feed(c, slotX, y + 16, slotW, 2, view, 16, false))
+    y += 16 + feedHeight(2, 16, false) + 6
     ar(() => warnings(c, slotCx, y, view, t, 16, slotW, mapW ? 2 : 1))
     crosshair(c, w / 2, h / 2, view)
     bustRing(c, w / 2, h / 2, 58, view, t)
     actionHint(c, w * 0.72, h * 0.69, view, kind, t, 22)
     if (view.hint) shine(c, view.hint, w / 2, h / 2 + 52, 16, gold, 'center', w - 40, 6)
-    ar(() => popupStack(c, w / 2, h / 2 + (view.hint ? 94 : 70), view, 3, 24))
+    // The popups keep their place whether or not a hint is up.
+    ar(() => popupStack(c, w / 2, h / 2 + 94, view, 3, 24))
     rearWarnings(c, w / 2, h * 0.7 - 70, w * 0.6, view, course, t)
     countdown(c, slotCx, y + 48, view, memo, t, 62)
     return
@@ -1552,17 +1644,23 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const coinSize = phone ? 28 : 34
   const walletH = coinSize * 2.4 + 46
   const right = w - 24 - colW
+  const mid = w / 2
+  const bandW = Math.min(720, w - 900)
+  // Phones: the comms log under the nav, left of the route band; the radar and the route map below it end where they did.
+  const phoneFeedY = topY + 104 + 8
+  const phoneRadarY = phoneFeedY + feedHeight(2, 15, true) + 8
+  const phoneRadarH = topY + 104 + 62 + 220 - phoneRadarY
+  // PC: the route map under the nav, ending at least 56 above the radar
+  const mapH = Math.min(420, h - 24 - 250 - 56 - (topY + 116))
   ar(() => {
     nav(c, 24, topY, 400, view, course)
     wallet(c, right, rightY, colW, view, memo, t, coinSize)
     chain(c, right, rightY + walletH + 12, colW, view, memo, t)
-    // PC: the route map under the nav. Phone: beside the radar.
-    if (phone) mapPanel(c, 24 + 200 + 12, topY + 104 + 62, 236, 220, view, course, t, 'all', 12)
-    else mapPanel(c, 24, topY + 116, 330, Math.min(420, h - 24 - 250 - 56 - (topY + 116)), view, course, t, 'all', 14)
+    // PC: the route map under the nav. Phone: beside the radar, under the comms log.
+    if (phone) mapPanel(c, 24 + 200 + 12, phoneRadarY, 236, phoneRadarH, view, course, t, 'all', 12)
+    else mapPanel(c, 24, topY + 116, 330, mapH, view, course, t, 'all', 14)
   })
-  const mid = w / 2
   clock(c, mid, topY + 4, view, t, tone, 52)
-  const bandW = Math.min(720, w - 900)
   ar(() => routeBand(c, mid - bandW / 2, topY + 118, bandW, view, course, t))
   // The upper band: under the route band and above the road ahead (the middle 35%-65% of the height stays clear
   // for the cars in front and their tags), between the route map on the left and the right column.
@@ -1585,36 +1683,36 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   }
   crosshair(c, mid, h / 2, view)
   bustRing(c, mid, h / 2, 64, view, t)
-  // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer.
-  let below = h / 2 + 82
+  // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer. Each keeps its row, so
+  // the popups do not move when a hint comes or goes.
+  const hintY = phone ? h / 2 + 82 : h / 2 + 120
   if (phone) {
     // Nitro and body bars in the right middle, the action hint right above the interact button.
     const barsY = rightY + walletH + 12 + 122 + 10
     bars(c, right, barsY, colW, view, t, false)
     actionHint(c, w - 24 - 110, barsY + 46 + 36, view, kind, t, 24)
-  } else if (view.action !== 'none') {
-    actionHint(c, mid, below + 8, view, kind, t, 20)
-    below += 44
-  }
-  if (view.hint) {
-    shine(c, view.hint, mid, below, 18, gold, 'center', w * 0.5, 6)
-    below += 34
-  }
-  ar(() => popupStack(c, mid, below + 4, view, phone ? 3 : 2, 28))
+  } else actionHint(c, mid, h / 2 + 90, view, kind, t, 20)
+  if (view.hint) shine(c, view.hint, mid, hintY, 18, gold, 'center', w * 0.5, 6)
+  ar(() => popupStack(c, mid, hintY + (phone ? 38 : 32), view, phone ? 3 : 2, 28))
   if (phone) {
     ar(() => {
-      radio(c, 24, topY + 104 + 34, w * 0.4, view)
-      radar(c, 24, topY + 104 + 62, 200, 220, view, course, t)
+      feed(c, 24, phoneFeedY, Math.min(420, mid - bandW / 2 - 36), 2, view, 15, true)
+      radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t)
     })
     speedCluster(c, mid, h - 34, 84, view, t, tone, false)
-    quitNote(c, mid, h - 12, 'center')
+    quitNote(c, mid, h - 12, kind, 'center')
+    // The run's mode at the foot of the left column, under the radar and the route map
+    modeChip(c, 24, phoneRadarY + phoneRadarH + 23, view, 17)
   } else {
+    // The comms log at the foot of the right column, under the LIMITS and 新星狂走會 cards and clear of the rear chevrons.
     ar(() => {
       radar(c, 24, h - 24 - 250, 220, 250, view, course, t)
-      radio(c, 24, h - 24 - 250 - 30, w * 0.36, view)
+      feed(c, right, h - 64 - feedHeight(3, 18, true), colW, 3, view, 18, true)
     })
     speedCluster(c, mid, h - 56, 124, view, t, tone, true)
-    quitNote(c, 24, h - 12)
+    quitNote(c, 24, h - 12, kind)
+    // The run's mode in the nav's column, between the route map and the radar
+    modeChip(c, 24, topY + 116 + mapH + 28, view, 18)
   }
   rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
   // In the upper band too, so the cars waiting ahead stay in sight.
@@ -1646,7 +1744,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
     frame(c, w - 20 - 300, 28, 300, 456, color)
-    pair(c, '到達点', 'REACHED ' + (reached / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
+    pair(c, '到達点', 'REACHED ' + (course.mapDistance(reached) / 1000).toFixed(2) + ' km', w - 20 - 300 + 14, 43, color, 'left', 14)
     drawRouteMap(c, w - 20 - 300 + 5, 60, 290, 418, course, { s: reached, next: passed }, t, { labels: 'all', size: 15 })
     return
   }
@@ -1662,16 +1760,19 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w / 2, 30, view, t, tone, 44)
   speedCluster(c, w / 2, 330, 150, view, t, tone, true)
+  // The run's mode under the speed (the row under the clock carries the time extensions and the popups)
+  modeChip(c, w / 2, 352, view, 15, 'center')
   ar(() => {
     wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
     chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)
-    // Under the wallet and the chain, above the radio line
-    mapPanel(c, w - 20 - 300, 268, 300, 182, view, course, t, 'current', 18, 420)
+    // Under the wallet and the chain, above the comms log
+    mapPanel(c, w - 20 - 300, 268, 300, 162, view, course, t, 'current', 18, 420)
   })
   bustRing(c, w / 2, 250, 60, view, t)
   ar(() => popupStack(c, w / 2, 128, view, 2, 28))
-  actionHint(c, w / 2, 430, view, 'dash', t, 30)
-  ar(() => radio(c, 20, 470, w - 40, view, 20))
+  actionHint(c, w / 2, 412, view, 'dash', t, 30)
+  // The bottom row: the comms log, two lines
+  ar(() => feed(c, 20, h - 8 - feedHeight(2, 17, false), w - 40, 2, view, 17, false))
   signalNotice(c, 120, 360, view, memo, t, 20)
 }
 
@@ -1702,6 +1803,113 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   warnings(c, w / 2, 24, view, t, 32, w - 40, 3)
 }
 
+/**
+ * Distance on a cut's caption (added by kaze): whole km from 10 km, one decimal from 1 km, hundreds of metres below.
+ * Rounded first, so 9.97 km reads 10 km and 960 m reads 1.0 km
+ */
+export function captionDistance(m: number): string {
+  const hundreds = Math.round(Math.max(0, m) / 100)
+  if (hundreds >= 100) return Math.round(hundreds / 10) + ' km'
+  if (hundreds >= 10) return (hundreds / 10).toFixed(1) + ' km'
+  return hundreds * 100 + ' m'
+}
+
+/**
+ * A cut (added by kaze), in place of the layout while the run stands still behind the veil: the caption counting
+ * down to the place ahead, its English name, and the route map with the car's mark sliding over the road skipped
+ * (the told distance from the cut's `from` to its `to`), the section after the cut lit and the place pulsing.
+ * Layouts (spec 4.5): PC the caption at about 20% of the height and the map in the middle; phones held sideways
+ * keep to 0.56w − 16 like the result (XRift's buttons top right); portrait keeps above 68% of the height (the
+ * joystick below); the VR dashboard a small caption and the map; the VR banner the caption alone, large.
+ */
+export function paintCut(c: Pen, B: Box, view: RunView, course: Course, t: number) {
+  const cut = view.cut
+  const data = cut ? course.cuts[cut.index] : undefined
+  if (!cut || !data) return
+  const { w, h, kind } = B
+  const d = data.from + (data.to - data.from) * cutSlide(cut)
+  const caption = '── ' + data.place + 'まで ' + captionDistance(course.mapDistance(data.at) - d) + ' ──'
+  const after = course.sectionAt(data.s)
+  const accent = after.look?.accent ?? cyan
+  const en = (x: number, y: number, size: number, max: number) => {
+    spaced(c, size * 0.25)
+    write(c, '▶▶ ' + data.en, x, y, size, accent, 'center', max)
+    c.letterSpacing = '0px'
+  }
+  const map = (x: number, y: number, mw: number, mh: number, size?: number) => {
+    frame(c, x, y, mw, mh, accent)
+    pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
+    const state = { s: data.s, d, next: view.next, section: after.id, target: data.at }
+    drawRouteMap(c, x + 5, y + 28, mw - 10, mh - 33, course, state, t, { view: 'route', labels: mw < 420 || mh < 300 ? 'current' : 'all', size })
+  }
+  c.save()
+  // The card comes up as the veil falls
+  c.globalAlpha *= ease(cut.age / cutTiming.out)
+  if (kind === 'banner') {
+    shine(c, caption, w / 2, h * 0.4, 64, white, 'center', w - 40, 16)
+    en(w / 2, h * 0.76, 26, w - 40)
+  } else if (kind === 'dash') {
+    frame(c, 4, 4, w - 8, h - 8, accent, 18, '#020c18e6')
+    shine(c, caption, w / 2, 46, 34, white, 'center', w - 60, 12)
+    en(w / 2, 84, 16, w - 60)
+    map((w - 600) / 2, 108, 600, h - 108 - 20, 15)
+  } else if (kind === 'portrait') {
+    const mw = w - 32
+    const top = B.top + 10
+    shine(c, caption, w / 2, top + 24, 36, white, 'center', mw, 12)
+    en(w / 2, top + 66, 17, mw)
+    const my = top + 96
+    map(16, my, mw, Math.max(120, h * 0.68 - my), 14)
+  } else {
+    const phone = kind === 'landscape'
+    // Phones held sideways: clear of XRift's buttons in the top-right corner (from about 78% of the width)
+    const pw = phone ? Math.min(w - 32, w * 0.56 - 16) : Math.min(w - 32, 1060)
+    const mw = phone ? pw : Math.min(760, w * 0.62)
+    const cy = h * (phone ? 0.16 : 0.17)
+    shine(c, caption, w / 2, cy, phone ? 40 : 44, white, 'center', pw, 14)
+    en(w / 2, cy + (phone ? 42 : 46), phone ? 17 : 18, pw)
+    const mh = h * (phone ? 0.58 : 0.5)
+    const my = phone ? h * 0.25 : (h - mh) / 2
+    map((w - mw) / 2, my, mw, mh, phone ? 13 : 15)
+  }
+  c.restore()
+}
+
+/** Pause (added by pause), per device: how to resume and how to go back. Only the PC has the Space key; elsewhere
+ *  the pause comes from leaving the tab, and the action resumes (run.ts) */
+const pauseLines: Record<Layout, [resume: string, back: string]> = {
+  pc: ['SPACE で再開（クリックでも可）', 'BACKSPACE で店頭に戻る（手持ちは半分）'],
+  landscape: ['インタラクトで再開', 'ジャンプで店頭に戻る（手持ちは半分）'],
+  portrait: ['インタラクトで再開', 'ジャンプで店頭に戻る（手持ちは半分）'],
+  dash: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],
+  banner: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],
+}
+
+/** The pause over the whole board: everything behind dimmed, the title and the two ways on in a panel */
+function pauseOverlay(c: Pen, B: Box) {
+  const { w, h, kind } = B
+  const [resume, back] = pauseLines[kind]
+  c.save()
+  c.globalAlpha = 1
+  c.fillStyle = '#020812b0'
+  c.fillRect(0, 0, w, h)
+  if (kind === 'banner') {
+    shine(c, 'Ⅱ  一時停止', w / 2, h * 0.36, 84, cyan, 'center', w - 40, 18)
+    write(c, resume + ' ／ ' + back, w / 2, h * 0.78, 30, white, 'center', w - 40)
+    c.restore()
+    return
+  }
+  const pw = Math.min(w - 32, kind === 'dash' ? 680 : 600)
+  const ph = 216
+  const x = (w - pw) / 2
+  const y = h / 2 - ph / 2
+  frame(c, x, y, pw, ph, cyan, 14, '#040d20f5')
+  shine(c, 'Ⅱ  一時停止', w / 2, y + 62, 50, cyan, 'center', pw - 40, 14)
+  write(c, resume, w / 2, y + 126, 26, gold, 'center', pw - 40)
+  write(c, back, w / 2, y + 172, 22, white, 'center', pw - 40)
+  c.restore()
+}
+
 /** Same budget as NightHud: sharp on desktops without huge uploads on phones */
 export function canvasSize(width: number, height: number) {
   const scale = Math.min(1600 / width, 1320 / height, Math.max(720 / height, 680 / width))
@@ -1717,6 +1925,8 @@ export function screenLayout(canvasWidth: number, canvasHeight: number): Layout 
 
 /** Seconds between repaints: faster while something on the HUD is animating */
 export function repaintGap(view: RunView, memo: Memo, t: number) {
+  // A cut's card moves all along (added by kaze)
+  if (view.cut) return 1 / 30
   if (ended(view.phase)) return t - memo.phaseAt < 2.6 ? 1 / 30 : 1 / 8
   const moving =
     view.phase === 'countdown' ||
@@ -1755,9 +1965,17 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   c.setTransform(scale, 0, 0, scale, 0, 0)
   c.globalAlpha = 1
   remember(view, memo, t)
-  if (layout === 'dash') paintDash(c, B, view, course, memo, t)
-  else if (layout === 'banner') paintBoard(c, B, view, course, memo, t)
-  else paintScreen(c, B, view, course, memo, t)
+  const paused = !!view.paused && !ended(view.phase)
+  // Behind a cut's veil (added by kaze) its card takes the place of every layout; the pause goes on top of it.
+  const cutting = !ended(view.phase) && cutFrozen(view.cut)
+  if (cutting) {
+    if (layout !== 'banner' || !paused) paintCut(c, B, view, course, t)
+  } else if (layout === 'dash') paintDash(c, B, view, course, memo, t)
+  // The banner board hangs over the road: while paused it carries the pause alone.
+  else if (layout === 'banner') {
+    if (!paused) paintBoard(c, B, view, course, memo, t)
+  } else paintScreen(c, B, view, course, memo, t)
+  if (paused) pauseOverlay(c, B)
 }
 
 // ---------------------------------------------------------------------------

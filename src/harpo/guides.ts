@@ -1,14 +1,14 @@
-import { starTotal } from '../stars'
-
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
 export type GuideItem = string | readonly [label: string, text: string]
 /** A figure drawn beside a section: 'route' is CANNONBALL's map of tonight's run */
 export type Figure = 'route'
-export type GuideSection = { heading: string; items: readonly GuideItem[]; figure?: Figure }
+/**
+ * One section of the how-to pages. `whole`: never split across a column break; a section that does not fit
+ * starts at the top of the next column instead.
+ */
+export type GuideSection = { heading: string; items: readonly GuideItem[]; figure?: Figure; whole?: boolean }
 
-const stars = '通りの舗道の星を踏むたびに点灯と消灯が切り替わる。START を押したときに光っている組み合わせで、その回のモードが決まる。'
-const kept = 'プレイ中に星を踏み替えても、その回のモードはそのまま。'
-
+// The star modes are hidden: these pages never name them or say which stars to light.
 export const deadSignalGuide: GuideSection[] = [
   {
     heading: 'ねらい',
@@ -51,15 +51,6 @@ export const deadSignalGuide: GuideSection[] = [
       ['必殺技', '紫電を振るたび 1% で《死の舞踏》、ピストルを撃つたび 1% で《とどめの一撃》。周りの敵が一掃される。'],
     ],
   },
-  {
-    heading: '星のモード',
-    items: [
-      stars,
-      [`ブルーベリー ${starTotal('ブルーベリー')} 枚だけ`, 'ピストルを撃つたび毎回《とどめの一撃》。'],
-      ['アマデウスとクインシー・ジョーンズを 1 枚ずつ', '紫電を振るたび毎回《死の舞踏》。'],
-      kept,
-    ],
-  },
 ]
 
 export const cannonballGuide: GuideSection[] = [
@@ -67,15 +58,16 @@ export const cannonballGuide: GuideSection[] = [
     heading: 'ねらい',
     figure: 'route',
     items: [
-      '木更タタラ街の隠れ家を出て、市街接続路からミッドナイトロードへ。公国正門の手前で房総幹線道へ折れ、テンプル・フロートの脇を抜け、館山港の小湾は海底トンネルでくぐる。ゴールは房総南国際空港。12.3 km を制限時間内に駆け抜けろ。',
+      'キャノンボールのメンバーとして、木更タタラ街の隠れ家から房総南国際空港まで 約 106 km を制限時間内に疾走しろ。市街接続路からミッドナイトロードへ出て、公国正門の手前で房総幹線道へ折れ、テンプル・フロートの脇を抜け、館山港の小湾は海底トンネルでくぐる。',
       '海底トンネルの中は圏外。AR の表示が消えるので、出口の光まで自分の目で走れ。',
       'ロックオンした車からキャッシュを抜き取れ。持ち帰った額がそのまま稼ぎになる。',
+      'アサクサ六区で、ある行動をすると隠しモードが発動する。',
     ],
   },
   {
     heading: '操作',
     items: [
-      ['PC', 'W 全開、S ブレーキ、A・D 車線変更、Shift ニトロ、クリックでアクション、Space で降車（中断）。'],
+      ['PC', 'W 全開、S ブレーキ、A・D 車線変更、Shift ニトロ、クリックでアクション、Space 一時停止、Backspace で降車（中断）。'],
       ['スマホ', 'スティックで加速・ブレーキ・車線変更、インタラクトでアクション、ジャンプで降車。'],
       ['VR', '左スティックで運転、トリガーでアクション、A ボタンで降車。'],
       'アクセルを離しても巡航の速さで走り続ける。アクションの意味（テザー・ジャミング・ニトロ）は照準の下に出る。',
@@ -102,7 +94,7 @@ export const cannonballGuide: GuideSection[] = [
   {
     heading: '送金ゲート',
     items: [
-      '道路をまたぐゲートをくぐると、残り時間が延び、手持ちのキャッシュが送金されて確定する。車体も少し直る。',
+      '道路をまたぐゲートをくぐると、残り時間が延び、手持ちのキャッシュが送金されて確定する。送金した額が多いほど車体も直る（送金がなければ直らない）。',
     ],
   },
   {
@@ -112,32 +104,19 @@ export const cannonballGuide: GuideSection[] = [
       ['大破・中断', '手持ちは半分になる。'],
       ['確保', '手持ちはすべて没収。'],
       '送金済みの分は、どの終わり方でも減らない。稼ぎは店頭の所持金に加わる。',
-      ['結果画面', '自動では閉じない。PC は Space かクリック、スマホはジャンプかインタラクト、VR は A ボタンかトリガーで店頭に戻る。'],
+      ['結果画面', '自動では閉じない。PC は Backspace かクリック、スマホはジャンプかインタラクト、VR は A ボタンかトリガーで店頭に戻る。'],
       ['硬貨', '10 C（カッパー）= 1 S（シルバー）、5 S = 1 G（ゴールド）、10 S = 1 P（プラチナム）。自動で繰り上がる。'],
     ],
   },
   {
-    heading: 'LIMITS の襲来',
+    heading: '新星狂走會と LIMITS',
+    whole: true,
     items: [
       [
         '新星狂走會',
         '暴走族の連合。前で全車線に広がって蛇行し、道をふさぐ。揺れる壁のすき間を抜けるか、ニトロで突っ切れ。横から体当たりしてくる族車は押し返せば転ぶ。狂戦士ハンスと女王キャサリンに注意。',
       ],
       ['LIMITS', 'ストリートギャングの改造車が後ろから群れで迫って煽ってくる。ニトロで振り切るか、追手と同じように返り討ちにしてやれ。'],
-    ],
-  },
-  {
-    heading: '星のモード',
-    items: [
-      stars,
-      [`アマデウス ${starTotal('アマデウス')} 枚だけ`, '《神の御言葉》。かすめ取りが広く届き、ニューロは 3 倍、装甲輸送車も一気に吸う。'],
-      [`アイリーン・タミヤ ${starTotal('アイリーン・タミヤ')} 枚だけ`, '《天罰》。コンボが 6 秒続き、ニトロ中はスキャン無しで広くかすめ取る。'],
-      [`クインシー・ジョーンズ ${starTotal('クインシー・ジョーンズ')} 枚だけ`, '《脱出》。ニトロが 2 倍長く続き、2 倍速く伸びる。'],
-      [
-        `結城あや ${starTotal('結城あや')} 枚だけ`,
-        '《突破》。囲まれたときにニトロを出すと、近くの追手をまとめて妨害して振り切り、ぶつかっても傷まない。閉じた車線に突っ込んでも傷まず、速さも落ちない。',
-      ],
-      'どのモードも、ほかの星は消しておく。' + kept,
     ],
   },
 ]

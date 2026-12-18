@@ -1,11 +1,14 @@
 // The Cannonball route: Kisara Tatara (NE) → Boso-Minami International Airport (SW).
 // The centerline is integrated from a heading profile, so `s` is exact arc length and every
 // curve radius is known in advance. Course-local axes: +X east, +Z south (north is up on the map).
-// The route follows the wide-area map scaled to 12.3 km: the city link road, the Midnight Road along the lake and
-// the river, the Boso trunk road (entered at the branch before the Fesslar main gate), Temple Float, the Tateyama
-// undersea tunnel under the harbour inlet, the army base and the hydrogen plant branch, then the airport.
+// The route follows the wide-area map (routeGeo.ts): the city link road, the Midnight Road along the lake and the
+// river, the Boso trunk road (entered at the branch before the Fesslar main gate), Temple Float, the Tateyama undersea
+// tunnel under the harbour inlet, the army base and the hydrogen plant branch, then the airport. The course is driven
+// at real size, 12.3 km, while the drawn road is about 106 km on the map's scale: five cuts between stretches (cutPlan)
+// join up what the course leaves out, so the told distance (mapDistance) jumps there and ends on the map's length.
 import { Color } from 'three'
-import type { Checkpoint, Course, CourseEvent, GuideSign, Look, RoadFrame, Section, SpurPoint } from './types'
+import { metresPerUnit, roadArcs } from './routeGeo'
+import type { Checkpoint, Course, CourseEvent, Cut, GuideSign, Look, RoadFrame, Section, SectionId, SpurPoint } from './types'
 
 export const length = 12300
 /** Sampled before the start and after the goal so the garage and the run-out have road under them */
@@ -130,21 +133,69 @@ export const marks = {
   checkpoints: checkpoints.map((c) => c.s),
 }
 
+function sectionStart(id: SectionId): number {
+  const section = sections.find((x) => x.id === id)
+  if (!section) throw new Error(`course: no section ${id}`)
+  return section.start
+}
+
+const { pinArc } = roadArcs()
+const onMap = (key: keyof typeof pinArc) => pinArc[key] * metresPerUnit
+/** Course distances pinned to the map (told distance, m), in order. The told distance passes through each */
+const anchors: [number, number][] = [
+  [0, onMap('start')],
+  [marks.junction, onMap('junction')],
+  [marks.temple.s, onMap('temple')],
+  [marks.undersea[0], onMap('tunnelIn')],
+  [marks.undersea[1], onMap('tunnelOut')],
+  [marks.plantJunction, onMap('plant')],
+  [length, onMap('goal')],
+]
+/** Where the told distance jumps (course m) and what the caption counts down to. At most one between two anchors */
+const cutPlan = [
+  { s: marks.cityEnd, place: '公国正門', en: 'FESSLAR MAIN GATE', at: marks.gate.s },
+  { s: sectionStart('temple'), place: 'テンプル・フロート', en: 'TEMPLE FLOAT', at: marks.temple.s },
+  { s: sectionStart('undersea'), place: '館山海底トンネル', en: 'TATEYAMA UNDERSEA', at: marks.undersea[0] },
+  // Inside the base section: past the barricade (marks.base[1]) and the radio about it, on to the plant
+  { s: marks.base[1] + 110, place: '水素プラント', en: 'HYDROGEN PLANT', at: marks.plantJunction },
+  { s: sectionStart('airport'), place: '房総南国際空港', en: 'BOSO-MINAMI AIRPORT', at: length },
+]
+
+/**
+ * Course distance → told distance (m, the map's scale). Between two anchors: 1:1 up to the cut, then 1:1 again
+ * ending on the next anchor. Without a cut (the undersea tunnel only) it runs at the map's pace.
+ */
+export function mapDistance(s: number): number {
+  const at = Math.min(Math.max(s, 0), length)
+  let i = 1
+  while (i < anchors.length - 1 && at > anchors[i][0]) i++
+  const [a0, d0] = anchors[i - 1],
+    [a1, d1] = anchors[i]
+  const cut = cutPlan.find((c) => c.s > a0 && c.s < a1)
+  if (!cut) return d0 + ((d1 - d0) * (at - a0)) / (a1 - a0)
+  return at < cut.s ? d0 + (at - a0) : d1 - (a1 - at)
+}
+/** Told distance of the goal: the whole drawn road */
+export const mapLength = mapDistance(length)
+/** The cuts with the told distance just before and just after each */
+export const cuts: Cut[] = cutPlan.map((c) => ({ ...c, from: mapDistance(c.s - 0.001), to: mapDistance(c.s) }))
+
 function km(d: number) {
   return d >= 1000 ? `${Math.round(d / 1000)}km` : `${Math.max(100, Math.round(d / 100) * 100)}m`
 }
+const told = mapDistance
 const gateExit = marks.gateSpur[0][0],
   plantExit = marks.plantSpur[0][0]
 /** Overhead guide boards and what they say (one atlas tile each). Branch distances count from the link road */
 export const guideSigns: GuideSign[] = [
-  { at: 260, rows: [['公国正門', km(gateExit - 260)], ['房総南国際空港', km(length - 260)]] },
-  { at: 2700, rows: [['テンプル・フロート', km(marks.temple.s - 2700)], ['房総南国際空港', km(length - 2700)]] },
-  { at: gateExit - 230, rows: [['公国正門', km(230)], ['房総南国際空港', km(length - gateExit + 230)]], exit: 'left' },
-  { at: 6600, rows: [['館山海底トンネル', km(marks.undersea[0] - 6600)], ['房総南国際空港', km(length - 6600)]] },
-  { at: 8200, rows: [['館山海底トンネル', km(marks.undersea[0] - 8200)], ['房総南国際空港', km(length - 8200)]] },
-  { at: 9900, rows: [['水素プラント', km(plantExit - 9900)], ['房総南国際空港', km(length - 9900)]] },
-  { at: plantExit - 230, rows: [['水素プラント', km(230)], ['房総南国際空港', km(length - plantExit + 230)]], exit: 'left' },
-  { at: 11650, rows: [['空港 ゴール', km(length - 11650)]] },
+  { at: 260, rows: [['公国正門', km(told(gateExit) - told(260))], ['房総南国際空港', km(mapLength - told(260))]] },
+  { at: 2700, rows: [['テンプル・フロート', km(told(marks.temple.s) - told(2700))], ['房総南国際空港', km(mapLength - told(2700))]] },
+  { at: gateExit - 230, rows: [['公国正門', km(told(gateExit) - told(gateExit - 230))], ['房総南国際空港', km(mapLength - told(gateExit - 230))]], exit: 'left' },
+  { at: 6600, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(6600))], ['房総南国際空港', km(mapLength - told(6600))]] },
+  { at: 8200, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(8200))], ['房総南国際空港', km(mapLength - told(8200))]] },
+  { at: 9900, rows: [['水素プラント', km(told(plantExit) - told(9900))], ['房総南国際空港', km(mapLength - told(9900))]] },
+  { at: plantExit - 170, rows: [['水素プラント', km(told(plantExit) - told(plantExit - 170))], ['房総南国際空港', km(mapLength - told(plantExit - 170))]], exit: 'left' },
+  { at: 11650, rows: [['空港 ゴール', km(mapLength - told(11650))]] },
 ]
 /** Where the median lamps must leave room for gantries */
 export const gantries = [40, ...guideSigns.map((g) => g.at), ...events.filter((e) => e.kind === 'roadblock').map((e) => e.end)]
@@ -276,6 +327,9 @@ const outline: [number, number][] = Array.from({ length: 124 }, (_, i) => {
   return [scratch.x, scratch.z]
 })
 
+/** Section borders that a cut sits on (lookAt switches the sky there instead of blending over ±150 m) */
+const cutEdges = new Set(cuts.map((c) => c.s).filter((s) => sections.some((section) => section.start === s)))
+
 const mixA = new Color(),
   mixB = new Color()
 const blend = (a: string, b: string, t: number) => '#' + mixA.set(a).lerp(mixB.set(b), t).getHexString()
@@ -308,10 +362,11 @@ export const course: Course = {
     const here = sections[i]
     let other = here,
       t = 0
-    if (i + 1 < sections.length && s > here.end - 150) {
+    // A border with a cut switches there, behind the veil, so the sky after it looks like somewhere else
+    if (i + 1 < sections.length && s > here.end - 150 && !cutEdges.has(here.end)) {
       other = sections[i + 1]
       t = (s - (here.end - 150)) / 300
-    } else if (i > 0 && s < here.start + 150) {
+    } else if (i > 0 && s < here.start + 150 && !cutEdges.has(here.start)) {
       other = sections[i - 1]
       t = (here.start + 150 - s) / 300
     }
@@ -323,12 +378,15 @@ export const course: Course = {
     out.accent = t < 0.5 ? a.accent : b.accent
     return out
   },
+  mapDistance,
+  mapLength,
+  cuts,
 }
 
 /**
  * Failures tsc cannot see (development only): a section that does not follow on, DAK out of order, a second tunnel
- * (the map and the music pin one), LIMITS too close to 新星狂走會, guide boards out of order. Shows as
- * "Assertion failed" in the dev server console.
+ * (the map and the music pin one), LIMITS too close to 新星狂走會, guide boards out of order, a told distance that goes
+ * back or misses the map's length, a cut misplaced. Shows as "Assertion failed" in the dev server console.
  */
 function checkCourse() {
   const say = (ok: boolean, what: string) => console.assert(ok, `course: ${what}`)
@@ -347,5 +405,28 @@ function checkCourse() {
   const pins = [0, marks.cityEnd, marks.junction, marks.temple.s, marks.undersea[0], marks.undersea[1], marks.plantJunction, marks.airport.approach, length]
   pins.forEach((p, i) => say(!i || p > pins[i - 1], `map pin ${i} (${p}) is out of order`))
   say(marks.gateSpur[0][0] < marks.junction && marks.plantSpur[0][0] < marks.plantJunction, 'a link road must leave before its branch')
+  // The told distance (mapDistance) never goes back and ends on the whole drawn road
+  let back = -1
+  for (let s = 100; s <= length && back < 0; s += 100) if (!(mapDistance(s) >= mapDistance(s - 100))) back = s
+  say(back < 0, `the told distance goes back (or is not a number) between ${back - 100} and ${back}`)
+  const { arcs } = roadArcs()
+  say(Math.abs(mapLength - arcs[arcs.length - 1] * metresPerUnit) < 0.01, `the told distance ends at ${mapLength}, not on the whole drawn road`)
+  // At most one cut between two anchors, and only the undersea tunnel goes without one (stretched at the map's pace)
+  let placed = 0
+  for (let i = 1; i < anchors.length; i++) {
+    const a0 = anchors[i - 1][0],
+      a1 = anchors[i][0]
+    const n = cuts.filter((c) => c.s > a0 && c.s < a1).length
+    const tunnel = a0 === marks.undersea[0] && a1 === marks.undersea[1]
+    placed += n
+    say(a1 > a0 && n <= 1 && (n === 1 || tunnel), `anchors ${a0}–${a1}: ${n} cuts (one, or none over the tunnel only)`)
+  }
+  say(placed === cuts.length, 'a cut must lie strictly between two anchors')
+  cuts.forEach((c, i) => say(c.to >= c.from && (!i || c.s > cuts[i - 1].s), `cut ${i + 1} at ${c.s} goes back or is out of order`))
+  // The cut's first 100 m show no guide board: the board's distance would be told before the jump
+  for (const c of cuts) say(!guideSigns.some((g) => g.at >= c.s && g.at < c.s + 100), `a guide board lies within 100 m after the cut at ${c.s}`)
+  // A checkpoint's announcement counts real metres to its barricade ("検問 600m"): no cut in between
+  for (const e of events)
+    if (e.kind === 'roadblock') say(!cuts.some((c) => c.s >= e.start && c.s <= e.end), `a cut lies inside the checkpoint ${e.start}–${e.end}`)
 }
 if (import.meta.env?.DEV) checkCourse()
