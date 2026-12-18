@@ -1,17 +1,17 @@
 // Shared by the sign painter, street geometry and per-visitor progress.
 const series = [
-  ['star0', 'アマデウス', 5, '#833448'],
-  ['star1', 'ブルーベリー', 6, '#3b437c'],
-  ['star2', '結城あや', 8, '#823e6b'],
-  ['star3', 'クインシー・ジョーンズ', 4, '#0b5454'],
-  ['star4', 'アイリーン・タミヤ', 7, '#a32d5a'],
-  ['star5', 'ジェニファー・ロックウェル', 9, '#165f8c'],
+  ['star0', 'アマデウス', 5, '#a9610f', '#ffa929'],
+  ['star1', 'ブルーベリー', 6, '#392dbe', '#7570ff'],
+  ['star2', '結城あや', 8, '#a9238a', '#ff52d7'],
+  ['star3', 'クインシー・ジョーンズ', 4, '#157f35', '#2bee65'],
+  ['star4', 'アイリーン・タミヤ', 7, '#b41828', '#ff3d4a'],
+  ['star5', 'ジェニファー・ロックウェル', 9, '#086f9b', '#1fcbff'],
 ] as const
 
 // Radii are in pixels on a 256 px tile. Longer names use two lines and a wider disc.
-export const artists = series.map(([tile, name, points, color]) => {
+export const artists = series.map(([tile, name, points, color, glow]) => {
   const split = name.indexOf('・') + 1
-  return { tile, name, points, color, split, inner: split ? 0.72 : 0.58, radius: split ? 78 : 66 }
+  return { tile, name, points, color, glow, split, inner: split ? 0.72 : 0.58, radius: split ? 78 : 66 }
 })
 
 export const starSize = 1.02
@@ -20,8 +20,8 @@ export const stars = Array.from({ length: 12 }, (_, row) =>
     // The two pavements begin half a series apart.
     const offset = side < 0 ? 0 : Math.floor(artists.length / 2)
     const artist = (row + offset) % artists.length
-    const { tile, name, points, inner, radius } = artists[artist]
-    return { tile, name, points, inner, radius, artist, x: side * 2.27, z: 5 - row * 2.62 }
+    const { tile, name, points, glow, inner, radius } = artists[artist]
+    return { tile, name, points, glow, inner, radius, artist, x: side * 2.27, z: 5 - row * 2.62 }
   }),
 ).flat()
 
@@ -35,7 +35,8 @@ export const starCount = (lit: ReadonlySet<number>, name: Artist) => litIn(lit, 
 
 /**
  * The artist whose stars make a game invincible. `only`: every other star must be dark,
- * otherwise these stars win over the rest. On the street they look like every other star, dark or lit.
+ * otherwise these stars win over the rest. Each star glows in its artist's colour, matching
+ * the tile inlay; the street itself gives no hint of which artist unlocks which mode.
  */
 export type Guard = { artist: Artist; only: boolean }
 

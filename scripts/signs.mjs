@@ -423,10 +423,10 @@ for (const year of ['1959', '1964', '1972']) {
 }
 
 // The musician inlays are one series with different cuts, lacquer and motifs.
-for (const { tile: tileId, name, points, color, split, inner, radius } of artists) {
+for (const { tile: tileId, name, points, color, glow, split, inner, radius } of artists) {
   tile(tileId, 256, 256, '#211f30', ({ frame, disc, star, word, rays }) => {
     frame('#956945', 7, 3)
-    rays(128, 128, 115, 46, '#ffb465', 105)
+    rays(128, 128, 115, 46, glow + 'cc', 105)
     star(128, 128, 113, points, inner, color, gold)
     disc(128, 128, radius, '#261827')
     if (split) {
