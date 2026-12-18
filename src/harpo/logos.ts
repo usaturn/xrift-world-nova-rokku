@@ -6,6 +6,8 @@ export function logoImage(url: string) {
   if (!image) {
     image = new Image()
     image.decoding = 'async'
+    // The published world serves its files from a CDN on another origin: without CORS the image would taint the HUD canvas
+    image.crossOrigin = 'anonymous'
     image.src = url
     images.set(url, image)
   }

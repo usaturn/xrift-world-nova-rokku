@@ -40,7 +40,9 @@ export function posterLayout(portrait: boolean) {
       }
     : {
         shop: { x: 50, y: 34, w: 420, h: 52 },
-        logo: { x: 40, y: 84, w: 820, h: 350 },
+        // Below the game selector strip (y 8..138): the logo plane ignores raycasts, so a logo drawn over ◀ or a tab would
+        // look like the poster while a press switched games
+        logo: { x: 40, y: 140, w: 820, h: 294 },
         band: { x: 60, y: 452, w: 770, h: 84 },
         start: { x: 60, y: 632, w: 536, h: 108 },
         howto: { x: 618, y: 632, w: 212, h: 108 },
