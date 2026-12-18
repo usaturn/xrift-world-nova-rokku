@@ -1,4 +1,4 @@
-import { cannonballModeInfo, type CannonballMode, type StarMode } from '../stars'
+import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
@@ -8,20 +8,18 @@ import { coins } from './wallet'
 import { paintSelector, posterLayout, type Picture, type Rect } from './howto'
 import { shop, type Theme } from './theme'
 
-const isCannonball = (mode: StarMode): mode is CannonballMode => !!mode && mode in cannonballModeInfo
-
 function modeLine(game: Game, mode: StarMode) {
   if (!mode) return game.instructions
   if (mode === 'invincible')
     return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
-  if (isCannonball(mode)) return cannonballModeInfo[mode].name + ': ' + cannonballModeInfo[mode].line
+  if (isCannonballMode(mode)) return cannonballModeInfo[mode].name + ': ' + cannonballModeInfo[mode].line
   return specialHint(mode) + ' が発動'
 }
 
 /** The band's mode name and colour, once the lit stars match a mode */
 function modeTitle(mode: Exclude<StarMode, undefined>) {
   if (mode === 'invincible') return { title: '∞ 無敵モード', color: '#ffa5e2' }
-  if (isCannonball(mode)) return { title: cannonballModeInfo[mode].name, color: cannonballModeInfo[mode].color }
+  if (isCannonballMode(mode)) return { title: cannonballModeInfo[mode].name, color: cannonballModeInfo[mode].color }
   return { title: specialTitles[mode], color: mode === 'finisher' ? '#ffd76e' : '#ffa5e2' }
 }
 

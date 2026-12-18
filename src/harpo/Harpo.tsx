@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
-import { cannonballRules, deadSignalRules, starMode, type Guard, type StarMode, type StarRule } from '../stars'
+import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
@@ -60,7 +60,7 @@ const games: Game[] = [
     instructions: '上を向いて攻撃で武器切替  /  紫電で倒すと得点3倍  /  一撃で終了',
     guide: deadSignalGuide,
     // Decided with the owner: all of Amadeus's stars, whatever else is lit.
-    guard: { artist: 'アマデウス', only: false, tint: '#ff4a73' },
+    guard: { artist: 'アマデウス', only: false },
     modes: deadSignalRules,
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
@@ -80,7 +80,7 @@ const games: Game[] = [
     instructions: '横をかすめて奪え  /  並んで TAP でテザー  /  ゲートで送金  /  Space で一時停止',
     guide: cannonballGuide,
     // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.
-    guard: { artist: 'ジェニファー・ロックウェル', only: true, tint: '#46c8ff' },
+    guard: { artist: 'ジェニファー・ロックウェル', only: true },
     modes: cannonballRules,
     away: true,
     Play: Cannonball,
@@ -89,6 +89,12 @@ const games: Game[] = [
 
 // Development: ?cannonball opens the arcade with Cannonball selected and starts it after 1.5 s.
 const autoStart = () => import.meta.env.DEV && new URLSearchParams(window.location.search).has('cannonball')
+/** Development: &mode=<id> starts that run in one of CANNONBALL's hidden modes (breakthrough, escape, judgment,
+ *  oracle) or invincible, without lighting the stars */
+function devMode(): StarMode {
+  const mode = new URLSearchParams(window.location.search).get('mode')
+  return mode === 'invincible' || isCannonballMode(mode) ? mode : undefined
+}
 const firstGame = () => (autoStart() ? Math.max(0, games.findIndex((game) => game.id === 'cannonball')) : 0)
 
 // Game selection, wallet and placement belong to the arcade, outside individual runs.
@@ -117,7 +123,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   })
   useEffect(() => {
     if (!autoStart()) return
-    const timer = setTimeout(() => play((current) => current ?? { mode: undefined }), 1500)
+    const timer = setTimeout(() => play((current) => current ?? { mode: devMode() }), 1500)
     return () => clearTimeout(timer)
   }, [])
   function finish(earned: number, remaining?: number) {
@@ -130,8 +136,6 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   return {
     playing: !!run,
     away: !!run && !!game.away,
-    /** The selected game's invincibility stars, for the street's star lights */
-    guard: game.guard,
     // The marquee is the shop's: it stays lit over the street while a game runs.
     arcade: (
       <group>

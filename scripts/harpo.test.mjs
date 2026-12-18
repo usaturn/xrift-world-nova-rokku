@@ -25,7 +25,7 @@ import {
 } from '../src/stars.ts'
 
 // DEAD SIGNAL's guard: all of Amadeus's stars, whatever else is lit
-const deadSignalGuard = { artist: 'アマデウス', only: false, tint: '#ff4a73' }
+const deadSignalGuard = { artist: 'アマデウス', only: false }
 const starMode = (lit) => modeFor(lit, deadSignalGuard, deadSignalRules)
 const guardCount = (lit) => starCount(lit, deadSignalGuard.artist)
 const guardTotal = starTotal(deadSignalGuard.artist)

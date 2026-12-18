@@ -287,6 +287,8 @@ export type PopupKind =
   | 'jackpot'
   | 'miss'
   | 'steal'
+  /** A hidden star mode's effect firing (《突破》 and the rest), in the mode's colour */
+  | 'mode'
 
 export type Popup = {
   id: number

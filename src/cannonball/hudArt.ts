@@ -5,6 +5,7 @@
 // Layouts: 'pc', 'landscape' (phone held sideways), 'portrait', and the two VR boards 'dash' and 'banner'.
 // Everything is drawn in virtual units (900 tall on wide screens, 760 wide on tall ones); paintHud scales the pen.
 import { coins } from '../harpo/wallet'
+import { cannonballModeInfo, invincibleInfo, isCannonballMode } from '../stars'
 import {
   carSize,
   type Car,
@@ -73,6 +74,8 @@ export const popupColors: Record<PopupKind, string> = {
   jackpot: gold,
   miss: steel,
   steal: red,
+  // Drawn in the run's mode colour (modeOf); this is only the fallback
+  mode: gold,
 }
 
 // ---------------------------------------------------------------------------
@@ -893,21 +896,63 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   shine(c, label, cx, y, size, color, 'center', undefined, 6)
 }
 
+/** The run's star mode for the HUD: a hidden mode's name and colour, or invincibility's; null in a plain run */
+function modeOf(view: RunView) {
+  if (view.mode === 'invincible') return invincibleInfo
+  return isCannonballMode(view.mode) ? cannonballModeInfo[view.mode] : null
+}
+
+/**
+ * "MODE 強行突破" in the mode's colour, in a small frame starting at x (or centred on it), its middle at cy. Nothing in
+ * a plain run. The layouts draw it outside ar(): it stays in the tunnel.
+ */
+function modeChip(c: Pen, x: number, cy: number, view: RunView, size: number, align: 'left' | 'center' = 'left') {
+  const info = modeOf(view)
+  if (!info) return
+  const small = size * 0.72
+  setFont(c, small)
+  spaced(c, 1.6)
+  const tagW = c.measureText('MODE').width
+  c.letterSpacing = '0px'
+  setFont(c, size)
+  const nameW = c.measureText(info.name).width
+  const pad = size * 0.8
+  const gap = size * 0.55
+  const w = pad + tagW + gap + nameW + pad
+  const h = size * 1.75
+  const left = align === 'center' ? x - w / 2 : x
+  frame(c, left, cy - h / 2, w, h, info.color, Math.round(h * 0.3), '#020f1fd8')
+  setFont(c, small)
+  spaced(c, 1.6)
+  c.textAlign = 'left'
+  c.textBaseline = 'middle'
+  c.fillStyle = info.color
+  c.fillText('MODE', left + pad, cy + 1)
+  c.letterSpacing = '0px'
+  shine(c, info.name, left + pad + tagW + gap, cy, size, info.color, 'left', undefined, 8)
+}
+
 function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, size = 26) {
-  const list: Popup[] = []
+  // The newest mark of a hidden mode keeps the top row while it lasts: the snatches and tethers that fire it come
+  // with popups of their own, which would push it out at once.
+  let pinned: Popup | undefined
+  for (const p of view.popups) if (p.kind === 'mode' && p.age <= 2.6) pinned = p
+  const list: Popup[] = pinned ? [pinned] : []
   for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
     const p = view.popups[i]
-    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.age > 2.6) continue
+    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.age > 2.6 || p === pinned) continue
     list.push(p)
   }
   let yy = y
   for (const p of list) {
     const big = p.kind === 'jackpot' || p.kind === 'takedown' || p.kind === 'crash' || p.kind === 'perfect'
-    const s = (big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
+    // A hidden mode's mark (《突破》 and the rest): larger still, in the mode's colour
+    const mark = p.kind === 'mode'
+    const s = (mark ? size * 1.5 : big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
     c.save()
     c.globalAlpha *= 1 - clamp01((p.age - 2) / 0.6)
-    const color = popupColors[p.kind]
-    shine(c, p.text, cx, yy, s, color, 'center', undefined, big ? 18 : 10, true)
+    const color = mark ? (modeOf(view)?.color ?? popupColors.mode) : popupColors[p.kind]
+    shine(c, p.text, cx, yy, s, color, 'center', undefined, big || mark ? 18 : 10, true)
     if (p.sub) write(c, p.sub, cx, yy + s * 0.72, size * 0.55, '#dff6ffcc', 'center')
     c.restore()
     yy += s * (p.sub ? 1.5 : 1.15)
@@ -1539,6 +1584,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     clock(c, 16 + third / 2, y + 18, view, t, tone, 34)
     shine(c, String(Math.round(view.speed * 3.6)), 16 + third * 1.5, y + 48, 40, signal < 0.5 ? amber : white, 'center', undefined, 8, true)
     write(c, 'km/h', 16 + third * 1.5, y + 80, 13, tone, 'center')
+    // The run's mode over the speed
+    modeChip(c, 16 + third * 1.5, y + 16, view, 14, 'center')
     ar(() => {
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
       for (let i = 0; i < 5; i++) star(c, 16 + third * 2 + 26 + i * 34, y + 36, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
@@ -1599,13 +1646,15 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const phoneFeedY = topY + 104 + 8
   const phoneRadarY = phoneFeedY + feedHeight(2, 15, true) + 8
   const phoneRadarH = topY + 104 + 62 + 220 - phoneRadarY
+  // PC: the route map under the nav, ending at least 56 above the radar
+  const mapH = Math.min(420, h - 24 - 250 - 56 - (topY + 116))
   ar(() => {
     nav(c, 24, topY, 400, view, course)
     wallet(c, right, rightY, colW, view, memo, t, coinSize)
     chain(c, right, rightY + walletH + 12, colW, view, memo, t)
     // PC: the route map under the nav. Phone: beside the radar, under the comms log.
     if (phone) mapPanel(c, 24 + 200 + 12, phoneRadarY, 236, phoneRadarH, view, course, t, 'all', 12)
-    else mapPanel(c, 24, topY + 116, 330, Math.min(420, h - 24 - 250 - 56 - (topY + 116)), view, course, t, 'all', 14)
+    else mapPanel(c, 24, topY + 116, 330, mapH, view, course, t, 'all', 14)
   })
   clock(c, mid, topY + 4, view, t, tone, 52)
   ar(() => routeBand(c, mid - bandW / 2, topY + 118, bandW, view, course, t))
@@ -1648,6 +1697,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     })
     speedCluster(c, mid, h - 34, 84, view, t, tone, false)
     quitNote(c, mid, h - 12, kind, 'center')
+    // The run's mode at the foot of the left column, under the radar and the route map
+    modeChip(c, 24, phoneRadarY + phoneRadarH + 23, view, 17)
   } else {
     // The comms log at the foot of the right column, under the LIMITS and 新星狂走會 cards and clear of the rear chevrons.
     ar(() => {
@@ -1656,6 +1707,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     })
     speedCluster(c, mid, h - 56, 124, view, t, tone, true)
     quitNote(c, 24, h - 12, kind)
+    // The run's mode in the nav's column, between the route map and the radar
+    modeChip(c, 24, topY + 116 + mapH + 28, view, 18)
   }
   rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
   // In the upper band too, so the cars waiting ahead stay in sight.
@@ -1703,6 +1756,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w / 2, 30, view, t, tone, 44)
   speedCluster(c, w / 2, 330, 150, view, t, tone, true)
+  // The run's mode under the speed (the row under the clock carries the time extensions and the popups)
+  modeChip(c, w / 2, 352, view, 15, 'center')
   ar(() => {
     wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
     chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)

@@ -1,7 +1,7 @@
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
-import type { StarMode } from '../stars'
+import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { marks } from './course'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
@@ -114,6 +114,8 @@ export const tuning = {
    *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
   skipAfter: 2,
   popupLife: 2.6,
+  /** Least seconds between two marks of the run's hidden mode (《突破》 and the rest): its effect may fire every frame */
+  modeFlash: 1.5,
   /**
    * The comms log (radio.ts): seconds a line stays, least seconds between two lines going on the air (urgent ones
    * cut in), least seconds between two lines of the traffic, and seconds a line may wait before it is stale (a line
@@ -663,6 +665,11 @@ export function createRun(
   let droneX = 0
   let endSpeed = 0
   let snatchHint = false
+  // Hidden modes: when the mode's mark last went up, whether this 《突破》 burn has shown its spared contact yet, and
+  // what would be left of the combo's grace without 《天罰》 (0: the combo would have broken)
+  let flashedAt = -Infinity
+  let sparedShown = false
+  let grace = 0
   // LIMITS: the pack on the player (one at a time), whether the head was beaten, horn spacing
   type Pack = {
     event: CourseEvent
@@ -733,6 +740,17 @@ export function createRun(
   function popup(kind: PopupKind, text: string, sub?: string, car?: number) {
     view.popups.push({ id: popupId++, kind, text, sub, age: 0, car })
     if (view.popups.length > 8) view.popups.shift()
+  }
+
+  /**
+   * The run's hidden mode firing: its mark (《突破》, 《脱出》, 《天罰》, 《神の御言葉》) in the middle, at most once per
+   * tuning.modeFlash seconds. Nothing in a run without one of the four modes (none, or invincible). The callers check
+   * which mode fired.
+   */
+  function modeFlash(sub?: string) {
+    if (!isCannonballMode(view.mode) || run.t - flashedAt < tuning.modeFlash) return
+    flashedAt = run.t
+    popup('mode', cannonballModeInfo[view.mode].flash, sub)
   }
 
   /**
@@ -832,13 +850,26 @@ export function createRun(
     return whole
   }
 
-  function comboWindow() {
-    if (mode === 'judgment') return tuning.combo.judgment
+  /** The combo's grace without 《天罰》 (shorter in the late sections) */
+  function plainWindow() {
     return zones[view.section.id].late ? tuning.combo.late : tuning.combo.window
+  }
+
+  function comboWindow() {
+    return mode === 'judgment' ? tuning.combo.judgment : plainWindow()
+  }
+
+  /** Takes seconds off the combo's grace (and off what it would have been without 《天罰》) */
+  function wearCombo(seconds: number) {
+    view.comboTime = Math.max(0, view.comboTime - seconds)
+    grace = Math.max(0, grace - seconds)
   }
 
   function chain(count: number) {
     const before = view.combo
+    // 《天罰》: the combo goes on where the plain grace had already run out.
+    if (mode === 'judgment' && before > 0 && grace <= 0) modeFlash(`${before + count} COMBO 継続`)
+    grace = plainWindow()
     view.combo += count
     view.comboTime = comboWindow()
     bestCombo = Math.max(bestCombo, view.combo)
@@ -852,6 +883,7 @@ export function createRun(
   function breakCombo() {
     view.combo = 0
     view.comboTime = 0
+    grace = 0
   }
 
   function gainNitro(amount: number) {
@@ -1329,6 +1361,7 @@ export function createRun(
     if (view.boosting && !was && burst <= 0) {
       popup('nitro', 'NITRO')
       emit('nitro')
+      if (mode === 'escape') modeFlash('ニトロ ×2')
       breakout()
     }
     if (!view.boosting) shielded = false
@@ -1420,6 +1453,10 @@ export function createRun(
       gainNitro(neuro ? 0.2 : 0.05)
       addHeat(car.kind === 'limo' ? 0.2 : 0.1)
       popup(neuro ? 'perfect' : 'snatch', neuro ? 'ニューロ!' : `SNATCH +${paid} C`, neuro ? `+${paid} C` : undefined, car.id)
+      // The skims only the mode allows, and 《神の御言葉》's triple neuro
+      if (mode === 'judgment' && boosting && (car.scan < 1 || gap > reach.skim))
+        modeFlash(car.scan < 1 ? 'スキャン無しでかすめ取った' : '離れた車からかすめ取った')
+      if (mode === 'oracle' && (neuro || gap > reach.skim)) modeFlash(neuro ? 'ニューロ ×3' : '離れた車からかすめ取った')
       emit(neuro ? 'perfect' : 'snatch', view.combo)
       fling(car, 'cash', neuro ? 3 : 1)
       snatchHint = true
@@ -1438,7 +1475,10 @@ export function createRun(
       chatter(neuro ? 'civNeuro' : 'civNear', car)
       return
     }
-    if (view.combo > 0) view.comboTime = Math.min(comboWindow(), view.comboTime + tuning.combo.pass)
+    if (view.combo > 0) {
+      view.comboTime = Math.min(comboWindow(), view.comboTime + tuning.combo.pass)
+      if (grace > 0) grace = Math.min(plainWindow(), grace + tuning.combo.pass)
+    }
   }
 
   function collide(dt: number) {
@@ -1502,7 +1542,7 @@ export function createRun(
             }
           } else {
             view.speed *= 0.93
-            view.comboTime = Math.max(0, view.comboTime - 1)
+            wearCombo(1)
             if (!spared(car)) hurt(car.role === 'limits' || car.role === 'shinsei' ? 0.02 : 0.04, false)
             emit('bump')
           }
@@ -1739,14 +1779,20 @@ export function createRun(
         count++
       }
     shielded = true
-    popup('bonus', 'BREAKTHROUGH', count ? `追手 ${count} 台を妨害` : '包囲を突破')
+    sparedShown = false
+    modeFlash(count ? `追手 ${count} 台を妨害` : '包囲を突破')
     emit('jam')
     if (count) chatter('reiBreakout')
   }
 
-  /** Contact with this car does no harm: a pursuer during a 《突破》 burn */
+  /** Contact with this car does no harm: a pursuer during a 《突破》 burn. The first such contact of a burn shows it */
   function spared(car: Vehicle) {
-    return shielded && car.role === 'pursuit'
+    if (!shielded || car.role !== 'pursuit') return false
+    if (!sparedShown) {
+      sparedShown = true
+      modeFlash('追手に当たっても無傷')
+    }
+    return true
   }
 
   function action() {
@@ -1786,6 +1832,7 @@ export function createRun(
     if (!view.boosting) {
       popup('nitro', 'NITRO')
       emit('nitro')
+      if (mode === 'escape') modeFlash('ニトロ ×2')
       view.boosting = true
     }
     breakout()
@@ -1823,6 +1870,7 @@ export function createRun(
       return
     } else if (car.kind === 'armored') {
       car.ram = 2
+      if (mode === 'oracle') modeFlash('輸送車を一気に吸う')
       for (const guard of cars)
         if (guard.active && guard.role === 'escort' && guard.ward === car.id) {
           chatter('civEscort', guard)
@@ -1891,7 +1939,8 @@ export function createRun(
     if (neuro && !neuroShown) {
       neuroShown = true
       view.stats.neuro++
-      popup('perfect', 'ニューロ!', 'DRAIN ×2', car.id)
+      popup('perfect', 'ニューロ!', mode === 'oracle' ? 'DRAIN ×3' : 'DRAIN ×2', car.id)
+      if (mode === 'oracle') modeFlash('ニューロ ×3')
       emit('perfect')
     }
     drainCarry += rate * dt
@@ -2076,7 +2125,7 @@ export function createRun(
           chatter('reiRoadblockPassed')
           chatter('roadblockClear')
         } else if (breakthrough) {
-          popup('bonus', '強行突破', 'バリケードを押し通った')
+          modeFlash('バリケードを押し通った')
           emit('bump')
           chatter('reiBarricade')
         } else {
@@ -2429,7 +2478,7 @@ export function createRun(
     invulnerable = 0.4
     run.car.shake = Math.max(run.car.shake, 0.8)
     hurt(0.025, false)
-    view.comboTime = Math.max(0, view.comboTime - 0.5)
+    wearCombo(0.5)
     if (pack) pack.pressure += gangTune.bump
     emit('bump')
     emit('honk', 0)
@@ -3204,7 +3253,7 @@ export function createRun(
     if (view.phase !== 'race') return
     view.elapsed += dt
     view.clock = Math.max(0, view.clock - dt)
-    view.comboTime = Math.max(0, view.comboTime - dt)
+    wearCombo(dt)
     if (view.comboTime <= 0) view.combo = 0
     // Heat cools after 6 quiet seconds; on army ground it stays at 1 or above.
     heatQuiet += dt

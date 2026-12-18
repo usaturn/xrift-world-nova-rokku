@@ -32,14 +32,12 @@ const litIn = (lit: ReadonlySet<number>, indices: readonly number[]) => indices.
 /** How many stars of this artist are inlaid in the street, and how many of them are lit */
 export const starTotal = (name: Artist) => starsOf(name).length
 export const starCount = (lit: ReadonlySet<number>, name: Artist) => litIn(lit, starsOf(name))
-export const artistIndex = (name: Artist) => artists.findIndex((artist) => artist.name === name)
 
 /**
  * The artist whose stars make a game invincible. `only`: every other star must be dark,
- * otherwise these stars win over the rest. `tint`: the colour of these stars on the street once lit, while the game is
- * selected (dark ones look like every other star, so the street gives no hint).
+ * otherwise these stars win over the rest. On the street they look like every other star, dark or lit.
  */
-export type Guard = { artist: Artist; only: boolean; tint: string }
+export type Guard = { artist: Artist; only: boolean }
 
 /** DEAD SIGNAL's modes: 《とどめの一撃》 and 《死の舞踏》 */
 export type DeadSignalMode = 'finisher' | 'dance'
@@ -59,6 +57,9 @@ export const cannonballModeInfo: Record<CannonballMode, { name: string; flash: s
 }
 /** Invincibility keeps its plain name */
 export const invincibleInfo = { name: '無敵', color: '#46c8ff' }
+/** One of CANNONBALL's four hidden modes (not invincibility, not DEAD SIGNAL's): also checks a value from a URL */
+export const isCannonballMode = (mode: unknown): mode is CannonballMode =>
+  typeof mode === 'string' && Object.prototype.hasOwnProperty.call(cannonballModeInfo, mode)
 
 /** A mode besides invincibility: exactly this many stars of each listed artist lit, and no other star */
 export type StarRule<M extends DeadSignalMode | CannonballMode = DeadSignalMode | CannonballMode> = {
