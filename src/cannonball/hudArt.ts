@@ -23,6 +23,7 @@ import {
   type RunView,
   type Side,
 } from './types'
+import { pauseScreen } from './pauseArt'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
 import { boostTop, goalCaption, grades, tuning } from './run'
@@ -401,6 +402,8 @@ function remember(view: RunView, memo: Memo, t: number) {
 
 /** Glitch strength 0..1 for the HUD shader: hits, crashes, the AR dropping and heavy damage */
 export function glitchLevel(view: RunView, memo: Memo, t: number) {
+  // Paused, the popups stop ageing: a crash or the tunnel's drop would shake the pause screen the whole time.
+  if (view.paused) return 0
   // The result settles after its first seconds: it stays up until the player leaves, so it must stay legible.
   if (ended(view.phase) && t - memo.phaseAt > 3) return 0
   const hit = 1 - clamp01((t - memo.damageAt) / 0.3)
@@ -1884,31 +1887,7 @@ const pauseLines: Record<Layout, [resume: string, back: string]> = {
   dash: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],
   banner: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],
 }
-
-/** The pause over the whole board: everything behind dimmed, the title and the two ways on in a panel */
-function pauseOverlay(c: Pen, B: Box) {
-  const { w, h, kind } = B
-  const [resume, back] = pauseLines[kind]
-  c.save()
-  c.globalAlpha = 1
-  c.fillStyle = '#020812b0'
-  c.fillRect(0, 0, w, h)
-  if (kind === 'banner') {
-    shine(c, 'Ⅱ  一時停止', w / 2, h * 0.36, 84, cyan, 'center', w - 40, 18)
-    write(c, resume + ' ／ ' + back, w / 2, h * 0.78, 30, white, 'center', w - 40)
-    c.restore()
-    return
-  }
-  const pw = Math.min(w - 32, kind === 'dash' ? 680 : 600)
-  const ph = 216
-  const x = (w - pw) / 2
-  const y = h / 2 - ph / 2
-  frame(c, x, y, pw, ph, cyan, 14, '#040d20f5')
-  shine(c, 'Ⅱ  一時停止', w / 2, y + 62, 50, cyan, 'center', pw - 40, 14)
-  write(c, resume, w / 2, y + 126, 26, gold, 'center', pw - 40)
-  write(c, back, w / 2, y + 172, 22, white, 'center', pw - 40)
-  c.restore()
-}
+// The pause screen itself (the route map and the progress, large) is pauseArt.ts.
 
 /** Same budget as NightHud: sharp on desktops without huge uploads on phones */
 export function canvasSize(width: number, height: number) {
@@ -1975,7 +1954,7 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   else if (layout === 'banner') {
     if (!paused) paintBoard(c, B, view, course, memo, t)
   } else paintScreen(c, B, view, course, memo, t)
-  if (paused) pauseOverlay(c, B)
+  if (paused) pauseScreen(c, B, view, course, t, pauseLines[B.kind], modeOf(view))
 }
 
 // ---------------------------------------------------------------------------

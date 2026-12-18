@@ -561,6 +561,8 @@ export function HudPreview() {
   const cutAge = query.has('a') ? Number(query.get('a')) : undefined
   const s0 = cut ? cut.s : Number(query.get('s')) || 1700
   const freeze = query.has('t') ? Number(query.get('t')) : undefined
+  // &pause (added by pause-map): the run paused, to check the pause screen over any part
+  const pause = query.has('pause')
   const askedEnd = query.get('end') as Ending | null
   const ending: Ending = state === 'busted' ? 'busted' : askedEnd && endings.includes(askedEnd) ? askedEnd : 'goal'
   const run = useMemo(() => createRun(s0, ending), [s0, ending])
@@ -603,6 +605,7 @@ export function HudPreview() {
       view.cut = { index: cutIndex, age: cutAge ?? clock.elapsedTime % (length + 0.8), length }
       arLayer.value = view.signal * (1 - cutVeil(view.cut))
     } else run.advance(from + (freeze ?? clock.elapsedTime % (to - from)))
+    run.view.paused = pause && (run.view.phase === 'countdown' || run.view.phase === 'race')
     const t = clock.elapsedTime
     const tries = placed.current
     if (t < 60 && t - tries.last > 1) {
