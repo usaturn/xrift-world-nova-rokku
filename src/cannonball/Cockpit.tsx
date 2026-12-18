@@ -1,12 +1,16 @@
-// What the seated driver sees (added by kaze, spec 6): the roadster's cabin, right-hand drive, -Z ahead, in the
-// car group's coordinates (origin on the road under the car's center). Mounted in PlayerCar's body only while the
-// local player sits in the driver's seat; the exterior model is hidden then.
+// What the seated driver sees (added by kaze, spec 6; reshaped in curves by cannonball9): the roadster's cabin,
+// right-hand drive, -Z ahead, in the car group's coordinates (origin on the road under the car's center). Mounted in
+// PlayerCar's body only while the local player sits in the driver's seat; the exterior model is hidden then.
 //
-// Static parts are merged with Batch into two vertex-coloured meshes: the body (hood, dashboard, meter hood, doors,
-// floor, console, seats, roll bar, deck, pillars, mirrors; shaded by face) and the neon (additive). The moving parts
-// are the steering wheel (its own group, turned by the lateral speed) and one InstancedMesh for every LED and lamp
-// (shift lights, the lamps on the meter hood's face, the nitro button, the footwell light, the mirror glass and the
-// two needles), all driven by one useFrame that reads the run. No numbers or letters anywhere: the HUD has them.
+// Every static part is a curved surface (cockpitMold.ts): a sculpted hood with fender crests and a power bulge, a
+// dashboard that wraps round into the doors with an overhanging lip, a swept meter cowl over a dark glass screen with
+// holographic gauges, one continuous arch for the A-pillars and the windscreen header, teardrop mirrors, padded door
+// swooshes, a waterfall console, bucket seats and a roll hoop. They are merged by material into a gloss lacquer and a
+// satin trim (matcaps reflecting the neon city), the neon (additive) and the accent lines (additive, in the section's
+// colour: the dash lip and the footwells). The yoke turns in its own group by the lateral speed; one InstancedMesh of
+// soft ovals holds every LED and lamp (shift lights along the cowl, the lamps on the screen, the nitro button, the
+// door handles, the footwell pools, the mirror glass and the two needles), all driven by one useFrame that reads the
+// run. No numbers or letters anywhere: the HUD has them.
 //
 // Draw order: every material is transparent and drawn at cabinOrder (the solid ones at full opacity, writing depth)
 // or right after it (the neon and lamps, which write no depth), so a cut's veil (CutVeil.tsx, 1150) hides the world
@@ -15,31 +19,48 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
-import { Batch, type XYZ } from '../build'
 import { cabinOrder } from './CutVeil'
+import {
+  Mold,
+  arc,
+  ellipsoid,
+  extrude,
+  flat,
+  frame,
+  grid,
+  lathe,
+  lerp,
+  matcap,
+  origin,
+  roundBox,
+  roundRect,
+  smooth,
+  sweep,
+  type XYZ,
+} from './cockpitMold'
 import { tuning, type Run } from './run'
 
 /** The neon and the lamps write no depth: drawn right after the solid parts so those cannot paint over them */
 const glowOrder = cabinOrder + 1
 const noRaycast = () => {}
 
+/** Base colours under the matcaps (the gloss and satin textures carry the light and the reflections) */
 const C = {
-  paint: '#15151c',
-  dash: '#22232c',
-  dashTop: '#2c2d38',
-  trim: '#272833',
-  panel: '#363744',
-  floor: '#131319',
-  mat: '#1e1e26',
-  seat: '#35353f',
+  paint: '#7a80a0',
+  glass: '#4a4e64',
+  gun: '#8a8ea4',
+  metal: '#e4e8f4',
+  shell: '#9296aa',
+  dash: '#9296aa',
+  trim: '#7c8094',
+  soft: '#a4a8bc',
+  grip: '#b0b2c0',
+  floor: '#50525e',
+  seat: '#8e92a6',
+  bolster: '#a2a6ba',
   /** Seat inserts: deep orange-red cloth */
-  cloth: '#3a140e',
-  bolster: '#42424d',
-  back: '#1d1d24',
-  gun: '#41424e',
-  metal: '#6a6d7a',
-  hole: '#050507',
-  line: '#34353f',
+  cloth: '#c4502c',
+  hole: '#1c1c24',
   orange: '#ff6a1a',
   red: '#e8202c',
   magenta: '#ff3cf0',
@@ -47,346 +68,952 @@ const C = {
 }
 
 const tmp = new T.Color()
-/** A colour scaled in linear light, as a hex string for Batch */
-const scale = (hex: string, k: number) => '#' + tmp.set(hex).multiplyScalar(k).getHexString()
+const redLight = new T.Color(C.red)
+const I = origin
+const v2 = new T.Vector2()
+const t2 = new T.Vector2()
 
-const one = new T.Vector3(1, 1, 1)
-/** Placement in the car group: position and rotation (three's XYZ Euler), optionally inside a parent frame */
-function frame(p: XYZ, r: XYZ = [0, 0, 0], parent?: T.Matrix4) {
-  const m = new T.Matrix4().compose(new T.Vector3(...p), new T.Quaternion().setFromEuler(new T.Euler(...r)), one)
-  return parent ? parent.clone().multiply(m) : m
-}
-const origin = new T.Matrix4()
-
-/** Face brightness from its normal: Batch.box's light (bright top, dark underside) blended for tilted faces */
-function shade(n: T.Vector3) {
-  return n.x * n.x * (n.x > 0 ? 0.62 : 0.84) + n.y * n.y * (n.y > 0 ? 1.24 : 0.36) + n.z * n.z * (n.z > 0 ? 1 : 0.78)
+interface Molds {
+  gloss: Mold
+  satin: Mold
+  neon: Mold
+  accent: Mold
 }
 
-const faces: [XYZ, XYZ[]][] = [
-  [[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]],
-  [[0, 0, -1], [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]],
-  [[-1, 0, 0], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]]],
-  [[1, 0, 0], [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]]],
-  [[0, 1, 0], [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]]],
-  [[0, -1, 0], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]],
-]
-
-/** Batch with placement in frames: tilted boxes, rods, discs and rings */
-class Kit {
-  readonly batch = new Batch()
-  private v = new T.Vector3()
-  private n = new T.Vector3()
-  /** No face shading (the neon) */
-  private flat: boolean
-  constructor(flat = false) {
-    this.flat = flat
-  }
-  private at(f: T.Matrix4, p: XYZ): XYZ {
-    return this.v.set(...p).applyMatrix4(f).toArray() as XYZ
-  }
-  block(f: T.Matrix4, c: XYZ, size: XYZ, color: string, r: XYZ = [0, 0, 0]) {
-    const m = frame(c, r, f)
-    const [w, h, d] = size
-    for (const [normal, corners] of faces) {
-      const k = this.flat ? 1 : shade(this.n.set(...normal).transformDirection(m))
-      const [a, b, e, g] = corners.map(([i, j, l]) => this.at(m, [(i * w) / 2, (j * h) / 2, (l * d) / 2]))
-      this.batch.quad(a, b, e, g, tmp.set(color).multiplyScalar(k))
-    }
-  }
-  rod(f: T.Matrix4, a: XYZ, b: XYZ, r: number, color: string, n = 8, r2 = r, caps = true) {
-    // Neon tubes are too thin for their ends to show
-    this.batch.rod(this.at(f, a), this.at(f, b), r, color, n, r2, caps && !this.flat)
-  }
-  /** A short cylinder facing along the frame's +Z */
-  disc(f: T.Matrix4, c: XYZ, r: number, depth: number, color: string, n = 16) {
-    this.rod(f, [c[0], c[1], c[2] - depth / 2], [c[0], c[1], c[2] + depth / 2], r, color, n)
-  }
-  /** A ring in the frame's XY plane */
-  ring(f: T.Matrix4, c: XYZ, radius: number, tube: number, color: string, seg = 16) {
-    for (let i = 0; i < seg; i++) {
-      const p = (k: number): XYZ => {
-        const a = (k * 2 * Math.PI) / seg
-        return [c[0] + Math.cos(a) * radius, c[1] + Math.sin(a) * radius, c[2]]
-      }
-      this.rod(f, p(i), p(i + 1), tube, color, 3, tube, false)
-    }
-  }
+/** Points sampled along t in [0, 1] */
+const along = (n: number, at: (t: number) => XYZ) => Array.from({ length: n + 1 }, (_, i) => at(i / n))
+/** Points given in a frame, in the car group */
+const placed = (f: T.Matrix4, points: XYZ[]) => points.map((p) => new T.Vector3(...p).applyMatrix4(f).toArray() as XYZ)
+/** A neon line along a smooth curve through the points */
+function line(m: Mold, points: XYZ[], r: number, color: string, k = 1, closed = false) {
+  m.add(sweep(points, r, { radial: 5, closed }), I, color, k)
 }
+/** Orange at the front, red toward the far end (the exterior's stripes), t in [0, 1] */
+const stripe = (t: number) => tmp.set(C.orange).lerp(redLight, Math.min(1, Math.max(0, t)))
 
 // ---------------------------------------------------------------------------
 // Layout (m)
 // ---------------------------------------------------------------------------
 
-/** Steering wheel hub, its tilt (top leaning away from the driver), the rim's radius and the D's flat bottom */
+/** Steering yoke hub and its tilt (top leaning away from the driver) */
 const wheelAt: XYZ = [0.42, 0.94, -0.36]
 const wheelTilt = -0.4
-const rim = 0.17
-const rimFlat = -0.13
-/** Gauges on the meter hood's face (no numbers): nitro on the left, speed on the right */
+/** Gauges on the meter screen (no numbers): nitro on the left, speed on the right; the needles' pivots */
 const dials: XYZ[] = [
-  [0.33, 0.93, -0.537],
-  [0.51, 0.93, -0.537],
+  [0.33, 0.93, -0.554],
+  [0.51, 0.93, -0.554],
 ]
 const roomMirror = frame([0, 1.445, -0.31], [0.05, 0.32, 0])
 const sideMirror = (s: number) => frame([s * 1.06, 1.04, -0.42], [0, -s * 0.25, 0])
 
-function buildBody(body: Kit, neon: Kit) {
-  const I = origin
+// Hood: one sheet from under the windscreen (root) to the nose, a crowned top with a power bulge in the middle,
+// fender crests over the wheels and shoulders rolling down at the sides. The top line stays at or under the boxes'.
+const hoodRoot = -0.95
+const hoodNose = -2.22
+const hoodHalf = 0.96
+function hoodY(x: number, z: number) {
+  const u = Math.min(1, Math.max(0, (z - hoodRoot) / (hoodNose - hoodRoot)))
+  const ax = Math.abs(x)
+  const base = 0.892 - 0.1 * u - 0.035 * u * u
+  const crown = -0.05 * (x / 0.92) ** 2
+  const bulge = 0.034 * Math.exp(-((x / 0.2) ** 2)) * (1 - 0.55 * u)
+  const fender = 0.045 * Math.exp(-(((ax - 0.78) / 0.1) ** 2)) * (0.6 + 0.4 * Math.exp(-(((u - 0.5) / 0.3) ** 2)))
+  const shoulder = -0.14 * smooth(0.86, 0.96, ax) ** 2
+  const nose = -0.07 * smooth(0.9, 1, u) ** 2
+  return base + crown + bulge + fender + shoulder + nose
+}
+const hoodAt = (x: number, z: number, lift = 0): XYZ => [x, hoodY(x, z) + lift, z]
 
-  // Hood: two panels stepping down toward the nose (tilt -0.07), a centre bulge with the exterior's two
-  // orange-to-red stripes, two vent slits at its root, fender crests and neon edges. Frame origin: rear top centre.
-  const hood = frame([0, 0.89, -0.98], [-0.07, 0, 0])
-  body.block(hood, [0, -0.025, -0.24], [1.8, 0.05, 0.48], C.paint)
-  body.block(hood, [0, -0.05, -0.85], [1.8, 0.05, 0.74], C.paint)
-  // The bulge reaches down to the front panel, and its chamfered sides run from its top edge (x 0.28) to the panel
-  body.block(hood, [0, 0.0055, -0.62], [0.56, 0.061, 1.1], C.paint)
+// Dashboard: one profile (dz from the lip, y) swept across the cabin. From the windscreen's foot it rises to a crest,
+// rolls over an overhanging lip (the accent line runs in the tuck under it), falls down a face to a knee roll and
+// turns back under to the firewall. The lip comes toward the driver at the ends, wrapping into the doors, and steps
+// back where the meter screen stands in front of it.
+const dashProfile: [number, number][] = [
+  [-0.42, 0.903],
+  [-0.3, 0.918],
+  [-0.16, 0.94],
+  [-0.06, 0.957],
+  [0, 0.962],
+  [0.03, 0.954],
+  [0.046, 0.932],
+  [0.036, 0.906],
+  [0.006, 0.89],
+  [-0.022, 0.868],
+  [-0.03, 0.8],
+  [-0.012, 0.73],
+  [0.008, 0.685],
+  [-0.03, 0.648],
+  [-0.14, 0.622],
+  [-0.42, 0.6],
+]
+const dashCurve = new T.SplineCurve(dashProfile.map(([dz, y]) => new T.Vector2(dz, y)))
+/** The profile's control point i, as the curve's parameter */
+const dashV = (i: number) => i / (dashProfile.length - 1)
+const dashEnd = 0.88
+const binnacle = (x: number) => smooth(0.03, 0.12, x) * (1 - smooth(0.72, 0.81, x))
+const lipZ = (x: number) => -0.575 + 0.075 * Math.min(1, Math.abs(x) / dashEnd) ** 3 - 0.07 * binnacle(x)
+/** A point on the dash, lifted along the profile's normal */
+function dashAt(x: number, v: number, lift = 0): XYZ {
+  dashCurve.getPoint(v, v2)
+  dashCurve.getTangent(v, t2)
+  return [x, v2.y + t2.x * lift, lipZ(x) + v2.x - t2.y * lift]
+}
+/** The face's depth (dz) at a height, between the tuck and the knee roll */
+function faceDz(y: number) {
+  for (let i = 8; i < 12; i++) {
+    const [z0, y0] = dashProfile[i]
+    const [z1, y1] = dashProfile[i + 1]
+    if (y <= y0 && y >= y1) return lerp(z0, z1, (y0 - y) / (y0 - y1))
+  }
+  return dashProfile[10][0]
+}
+
+// Meter cowl: a swept visor over the screen, its profile (z, y) lifted by a flat-topped hump across x, so it rounds
+// down into the dash at both ends; the front edge curves back toward the ends. Top 1.019.
+const cowlProfile: [number, number][] = [
+  [-0.86, 0.935],
+  [-0.8, 0.975],
+  [-0.72, 1.004],
+  [-0.64, 1.018],
+  [-0.575, 1.019],
+  [-0.535, 1.014],
+  [-0.52, 1.004],
+  [-0.528, 0.996],
+  [-0.56, 0.993],
+  [-0.62, 0.99],
+]
+const cowlCurve = new T.SplineCurve(cowlProfile.map(([z, y]) => new T.Vector2(z, y)))
+const cowlX = 0.42
+const cowlHalf = 0.39
+const cowlFloor = 0.928
+const hump = (u: number) => Math.max(0, Math.cos((Math.min(1, Math.abs(u)) * Math.PI) / 2)) ** 0.25
+function cowlAt(u: number, z: number, y: number, lift = 0): XYZ {
+  const h = hump(u)
+  const zz = z - 0.03 * u * u * smooth(-0.7, -0.52, z)
+  return [cowlX + u * cowlHalf, cowlFloor + (y - cowlFloor) * h + lift, -0.7 + (zz + 0.7) * (0.4 + 0.6 * h)]
+}
+const screenX = [0.17, 0.67] as const
+const screenBottom = 0.862
+const screenZ = (x: number) => -0.5655 + 0.15 * (x - cowlX) ** 2
+const screenTop = (x: number) => Math.min(0.988, cowlAt((x - cowlX) / cowlHalf, -0.56, 0.993)[1] - 0.004)
+
+function buildHood({ gloss, neon }: Molds) {
+  gloss.add(
+    grid(44, 30, (u, v) => {
+      const x = hoodHalf * Math.sin(((2 * u - 1) * Math.PI) / 2)
+      return hoodAt(x, lerp(hoodRoot, hoodNose, Math.sin((v * Math.PI) / 2)))
+    }),
+    I,
+    C.paint,
+  )
+  const span = hoodRoot - hoodNose
   for (const s of [-1, 1]) {
-    body.block(hood, [s * 0.322, -0.0073, -0.62], [0.117, 0.03, 1.1], C.paint, [0, 0, -s * 0.548])
-    // Fender crest over the wheel
-    body.rod(hood, [s * 0.84, -0.005, -0.12], [s * 0.84, -0.035, -1.12], 0.06, C.paint, 10, 0.045)
-    // Vent slit with a faint heat glow
-    body.block(hood, [s * 0.55, 0.0015, -0.32], [0.34, 0.003, 0.05], C.hole)
-    for (const dz of [-0.012, 0.012]) neon.block(hood, [s * 0.55, 0.004, -0.32 + dz], [0.3, 0.002, 0.004], scale(C.orange, 0.45))
-    // Stripe: orange at the windscreen, red at the nose
-    const segments = 6
-    for (let i = 0; i < segments; i++) {
-      const z0 = -0.08 - (i * 1.08) / segments
-      const color = '#' + tmp.set(C.orange).lerp(new T.Color(C.red), i / (segments - 1)).getHexString()
-      body.block(hood, [s * 0.13, 0.0375, z0 - 0.09], [0.12, 0.002, 1.08 / segments + 0.002], color)
+    // The exterior's stripes, tapering toward the nose and glowing a little (orange at the windscreen, red at the nose)
+    neon.add(
+      grid(
+        2,
+        28,
+        (u, v) => {
+          const z = lerp(hoodRoot - 0.05, hoodNose + 0.1, v)
+          return hoodAt(s * (lerp(0.15, 0.095, v) + (u - 0.5) * lerp(0.12, 0.045, v)), z, 0.003)
+        },
+        s < 0,
+      ),
+      I,
+      (p) => stripe((hoodRoot - p.z) / span),
+      0.6,
+    )
+    // A rounded vent slot at the root with a faint heat glow
+    const vent = flat(roundRect(0.3, 0.05, 0.025), 8)
+    const pos = vent.getAttribute('position')
+    for (let i = 0; i < pos.count; i++) {
+      const x = s * 0.52 + pos.getX(i)
+      const z = -1.3 - pos.getY(i)
+      pos.setXYZ(i, x, hoodY(x, z) + 0.0015, z)
     }
-    // Neon: the hood's edges, the fender crests and the bulge's sides
-    neon.rod(hood, [s * 0.9, 0.004, 0], [s * 0.9, 0.004, -0.48], 0.007, C.magenta, 4)
-    neon.rod(hood, [s * 0.9, -0.021, -0.48], [s * 0.9, -0.021, -1.22], 0.007, C.magenta, 4)
-    neon.rod(hood, [s * 0.84, 0.056, -0.12], [s * 0.84, 0.011, -1.12], 0.004, C.magenta, 4)
-    neon.rod(hood, [s * 0.282, 0.037, -0.08], [s * 0.282, 0.037, -1.16], 0.0035, scale(C.cyan, 0.7), 4)
+    vent.computeVertexNormals()
+    gloss.add(vent, I, C.hole)
+    for (const dz of [-0.011, 0.011])
+      line(
+        neon,
+        along(6, (t) => hoodAt(s * 0.52 + (t - 0.5) * 0.25, -1.3 + dz, 0.003)),
+        0.0018,
+        C.orange,
+        0.45,
+      )
+    // Neon along the shoulders and the fender crests
+    line(
+      neon,
+      along(16, (t) => hoodAt(s * 0.875, lerp(hoodRoot - 0.02, hoodNose + 0.03, t), 0.004)),
+      0.0045,
+      C.magenta,
+    )
+    line(
+      neon,
+      along(16, (t) => hoodAt(s * 0.78, lerp(hoodRoot - 0.02, hoodNose + 0.06, t), 0.004)),
+      0.003,
+      C.magenta,
+      0.7,
+    )
   }
-  neon.rod(hood, [-0.9, 0.002, -0.482], [0.9, 0.002, -0.482], 0.004, scale(C.cyan, 0.5), 4)
-  neon.rod(hood, [-0.9, -0.03, -1.225], [0.9, -0.03, -1.225], 0.007, C.magenta, 4)
+  line(
+    neon,
+    along(16, (t) => hoodAt(0, lerp(hoodRoot - 0.02, hoodNose + 0.05, t), 0.004)),
+    0.0025,
+    C.cyan,
+    0.55,
+  )
+  line(
+    neon,
+    along(24, (t) => hoodAt((t - 0.5) * 1.72, hoodNose + 0.035, 0.004)),
+    0.0045,
+    C.magenta,
+  )
+}
 
-  // Dashboard: a top falling toward the windscreen (0.975 at the driver's edge, 0.905 at the glass), a rounded
-  // edge with a cyan line under it, fine lines on top, two round vents and the glovebox on the passenger side,
-  // three toggle switches in the middle, closed underneath down to the firewall.
-  body.block(frame([0, 0.925, -0.76], [-0.158, 0, 0]), [0, 0, 0], [1.76, 0.03, 0.45], C.dashTop)
-  body.block(I, [0, 0.795, -0.775], [1.76, 0.27, 0.43], C.dash)
-  // The rounded edge stops at the meter hood, which stands in front of it
-  body.rod(I, [-0.87, 0.952, -0.556], [0.11, 0.952, -0.556], 0.024, C.dash, 8)
-  body.rod(I, [0.73, 0.952, -0.556], [0.87, 0.952, -0.556], 0.024, C.dash, 8)
-  body.block(frame([0, 0.58, -0.77], [-0.364, 0, 0]), [0, 0, 0], [1.76, 0.02, 0.45], C.floor)
-  body.block(I, [0, 0.28, -1.0], [1.76, 0.48, 0.03], C.floor)
-  const top = frame([0, 0.941, -0.76], [-0.158, 0, 0])
-  for (let i = 0; i < 6; i++) body.block(top, [-0.36, 0, -0.16 + i * 0.055], [0.94, 0.002, 0.006], C.line)
-  neon.rod(I, [-0.86, 0.927, -0.552], [0.1, 0.927, -0.552], 0.0035, C.cyan, 4)
-  neon.rod(I, [0.74, 0.927, -0.552], [0.86, 0.927, -0.552], 0.0035, C.cyan, 4)
-  for (const x of [-0.62, -0.36]) {
-    const y = 0.855
-    body.disc(I, [x, y, -0.555], 0.05, 0.014, C.panel, 16)
-    body.disc(I, [x, y, -0.546], 0.038, 0.004, C.hole, 16)
-    for (const dy of [-0.014, 0.014]) body.block(I, [x, y + dy, -0.542], [0.07, 0.006, 0.006], C.gun)
-    body.block(I, [x, y, -0.541], [0.006, 0.07, 0.006], C.gun)
-    neon.ring(I, [x, y, -0.546], 0.051, 0.0025, scale(C.cyan, 0.8))
+function buildDash({ gloss, satin, neon, accent }: Molds) {
+  // The dash, darker in the shade under the lip
+  satin.add(
+    grid(72, 60, (u, v) => dashAt(lerp(-dashEnd, dashEnd, u), v), true),
+    I,
+    (p) => tmp.set(C.dash).multiplyScalar(0.45 + 0.55 * smooth(0.62, 0.9, p.y)),
+  )
+  // The firewall closes the footwells under it
+  satin.add(grid(1, 1, (u, v) => [lerp(-0.89, 0.89, u), lerp(0.06, 0.63, v), -1.0]), I, C.floor)
+  // Accent: the line in the lip's tuck with its light spilling down the face, and the footwell lines under the knee
+  // roll (the section's colour, set on the material every frame)
+  line(
+    accent,
+    along(48, (t) => dashAt(lerp(-0.86, 0.86, t), dashV(8), 0.004)),
+    0.0035,
+    '#ffffff',
+  )
+  accent.add(
+    grid(72, 6, (u, v) => dashAt(lerp(-0.86, 0.86, u), lerp(dashV(8), dashV(10), v), 0.0025)),
+    I,
+    (p) => tmp.setScalar(0.28 * smooth(0.8, 0.888, p.y) ** 1.5),
+  )
+  for (const s of [-1, 1])
+    line(
+      accent,
+      along(20, (t) => dashAt(s * lerp(0.17, 0.86, t), dashV(12.6), 0.004)),
+      0.004,
+      '#ffffff',
+    )
+  // A thin magenta line where the dash meets the windscreen
+  line(
+    neon,
+    along(40, (t) => dashAt(lerp(-0.86, 0.86, t), dashV(0.4), 0.003)),
+    0.003,
+    C.magenta,
+    0.5,
+  )
+  // Two slim vents on the passenger's side of the face: a dark slot with louvers and a cyan rim
+  const onFace = (x: number, y: number, lift: number): XYZ => [x, y, lipZ(x) + faceDz(y) + lift]
+  for (const cx of [-0.62, -0.32]) {
+    const slot = flat(roundRect(0.22, 0.04, 0.02), 8)
+    const pos = slot.getAttribute('position')
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...onFace(cx + pos.getX(i), 0.8 + pos.getY(i), 0.002))
+    slot.computeVertexNormals()
+    gloss.add(slot, I, C.hole)
+    for (const dy of [-0.01, 0, 0.01])
+      gloss.add(
+        sweep(
+          along(6, (t) => onFace(cx + (t - 0.5) * 0.19, 0.8 + dy, 0.005)),
+          0.0028,
+          { radial: 6 },
+        ),
+        I,
+        C.gun,
+      )
+    const rim = roundRect(0.226, 0.046, 0.023)
+      .getSpacedPoints(40)
+      .slice(0, -1)
+      .map((p) => onFace(cx + p.x, 0.8 + p.y, 0.004))
+    line(neon, rim, 0.0022, C.cyan, 0.8, true)
   }
-  for (const [x, y, w, h] of [
-    [-0.5, 0.785, 0.56, 0.004],
-    [-0.5, 0.68, 0.56, 0.004],
-    [-0.78, 0.7325, 0.004, 0.109],
-    [-0.22, 0.7325, 0.004, 0.109],
-  ])
-    body.block(I, [x, y, -0.559], [w, h, 0.004], C.line)
-  body.block(I, [-0.5, 0.768, -0.556], [0.1, 0.012, 0.012], C.metal)
-  ;[C.orange, C.red, C.orange].forEach((cap, i) => {
-    const x = -0.09 + i * 0.09
-    body.block(I, [x, 0.76, -0.556], [0.05, 0.06, 0.012], C.panel)
-    body.rod(I, [x, 0.76, -0.55], [x, 0.784, -0.527], 0.005, C.metal, 6)
-    body.rod(I, [x, 0.784, -0.527], [x, 0.792, -0.519], 0.008, cap, 8)
-  })
+  // Tweeters at the A-pillars' feet: small domes with a magenta ring
+  for (const s of [-1, 1]) {
+    const tweeter = frame([s * 0.8, 0.918, -0.875], [-Math.PI / 4, 0, 0])
+    satin.add(
+      lathe(
+        [
+          [0, 0.016],
+          [0.6, 0.014],
+          [0.9, 0.006],
+          [1, -0.004],
+          [0.98, -0.014],
+        ],
+        20,
+        0.036,
+        0.036,
+      ),
+      tweeter,
+      C.gun,
+    )
+    neon.add(new T.TorusGeometry(0.037, 0.0028, 4, 28), tweeter, C.magenta)
+  }
+}
 
-  // Meter hood: a pod on the dash with a visor (top 1.02; the LEDs sit on its far edge), two gauges with ticks only
-  body.block(I, [0.42, 0.935, -0.655], [0.62, 0.15, 0.2], C.dash)
-  body.block(I, [0.42, 1.01, -0.645], [0.66, 0.02, 0.24], C.dashTop)
-  body.rod(I, [0.09, 1.006, -0.527], [0.75, 1.006, -0.527], 0.014, C.dashTop, 8)
-  for (const x of [0.1, 0.74]) body.block(I, [x, 0.955, -0.62], [0.02, 0.11, 0.16], C.dash)
-  body.block(I, [0.42, 0.925, -0.553], [0.5, 0.125, 0.004], C.hole)
-  neon.rod(I, [0.11, 1.0, -0.513], [0.73, 1.0, -0.513], 0.003, scale(C.magenta, 0.7), 4)
-  for (const [x, y] of dials) {
-    const face = frame([x, y, -0.546], [0, 0, 0])
-    body.disc(face, [0, 0, 0], 0.056, 0.01, C.gun, 20)
-    body.disc(face, [0, 0, 0.006], 0.048, 0.004, '#08090d', 20)
-    body.disc(face, [0, 0, 0.0095], 0.008, 0.003, C.metal, 10)
-    neon.ring(face, [0, 0, 0.0085], 0.052, 0.0018, scale(C.cyan, 0.6), 20)
+function buildCowl({ gloss, satin, neon }: Molds) {
+  satin.add(
+    grid(
+      48,
+      36,
+      (u, v) => {
+        cowlCurve.getPoint(v, v2)
+        return cowlAt(2 * u - 1, v2.x, v2.y)
+      },
+      true,
+    ),
+    I,
+    C.shell,
+  )
+  // Magenta along the visor's edge, following its curve down at the ends
+  line(
+    neon,
+    along(30, (t) => {
+      const [x, y, z] = cowlAt(lerp(-0.93, 0.93, t), -0.52, 1.004)
+      return [x, y, z + 0.004]
+    }),
+    0.0028,
+    C.magenta,
+    0.7,
+  )
+  // Steering column (static; the yoke turns on it): a tapering shroud into the dash under the screen
+  const axis = new T.Vector3(0, Math.sin(-wheelTilt), Math.cos(wheelTilt))
+  const column = (d: number): XYZ => [wheelAt[0], wheelAt[1] - axis.y * d, wheelAt[2] - axis.z * d]
+  satin.add(sweep([column(0.02), column(0.18), column(0.34)], (t) => lerp(0.026, 0.042, t), { radial: 12, ends: true }), I, C.floor)
+  // The screen under the visor (dark glass, slightly curved round the driver) on a body that sinks into the dash
+  satin.add(roundBox(0.54, 0.13, 0.08, 0.025), frame([cowlX, 0.918, -0.615]), C.shell)
+  gloss.add(
+    grid(30, 6, (u, v) => {
+      const x = lerp(screenX[0], screenX[1], u)
+      return [x, lerp(screenBottom, screenTop(x), v), screenZ(x)]
+    }),
+    I,
+    C.glass,
+  )
+  // Hologram: a faint cyan glow rising from the screen's bottom edge, and the edge itself
+  neon.add(
+    grid(30, 4, (u, v) => {
+      const x = lerp(screenX[0], screenX[1], u)
+      return [x, lerp(screenBottom, screenTop(x), v), screenZ(x) + 0.002]
+    }),
+    I,
+    (p) => tmp.set(C.cyan).multiplyScalar(0.09 * (1 - smooth(screenBottom, 0.96, p.y))),
+  )
+  line(
+    neon,
+    along(20, (t) => {
+      const x = lerp(screenX[0] + 0.01, screenX[1] - 0.01, t)
+      return [x, screenBottom + 0.004, screenZ(x) + 0.003]
+    }),
+    0.0016,
+    C.cyan,
+    0.8,
+  )
+  // Gauges: arcs of light with ticks (the last part red) over a faint glow, no numbers; the needles are lamps
+  for (const [x, y, z] of dials) {
+    const face = frame([x, y, z])
+    gloss.add(new T.CircleGeometry(0.058, 32), frame([0, 0, -0.0065], [0, 0, 0], face), '#24263a')
+    neon.add(new T.CircleGeometry(0.05, 24), frame([0, 0, -0.005], [0, 0, 0], face), (p) =>
+      tmp.set(C.cyan).multiplyScalar(0.16 * Math.max(0, 1 - Math.hypot(p.x - x, p.y - y) / 0.05)),
+    )
+    const sweepArc = 1.5 * Math.PI
+    neon.add(new T.TorusGeometry(0.052, 0.0016, 4, 40, sweepArc).rotateZ(-Math.PI / 4), frame([0, 0, -0.004], [0, 0, 0], face), C.cyan, 0.75)
+    neon.add(new T.TorusGeometry(0.0525, 0.002, 4, 8, (40 / 180) * Math.PI).rotateZ(-Math.PI / 4), frame([0, 0, -0.0035], [0, 0, 0], face), C.red)
+    neon.add(new T.TorusGeometry(0.036, 0.0009, 3, 32, sweepArc).rotateZ(-Math.PI / 4), frame([0, 0, -0.004], [0, 0, 0], face), C.cyan, 0.35)
     for (let i = 0; i <= 8; i++) {
       const a = -0.75 * Math.PI + (i * 1.5 * Math.PI) / 8
-      const color = i >= 7 ? C.red : C.cyan
-      neon.block(face, [Math.sin(a) * 0.04, Math.cos(a) * 0.04, 0.0085], [0.0025, i % 2 ? 0.006 : 0.01, 0.001], color, [0, 0, -a])
+      const r0 = i % 2 ? 0.041 : 0.038
+      const tick = (r: number): XYZ => [Math.sin(a) * r, Math.cos(a) * r, -0.0035]
+      neon.add(sweep(placed(face, [tick(r0), tick(0.047)]), 0.0011, { radial: 4, seg: 1 }), I, i >= 7 ? C.red : C.cyan)
     }
+    gloss.add(ellipsoid(0.007, 0.007, 0.004, 12, 6), face, C.metal)
   }
-  // Steering column (static; the wheel turns on it)
-  const tilt = new T.Vector3(0, Math.sin(-wheelTilt), Math.cos(wheelTilt))
-  body.rod(I, wheelAt, [wheelAt[0], wheelAt[1] - tilt.y * 0.26, wheelAt[2] - tilt.z * 0.26], 0.03, C.gun, 10, 0.038)
+}
 
-  // A-pillars (5 cm, as before) with a magenta line, the windscreen header, tweeters on the dash at their feet
+/** The A-pillars and the windscreen header as one arch, the mirrors */
+function buildFrame({ gloss, neon }: Molds) {
+  const eye = new T.Vector3(0.42, 1.2, 0.38)
+  const side: XYZ[] = [
+    [-0.925, 0.9, -1.03],
+    [-0.955, 1.12, -0.83],
+    [-0.975, 1.3, -0.63],
+    [-0.97, 1.44, -0.46],
+    [-0.9, 1.515, -0.345],
+    [-0.6, 1.537, -0.302],
+  ]
+  const arch: XYZ[] = [...side, [0, 1.54, -0.3], ...side.map(([x, y, z]) => [-x, y, z] as XYZ).reverse()]
+  gloss.add(sweep(arch, 0.025, { radial: 10, seg: 90, ends: true }), I, C.paint)
+  // Magenta along each pillar's inner face (toward the driver)
   for (const s of [-1, 1]) {
-    const pillar = frame([s * 0.96, 1.22, -0.7], [0.85, 0, -s * 0.12])
-    body.block(pillar, [0, 0, 0], [0.05, 0.8, 0.05], C.paint)
-    neon.block(pillar, [-s * 0.04, 0, 0], [0.006, 0.8, 0.012], scale(C.magenta, 0.45))
-    const tweeter = frame([s * 0.8, 0.93, -0.875], [-Math.PI / 4, 0, 0])
-    body.disc(tweeter, [0, 0, 0], 0.036, 0.022, C.gun, 14)
-    body.disc(tweeter, [0, 0, 0.012], 0.021, 0.006, C.hole, 12)
-    neon.ring(tweeter, [0, 0, 0.0115], 0.037, 0.003, C.magenta, 14)
+    const inner = side.slice(0, 5).map(([x, y, z]) => {
+      const p = new T.Vector3(s * -x, y, z)
+      return p.addScaledVector(eye.clone().sub(p).normalize(), 0.024).toArray() as XYZ
+    })
+    line(neon, inner, 0.003, C.magenta, 0.5)
   }
-  body.block(I, [0, 1.52, -0.3], [1.6, 0.06, 0.1], C.paint)
 
-  // Mirrors: the room mirror hangs from the header toward the driver; side mirrors on the doors (glass: lamps)
-  body.block(roomMirror, [0, 0, 0], [0.2, 0.06, 0.03], C.paint)
-  body.rod(I, [0, 1.49, -0.31], [0, 1.45, -0.32], 0.008, C.gun, 6)
+  // Room mirror: a shallow oval bowl hanging from the header on a stem
+  const bowl = (back: number): [number, number][] => [
+    [0, -back],
+    [0.55, -back * 0.9],
+    [0.85, -back * 0.5],
+    [1, 0],
+    [0.99, 0.012],
+    [0.93, 0.018],
+  ]
+  gloss.add(lathe(bowl(0.02), 32, 0.105, 0.034), roomMirror, C.paint)
+  gloss.add(sweep([[0, 1.52, -0.3], [0, 1.495, -0.305], [0, 1.472, -0.312]], 0.008, { radial: 8, ends: true }), I, C.gun)
+  line(neon, placed(roomMirror, arc(0, 0, 0.108, 0.037, 0.2 * Math.PI, 0.8 * Math.PI, 12, 0.006)), 0.0022, C.magenta, 0.6)
+  // Side mirrors: teardrop pods on swan-neck stalks from the door tops
   for (const s of [-1, 1]) {
     const m = sideMirror(s)
-    body.block(m, [0, 0, 0], [0.17, 0.1, 0.06], C.paint)
-    body.rod(I, [s * 0.9, 0.95, -0.41], [s * 1.0, 1.02, -0.42], 0.015, C.paint, 6)
-    neon.block(m, [0, 0.051, 0], [0.15, 0.003, 0.05], scale(C.magenta, 0.6))
+    gloss.add(lathe(bowl(0.05), 32, 0.09, 0.055), frame([0, 0, 0.015], [0, 0, 0], m), C.paint)
+    gloss.add(
+      sweep(
+        [
+          [s * 0.89, 0.945, -0.41],
+          [s * 0.95, 0.97, -0.425],
+          [s * 0.995, 1.015, -0.43],
+        ],
+        (t) => lerp(0.018, 0.012, t),
+        { radial: 8 },
+      ),
+      I,
+      C.paint,
+    )
+    line(neon, placed(m, arc(0, 0, 0.093, 0.058, 0.15 * Math.PI, 0.85 * Math.PI, 12, 0.02)), 0.0025, C.magenta, 0.6)
   }
+}
 
-  // Doors: trim up to the sill, a padded cap, armrest, handle, speaker grille, pocket, magenta and orange-red lines
+function buildDoors({ gloss, satin, neon }: Molds) {
   for (const s of [-1, 1]) {
-    const x = s * 0.9
-    body.block(I, [x, 0.5, 0.1], [0.05, 0.88, 1.32], C.trim)
-    // Kick panel: closes the footwell's side under the dash, ahead of the door
-    body.block(I, [x, 0.36, -0.78], [0.05, 0.6, 0.45], C.trim)
-    body.rod(I, [s * 0.895, 0.945, -0.57], [s * 0.895, 0.945, 0.77], 0.03, C.panel, 8)
-    body.block(I, [s * 0.872, 0.74, 0.1], [0.008, 0.22, 0.9], C.panel)
-    neon.rod(I, [s * 0.866, 0.885, -0.52], [s * 0.866, 0.885, 0.72], 0.003, C.magenta, 4)
-    body.block(I, [s * 0.873, 0.6, 0.1], [0.006, 0.008, 1.1], C.orange)
-    body.block(I, [s * 0.873, 0.585, 0.1], [0.006, 0.006, 1.1], C.red)
-    body.block(I, [s * 0.83, 0.645, 0.22], [0.09, 0.045, 0.46], C.bolster)
-    neon.rod(I, [s * 0.785, 0.669, -0.01], [s * 0.785, 0.669, 0.45], 0.0025, scale(C.magenta, 0.8), 4)
-    body.block(I, [s * 0.871, 0.8, -0.32], [0.01, 0.05, 0.15], C.hole)
-    body.rod(I, [s * 0.86, 0.8, -0.385], [s * 0.86, 0.8, -0.255], 0.008, C.metal, 6)
-    const speaker = frame([s * 0.869, 0.33, -0.28], [0, (s * Math.PI) / -2, 0])
-    body.disc(speaker, [0, 0, -0.002], 0.1, 0.01, C.panel, 20)
-    body.disc(speaker, [0, 0, 0.002], 0.088, 0.004, '#0a0a0f', 20)
-    for (let k = -3; k <= 3; k++) {
-      const half = Math.sqrt(0.085 * 0.085 - (k * 0.022) ** 2)
-      body.block(speaker, [0, k * 0.022, 0.0045], [2 * half, 0.003, 0.002], C.line)
-      body.block(speaker, [k * 0.022, 0, 0.0045], [0.003, 2 * half, 0.002], C.line)
+    const doorX = (y: number) => s * (0.89 - 0.014 * Math.sin((Math.PI * (y - 0.06)) / 0.87))
+    // The trim, bowing gently into the cabin and darker toward the floor (the kick panel ahead of it is the same sheet)
+    satin.add(
+      grid(
+        40,
+        16,
+        (u, v) => {
+          const y = lerp(0.06, 0.93, v)
+          return [doorX(y), y, lerp(-1.02, 0.9, u)]
+        },
+        s < 0,
+      ),
+      I,
+      (p) => tmp.set(C.trim).multiplyScalar(0.5 + 0.5 * smooth(0.1, 0.9, p.y)),
+    )
+    // Padded beltline cap that runs on from the dash's wrap, an armrest swoosh falling toward the seat
+    satin.add(
+      sweep(
+        [
+          [s * 0.885, 0.955, -0.64],
+          [s * 0.887, 0.948, -0.3],
+          [s * 0.889, 0.94, 0.2],
+          [s * 0.891, 0.935, 0.88],
+        ],
+        0.034,
+        { ry: 0.72, ends: true, radial: 12 },
+      ),
+      I,
+      C.soft,
+    )
+    const rest: XYZ[] = [
+      [s * 0.868, 0.8, -0.5],
+      [s * 0.856, 0.715, -0.22],
+      [s * 0.846, 0.665, 0.12],
+      [s * 0.846, 0.655, 0.52],
+    ]
+    satin.add(sweep(rest, 0.042, { ry: 0.62, ends: true, radial: 12 }), I, C.soft)
+    line(
+      neon,
+      rest.slice(0, 4).map(([x, y, z], i) => [x - s * 0.012, y + 0.025, z + (i === 0 ? 0.03 : i === 3 ? -0.03 : 0)] as XYZ),
+      0.0025,
+      C.magenta,
+      0.85,
+    )
+    // Orange and red pinstripes sweeping down toward the rear
+    for (const [dy, color] of [
+      [0, C.orange],
+      [-0.016, C.red],
+    ] as const) {
+      const pts: XYZ[] = (
+        [
+          [0.905, -0.6],
+          [0.872, -0.2],
+          [0.842, 0.3],
+          [0.822, 0.86],
+        ] as const
+      ).map(([y, z]) => [doorX(y + dy) - s * 0.003, y + dy, z])
+      line(neon, pts, 0.0022, color, 0.55)
     }
-    neon.ring(speaker, [0, 0, 0.004], 0.1, 0.003, scale(C.cyan, 0.7), 20)
-    body.block(I, [s * 0.855, 0.22, 0.12], [0.04, 0.1, 0.5], C.hole)
-    body.block(I, [s * 0.85, 0.272, 0.12], [0.05, 0.012, 0.5], C.panel)
+    // Door pull in a dark oval recess (its glow is a lamp)
+    gloss.add(ellipsoid(0.012, 0.026, 0.075), frame([doorX(0.8), 0.8, -0.32]), C.hole)
+    gloss.add(
+      sweep(
+        [
+          [doorX(0.8) - s * 0.008, 0.8, -0.38],
+          [doorX(0.8) - s * 0.02, 0.803, -0.32],
+          [doorX(0.8) - s * 0.008, 0.8, -0.26],
+        ],
+        0.006,
+        { radial: 8, ends: true },
+      ),
+      I,
+      C.metal,
+    )
+    // Speaker: a cone in a padded surround with a cyan ring
+    const speaker = frame([doorX(0.33) - s * 0.004, 0.33, -0.28], [0, (s * Math.PI) / -2, 0])
+    satin.add(
+      lathe(
+        [
+          [0, 0.012],
+          [0.02, 0.011],
+          [0.028, 0.002],
+          [0.05, -0.012],
+          [0.085, -0.004],
+          [0.095, 0.004],
+          [0.1, 0.006],
+        ],
+        28,
+      ),
+      speaker,
+      C.floor,
+    )
+    satin.add(new T.TorusGeometry(0.102, 0.008, 6, 32), speaker, C.soft)
+    neon.add(new T.TorusGeometry(0.106, 0.0025, 4, 40), frame([0, 0, 0.006], [0, 0, 0], speaker), C.cyan, 0.7)
+    // Map pocket
+    gloss.add(ellipsoid(0.02, 0.045, 0.24), frame([doorX(0.22), 0.22, 0.12]), C.hole)
   }
+}
 
-  // Floor, mats with orange edges, pedals, the tunnel and the centre console (shifter with a cyan ring, the
-  // nitro button under a red flip cover, handbrake)
-  body.block(I, [0, 0.04, -0.07], [1.78, 0.04, 2.0], C.floor)
+/** Floor, mats, pedals, the waterfall console with the shifter, the nitro button under its flip cover, the handbrake */
+function buildConsole({ gloss, satin, neon }: Molds) {
+  satin.add(grid(1, 1, (u, v) => [lerp(-0.89, 0.89, u), 0.06, lerp(-1.02, 0.92, v)], true), I, C.floor)
   for (const s of [-1, 1]) {
-    body.block(I, [s * 0.45, 0.063, -0.42], [0.5, 0.006, 0.75], C.mat)
-    for (const dz of [-0.372, 0.372]) body.block(I, [s * 0.45, 0.0665, -0.42 + dz], [0.5, 0.002, 0.006], C.orange)
-    for (const dx of [-0.247, 0.247]) body.block(I, [s * 0.45 + dx, 0.0665, -0.42], [0.006, 0.002, 0.75], C.orange)
+    const mat = frame([s * 0.45, 0.063, -0.42], [-Math.PI / 2, 0, 0])
+    satin.add(flat(roundRect(0.5, 0.75, 0.07)), mat, C.floor, 0.75)
+    const edge = roundRect(0.5, 0.75, 0.07)
+    edge.holes.push(roundRect(0.488, 0.738, 0.064))
+    satin.add(flat(edge), frame([0, 0, 0.0025], [0, 0, 0], mat), C.orange, 1.6)
   }
   ;[
     [0.27, 0.09],
     [0.41, 0.09],
     [0.55, 0.14],
   ].forEach(([x, h]) => {
-    body.block(frame([x, 0.2, -0.84], [-0.5, 0, 0]), [0, 0, 0], [x > 0.5 ? 0.05 : 0.065, h, 0.012], C.metal)
-    body.rod(I, [x, 0.24, -0.86], [x, 0.5, -0.96], 0.008, C.gun, 6)
+    gloss.add(extrude(roundRect(x > 0.5 ? 0.05 : 0.065, h, 0.018), 0.008, 0.003), frame([x, 0.2, -0.84], [-0.5, 0, 0]), C.metal)
+    gloss.add(
+      sweep(
+        [
+          [x, 0.24, -0.86],
+          [x, 0.38, -0.88],
+          [x, 0.5, -0.96],
+        ],
+        0.008,
+        { radial: 6 },
+      ),
+      I,
+      C.gun,
+    )
   })
-  body.block(I, [0, 0.16, -0.3], [0.3, 0.2, 1.4], C.floor)
-  body.block(I, [0, 0.56, -0.62], [0.3, 0.22, 0.12], C.dash)
-  body.block(I, [0, 0.355, -0.06], [0.24, 0.2, 1.0], C.trim)
-  body.block(I, [0, 0.459, -0.06], [0.2, 0.008, 0.96], C.panel)
-  for (const s of [-1, 1]) body.block(I, [s * 0.121, 0.42, -0.06], [0.003, 0.005, 0.96], s > 0 ? C.orange : C.red)
-  body.block(I, [0, 0.466, -0.16], [0.09, 0.012, 0.09], C.hole)
-  body.rod(I, [0, 0.47, -0.16], [0, 0.6, -0.14], 0.008, C.metal, 6)
-  body.rod(I, [0, 0.595, -0.14], [0, 0.635, -0.135], 0.02, '#c8cad4', 10)
-  body.rod(I, [0, 0.635, -0.135], [0, 0.64, -0.135], 0.017, C.orange, 10)
-  neon.ring(frame([0, 0.476, -0.16], [-Math.PI / 2, 0, 0]), [0, 0, 0], 0.05, 0.004, C.cyan, 18)
-  body.block(I, [0.045, 0.468, 0.06], [0.07, 0.012, 0.07], C.gun)
-  body.block(frame([0.045, 0.475, 0.025], [-1.2, 0, 0]), [0, 0.003, 0.032], [0.066, 0.006, 0.064], C.red)
-  body.block(I, [-0.07, 0.462, 0.22], [0.05, 0.01, 0.14], C.hole)
-  body.rod(I, [-0.07, 0.465, 0.27], [-0.07, 0.56, 0.08], 0.013, C.gun, 6)
-  body.rod(I, [-0.07, 0.53, 0.14], [-0.07, 0.565, 0.07], 0.02, '#22232b', 8)
-  body.rod(I, [-0.07, 0.565, 0.07], [-0.07, 0.57, 0.06], 0.01, C.metal, 6)
 
-  // Bucket seats: pedestal on rails, a cushion with a padded front roll and rounded side bolsters, a reclined back
-  // with rounded wings and shoulders, a head section with harness slots; dark inserts with orange stitching,
-  // magenta piping along the bolsters
-  for (const sx of [-0.42, 0.42]) {
-    const base = frame([sx, 0, 0.36])
-    for (const dx of [-0.15, 0.15]) body.rod(base, [dx, 0.07, -0.26], [dx, 0.07, 0.26], 0.012, C.metal, 6)
-    body.block(base, [0, 0.2, 0], [0.36, 0.28, 0.42], C.floor)
-    body.block(base, [0, 0.385, 0], [0.42, 0.09, 0.48], C.seat)
-    body.rod(base, [-0.17, 0.405, -0.24], [0.17, 0.405, -0.24], 0.045, C.seat, 10)
-    body.block(base, [0, 0.432, 0.02], [0.24, 0.006, 0.42], C.cloth)
-    body.block(base, [0, 0.437, -0.17], [0.05, 0.004, 0.08], C.hole)
-    for (const s of [-1, 1]) {
-      body.block(base, [s * 0.122, 0.436, 0.02], [0.004, 0.003, 0.42], C.orange)
-      body.rod(base, [s * 0.19, 0.46, 0.22], [s * 0.19, 0.49, -0.22], 0.055, C.bolster, 10, 0.06)
-      neon.rod(base, [s * 0.15, 0.5, 0.2], [s * 0.15, 0.532, -0.2], 0.003, C.magenta, 4)
+  // The console: a rounded section along a spine that pours down from the dash's middle and runs back between the
+  // seats at armrest height
+  const spine = new T.CatmullRomCurve3(
+    (
+      [
+        [0.74, -0.74],
+        [0.7, -0.6],
+        [0.585, -0.44],
+        [0.495, -0.31],
+        [0.473, -0.18],
+        [0.472, 0.1],
+        [0.472, 0.46],
+      ] as const
+    ).map(([y, z]) => new T.Vector3(0, y, z)),
+    false,
+    'centripetal',
+  )
+  const section = (top: number, w: number, r = 0.045) => {
+    const pts: [number, number][] = []
+    for (let i = 0; i < 3; i++) pts.push([-w, lerp(0.06, top - r, i / 3)])
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI - (i / 6) * (Math.PI / 2)
+      pts.push([-w + r + Math.cos(a) * r, top - r + Math.sin(a) * r])
     }
-    const back = frame([0, 0.44, 0.24], [0.14, 0, 0], base)
-    body.block(back, [0, 0.34, 0.035], [0.44, 0.68, 0.08], C.seat)
-    body.block(back, [0, 0.34, 0.08], [0.4, 0.62, 0.012], C.back)
-    body.block(back, [0, 0.84, 0.035], [0.3, 0.3, 0.08], C.seat)
-    body.rod(back, [-0.15, 0.99, 0.035], [0.15, 0.99, 0.035], 0.04, C.seat, 10)
-    body.block(back, [0, 0.38, -0.008], [0.24, 0.58, 0.006], C.cloth)
-    body.block(back, [0, 0.84, -0.008], [0.18, 0.18, 0.006], C.cloth)
-    for (const s of [-1, 1]) {
-      body.block(back, [s * 0.122, 0.38, -0.012], [0.004, 0.58, 0.003], C.orange)
-      body.block(back, [s * 0.075, 0.72, -0.01], [0.045, 0.075, 0.006], C.hole)
-      body.rod(back, [s * 0.22, 0.04, -0.03], [s * 0.22, 0.6, -0.05], 0.065, C.bolster, 10, 0.055)
-      body.rod(back, [s * 0.2, 0.6, -0.05], [s * 0.16, 0.76, -0.03], 0.055, C.bolster, 10, 0.04)
-      neon.rod(back, [s * 0.174, 0.06, -0.076], [s * 0.181, 0.6, -0.089], 0.003, C.magenta, 4)
+    for (let i = 1; i < 5; i++) pts.push([lerp(-w + r, w - r, i / 5), top])
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI / 2 - (i / 6) * (Math.PI / 2)
+      pts.push([w - r + Math.cos(a) * r, top - r + Math.sin(a) * r])
     }
-    for (const y of [0.2, 0.5]) body.block(back, [0, y, -0.012], [0.24, 0.003, 0.003], C.orange)
+    for (let i = 1; i <= 3; i++) pts.push([w, lerp(top - r, 0.06, i / 3)])
+    return pts
   }
+  const width = (v: number) => lerp(0.13, 0.12, v)
+  const columns = section(0.5, 0.1).length - 1
+  const p3 = new T.Vector3()
+  satin.add(
+    grid(
+      columns,
+      30,
+      (u, v) => {
+        spine.getPoint(v, p3)
+        const [x, y] = section(p3.y, width(v))[Math.round(u * columns)]
+        return [x, y, p3.z]
+      },
+      true,
+    ),
+    I,
+    C.trim,
+  )
+  const cap = new T.Shape(section(0.472, width(1)).map(([x, y]) => new T.Vector2(x, y)))
+  satin.add(flat(cap), frame([0, 0, 0.46]), C.trim)
+  // Orange (right) and red (left) pinlines along the top edges
+  for (const [s, color] of [
+    [1, C.orange],
+    [-1, C.red],
+  ] as const)
+    line(
+      neon,
+      along(24, (t) => {
+        spine.getPoint(lerp(0.17, 1, t), p3)
+        return [s * 0.1, p3.y + 0.001, p3.z]
+      }),
+      0.0025,
+      color,
+      0.75,
+    )
+  // A dark glass panel on the waterfall with three glowing switches (orange, red, orange)
+  const tangent = new T.Vector3()
+  const onSpine = (t: number, x: number, lift: number): XYZ => {
+    spine.getPoint(t, p3)
+    spine.getTangent(t, tangent)
+    return [x, p3.y + tangent.z * lift, p3.z - tangent.y * lift]
+  }
+  gloss.add(grid(6, 10, (u, v) => onSpine(lerp(0.2, 0.45, v), lerp(-0.08, 0.08, u), 0.003), true), I, C.glass)
+  spine.getTangent(0.33, tangent)
+  const tilt = Math.atan2(-tangent.y, tangent.z)
+  ;[C.orange, C.red, C.orange].forEach((color, i) =>
+    neon.add(ellipsoid(0.011, 0.004, 0.016, 12, 6), frame(onSpine(0.33, (i - 1) * 0.045, 0.006), [tilt, 0, 0]), color, 0.8),
+  )
 
-  // Bulkhead and rear deck with headrest humps and the stripes again; the roll bar behind the seats
-  body.block(I, [0, 0.5, 0.92], [1.76, 0.88, 0.03], C.trim)
-  const deck = frame([0, 0.93, 0.92], [0.05, 0, 0])
-  body.block(deck, [0, -0.02, 0.6], [1.82, 0.04, 1.2], C.paint)
-  for (const s of [-1, 1]) {
-    body.block(I, [s * 0.9, 0.5, 1.43], [0.05, 0.88, 1.34], C.paint)
-    body.rod(I, [s * 0.42, 0.94, 0.86], [s * 0.42, 0.9, 1.9], 0.12, C.paint, 12, 0.035)
-    for (let i = 0; i < 4; i++) {
-      const color = '#' + tmp.set(C.orange).lerp(new T.Color(C.red), i / 3).getHexString()
-      body.block(deck, [s * 0.13, 0.0015, 0.12 + i * 0.27 + 0.135], [0.12, 0.002, 0.272], color)
-    }
-    neon.rod(deck, [s * 0.9, 0.004, 0], [s * 0.9, 0.004, 1.18], 0.006, C.magenta, 4)
-    // Roll bar post, corner and backstay
-    body.rod(I, [s * 0.78, 0.9, 0.98], [s * 0.78, 1.3, 0.98], 0.026, C.gun, 8)
-    body.rod(I, [s * 0.78, 1.3, 0.98], [s * 0.64, 1.42, 0.98], 0.026, C.gun, 8)
-    body.rod(I, [s * 0.7, 1.38, 1.0], [s * 0.7, 0.95, 1.6], 0.02, C.gun, 8)
-    body.block(I, [s * 0.78, 0.92, 0.98], [0.09, 0.012, 0.09], C.metal)
-    neon.rod(I, [s * 0.78, 0.95, 0.952], [s * 0.78, 1.3, 0.952], 0.0035, C.magenta, 4)
-    neon.rod(I, [s * 0.78, 1.3, 0.952], [s * 0.64, 1.42, 0.952], 0.0035, C.magenta, 4)
-  }
-  body.rod(I, [-0.64, 1.42, 0.98], [0.64, 1.42, 0.98], 0.026, C.gun, 8)
-  body.rod(I, [-0.76, 0.96, 0.98], [0.62, 1.41, 0.98], 0.02, C.gun, 8)
-  neon.rod(I, [-0.64, 1.42, 0.952], [0.64, 1.42, 0.952], 0.0035, C.magenta, 4)
+  // Shifter: a boot, a stalk and a metal knob with an orange waist ring, a cyan ring at its base
+  satin.add(
+    lathe(
+      [
+        [0.046, 0],
+        [0.04, 0.01],
+        [0.025, 0.03],
+        [0.014, 0.06],
+        [0.01, 0.09],
+      ],
+      20,
+    ),
+    frame([0, 0.473, -0.16], [-Math.PI / 2, 0, 0]),
+    C.floor,
+  )
+  gloss.add(sweep([[0, 0.55, -0.156], [0, 0.6, -0.142]], 0.008, { radial: 8 }), I, C.metal)
+  gloss.add(ellipsoid(0.022, 0.026, 0.022), frame([0, 0.615, -0.14]), C.metal)
+  neon.add(new T.TorusGeometry(0.0225, 0.002, 4, 28), frame([0, 0.611, -0.14], [Math.PI / 2, 0, 0]), C.orange, 0.9)
+  neon.add(new T.TorusGeometry(0.05, 0.003, 4, 32), frame([0, 0.477, -0.16], [Math.PI / 2, 0, 0]), C.cyan)
+  // Nitro button (its light is a lamp) under a red flip cover, open
+  gloss.add(roundBox(0.07, 0.008, 0.07, 0.0035), frame([0.045, 0.474, 0.06]), C.gun)
+  const hinge = frame([0.045, 0.478, 0.025], [-1.2, 0, 0])
+  satin.add(extrude(roundRect(0.066, 0.064, 0.012), 0.004, 0.0015), frame([0, 0.003, 0.032], [-Math.PI / 2, 0, 0], hinge), C.red, 1.8)
+  // Handbrake in its slot
+  gloss.add(ellipsoid(0.022, 0.004, 0.075), frame([-0.07, 0.472, 0.22]), C.hole)
+  satin.add(
+    sweep(
+      [
+        [-0.07, 0.47, 0.27],
+        [-0.07, 0.52, 0.17],
+        [-0.07, 0.565, 0.07],
+      ],
+      (t) => lerp(0.011, 0.02, smooth(0.45, 0.6, t)),
+      { radial: 10, ends: true },
+    ),
+    I,
+    C.floor,
+  )
 }
 
-/** The steering wheel in its own frame (facing +Z, centre at the hub): D-shaped rim, three spokes, hub, orange mark */
-function buildWheel(kit: Kit) {
-  const I = origin
-  const reach = Math.acos(rimFlat / rim)
-  const segments = 26
-  const point = (phi: number): XYZ => [Math.sin(phi) * rim, Math.cos(phi) * rim, 0]
-  for (let i = 0; i < segments; i++) {
-    const a = -reach + (i * 2 * reach) / segments
-    const b = -reach + ((i + 1) * 2 * reach) / segments
-    const mid = (a + b) / 2
-    const mark = Math.abs(mid) < 0.12
-    const grip = Math.abs(Math.abs(mid) - Math.PI / 2) < 0.5
-    kit.rod(I, point(a), point(b), mark ? 0.0185 : 0.017, mark ? C.orange : grip ? '#2a2b33' : '#1c1d24', 6, mark ? 0.0185 : 0.017, false)
+function buildSeats({ gloss, satin, neon }: Molds) {
+  // Bucket seats: a pedestal on rails, a cushion with a padded front roll and rising side bolsters, a reclined back
+  // with wings and a head section with harness slots; orange-red cloth inserts, magenta piping
+  for (const sx of [-0.42, 0.42]) {
+    const base = frame([sx, 0, 0.36])
+    const at = (p: XYZ, parent = base) => frame(p, [0, 0, 0], parent)
+    for (const dx of [-0.15, 0.15])
+      gloss.add(
+        sweep(
+          placed(base, [
+            [dx, 0.07, -0.26],
+            [dx, 0.07, 0.26],
+          ]),
+          0.012,
+          { radial: 6, ends: true },
+        ),
+        I,
+        C.gun,
+      )
+    satin.add(roundBox(0.36, 0.26, 0.42, 0.05), at([0, 0.2, 0]), C.floor)
+    satin.add(roundBox(0.42, 0.1, 0.48, 0.045), at([0, 0.385, 0]), C.seat)
+    satin.add(
+      sweep(
+        placed(base, [
+          [-0.17, 0.405, -0.24],
+          [0.17, 0.405, -0.24],
+        ]),
+        0.045,
+        { ends: true, radial: 10 },
+      ),
+      I,
+      C.seat,
+    )
+    satin.add(roundBox(0.24, 0.012, 0.42, 0.005), at([0, 0.432, 0.02]), C.cloth)
+    for (const s of [-1, 1]) {
+      satin.add(
+        sweep(
+          placed(base, [
+            [s * 0.19, 0.455, 0.22],
+            [s * 0.195, 0.47, 0],
+            [s * 0.19, 0.5, -0.22],
+          ]),
+          0.056,
+          { ends: true, radial: 12 },
+        ),
+        I,
+        C.bolster,
+      )
+      line(
+        neon,
+        placed(base, [
+          [s * 0.15, 0.5, 0.2],
+          [s * 0.152, 0.515, 0],
+          [s * 0.15, 0.535, -0.2],
+        ]),
+        0.0028,
+        C.magenta,
+      )
+    }
+    const back = frame([0, 0.44, 0.24], [0.14, 0, 0], base)
+    satin.add(roundBox(0.44, 0.68, 0.08, 0.035), at([0, 0.34, 0.035], back), C.seat)
+    satin.add(roundBox(0.3, 0.32, 0.08, 0.06), at([0, 0.84, 0.035], back), C.seat)
+    satin.add(roundBox(0.24, 0.58, 0.012, 0.005), at([0, 0.38, -0.008], back), C.cloth)
+    satin.add(roundBox(0.18, 0.18, 0.012, 0.006), at([0, 0.84, -0.008], back), C.cloth)
+    for (const s of [-1, 1]) {
+      gloss.add(ellipsoid(0.022, 0.036, 0.006), at([s * 0.075, 0.72, -0.012], back), C.hole)
+      satin.add(
+        sweep(
+          placed(back, [
+            [s * 0.22, 0.04, -0.03],
+            [s * 0.225, 0.32, -0.045],
+            [s * 0.2, 0.6, -0.05],
+            [s * 0.16, 0.76, -0.03],
+          ]),
+          (t) => lerp(0.066, 0.04, t),
+          { ends: true, radial: 12 },
+        ),
+        I,
+        C.bolster,
+      )
+      line(
+        neon,
+        placed(back, [
+          [s * 0.174, 0.06, -0.08],
+          [s * 0.178, 0.33, -0.09],
+          [s * 0.17, 0.6, -0.092],
+        ]),
+        0.003,
+        C.magenta,
+      )
+    }
   }
-  kit.rod(I, point(reach), point(-reach), 0.017, '#1c1d24', 6)
-  // Side spokes rise 20° above level, so a portrait screen (eye above the hub) still shows them over its bottom edge
-  const spoke = (20 * Math.PI) / 180
+}
+
+// Rear deck: a sheet like the hood with two headrest fairings rising behind the seats and fading toward the tail
+const deckFront = 0.92
+const deckBack = 2.12
+function deckY(x: number, z: number) {
+  const w = Math.min(1, Math.max(0, (z - deckFront) / (deckBack - deckFront)))
+  const ax = Math.abs(x)
+  const fairing = 0.11 * Math.exp(-(((ax - 0.42) / 0.14) ** 2)) * Math.sqrt(smooth(0, 0.09, w)) * (1 - w) ** 1.6
+  return 0.915 - 0.06 * w - 0.04 * (x / 0.92) ** 2 + fairing - 0.14 * smooth(0.86, 0.96, ax) ** 2 - 0.06 * smooth(0.9, 1, w) ** 2
+}
+
+function buildRear({ gloss, satin, neon }: Molds) {
+  satin.add(grid(1, 1, (u, v) => [lerp(-0.88, 0.88, u), lerp(0.06, 0.93, v), 0.92], true), I, C.trim, 0.8)
+  gloss.add(
+    grid(
+      44,
+      24,
+      (u, v) => {
+        const x = 0.96 * Math.sin(((2 * u - 1) * Math.PI) / 2)
+        const z = lerp(deckFront, deckBack, v)
+        return [x, deckY(x, z), z]
+      },
+      true,
+    ),
+    I,
+    C.paint,
+  )
+  for (const s of [-1, 1]) {
+    neon.add(
+      grid(
+        2,
+        20,
+        (u, v) => {
+          const x = s * (0.13 + (u - 0.5) * 0.12)
+          const z = lerp(deckFront + 0.02, deckBack - 0.08, v)
+          return [x, deckY(x, z) + 0.003, z]
+        },
+        s > 0,
+      ),
+      I,
+      (p) => stripe((p.z - deckFront) / (deckBack - deckFront)),
+      0.5,
+    )
+    line(
+      neon,
+      along(14, (t) => {
+        const z = lerp(deckFront, deckBack - 0.04, t)
+        return [s * 0.875, deckY(s * 0.875, z) + 0.004, z]
+      }),
+      0.004,
+      C.magenta,
+    )
+  }
+  // Roll hoop: one bent tube with a magenta inlay facing the cabin, two backstays
+  const hoop: XYZ[] = [
+    [-0.78, 0.9, 0.98],
+    [-0.78, 1.18, 0.98],
+    [-0.72, 1.36, 0.98],
+    [-0.5, 1.44, 0.98],
+    [0, 1.46, 0.98],
+    [0.5, 1.44, 0.98],
+    [0.72, 1.36, 0.98],
+    [0.78, 1.18, 0.98],
+    [0.78, 0.9, 0.98],
+  ]
+  gloss.add(sweep(hoop, 0.026, { radial: 10, seg: 70 }), I, C.gun)
+  line(
+    neon,
+    hoop.map(([x, y, z]) => [x * 0.985, y - 0.004, z - 0.026] as XYZ),
+    0.0035,
+    C.magenta,
+  )
+  for (const s of [-1, 1]) {
+    gloss.add(
+      sweep(
+        [
+          [s * 0.7, 1.38, 1.0],
+          [s * 0.7, 1.2, 1.28],
+          [s * 0.7, 0.95, 1.6],
+        ],
+        0.02,
+        { radial: 8 },
+      ),
+      I,
+      C.gun,
+    )
+    gloss.add(roundBox(0.09, 0.012, 0.09, 0.005), frame([s * 0.78, 0.92, 0.98]), C.metal)
+  }
+}
+
+/** The yoke in its own frame (facing +Z, centre at the hub): an open-topped loop, wing spokes, a glass hub */
+function buildYoke(gloss: Mold, satin: Mold, neon: Mold) {
+  const half: XYZ[] = [
+    [-0.128, 0.086, -0.004],
+    [-0.162, 0.062, 0],
+    [-0.178, 0.018, 0.004],
+    [-0.176, -0.035, 0.004],
+    [-0.155, -0.08, 0],
+    [-0.105, -0.108, -0.004],
+  ]
+  const mirrored = half.map(([x, y, z]) => [-x, y, z] as XYZ).reverse()
+  const loop: XYZ[] = [...half, [0, -0.118, -0.008], ...mirrored]
+  // Thick oval grips, a slimmer bar along the bottom
+  const grip = (t: number) => 1 - smooth(0.2, 0.36, Math.min(t, 1 - t))
+  satin.add(
+    sweep(loop, (t) => lerp(0.0145, 0.021, grip(t)), { ry: 1.2, up: [0, 0, 1], ends: true, radial: 12, seg: 60 }),
+    I,
+    (p) => tmp.set(Math.abs(p.x) > 0.14 ? C.grip : C.trim),
+  )
+  // Wing spokes rise 20° to the grips, so a portrait screen (eye above the hub) still shows them over its bottom edge
   for (const s of [-1, 1])
-    kit.block(I, [s * Math.cos(spoke) * 0.105, Math.sin(spoke) * 0.105, 0.004], [0.14, 0.032, 0.01], C.gun, [0, 0, s * spoke])
-  kit.block(I, [0, (rimFlat - 0.02) / 2, 0.004], [0.034, -rimFlat - 0.03, 0.01], C.gun)
-  kit.disc(I, [0, 0, 0.012], 0.052, 0.03, '#16171d', 14)
-  kit.disc(I, [0, 0, 0.03], 0.03, 0.006, C.panel, 12)
+    gloss.add(
+      sweep(
+        [
+          [s * 0.05, 0.012, 0.004],
+          [s * 0.11, 0.034, 0.002],
+          [s * 0.168, 0.058, 0],
+        ],
+        0.016,
+        { ry: 0.38, up: [0, 0, 1], radial: 10 },
+      ),
+      I,
+      C.gun,
+    )
+  gloss.add(
+    sweep(
+      [
+        [0, -0.03, 0.004],
+        [0, -0.07, 0],
+        [0, -0.112, -0.006],
+      ],
+      0.012,
+      { ry: 0.4, up: [0, 0, 1], radial: 10 },
+    ),
+    I,
+    C.gun,
+  )
+  // Hub: a glass puck with a magenta halo, a cyan lozenge on its face and the orange mark at its top
+  gloss.add(
+    lathe(
+      [
+        [0, 0.034],
+        [0.5, 0.032],
+        [0.8, 0.026],
+        [0.96, 0.014],
+        [1, 0],
+        [0.95, -0.012],
+        [0.6, -0.018],
+        [0, -0.02],
+      ],
+      32,
+      0.07,
+      0.055,
+    ),
+    I,
+    C.glass,
+  )
+  line(neon, arc(0, 0, 0.073, 0.058, 0, 2 * Math.PI, 40, 0.004).slice(0, -1), 0.0022, C.magenta, 1, true)
+  line(
+    neon,
+    [
+      [0, 0.02, 0.036],
+      [0.024, 0, 0.036],
+      [0, -0.02, 0.036],
+      [-0.024, 0, 0.036],
+    ],
+    0.0015,
+    C.cyan,
+    0.9,
+    true,
+  )
+  neon.add(ellipsoid(0.012, 0.0045, 0.006, 12, 6), frame([0, 0.054, 0.014]), C.orange)
+  // Cyan along the grips' outer front edges
+  for (const s of [-1, 1]) {
+    const edge = half.slice(1, 5).map(([x, y, z]) => {
+      const d = Math.hypot(x, y)
+      return [s * -(x + (x / d) * 0.012), y + (y / d) * 0.012, z + 0.019] as XYZ
+    })
+    line(neon, s < 0 ? edge : edge.reverse(), 0.0018, C.cyan, 0.8)
+  }
 }
 
 /** Lamps in the InstancedMesh, by index */
@@ -402,20 +1029,27 @@ const pools = [
 function placeLamps(mesh: T.InstancedMesh) {
   const m = new T.Matrix4()
   const q = new T.Quaternion()
-  const at = (i: number, p: XYZ, s: XYZ, parent?: T.Matrix4) => {
-    m.compose(new T.Vector3(...p), q, new T.Vector3(...s))
+  const e = new T.Euler()
+  const at = (i: number, p: XYZ, s: XYZ, parent?: T.Matrix4, r: XYZ = [0, 0, 0]) => {
+    m.compose(new T.Vector3(...p), q.setFromEuler(e.set(...r)), new T.Vector3(...s))
     mesh.setMatrixAt(i, parent ? parent.clone().multiply(m) : m)
   }
-  for (let i = 0; i < leds; i++) at(L.led + i, [0.42 + (i - 4.5) * 0.058, 1.024, -0.75], [0.042, 0.008, 0.022])
-  at(L.nitro, [0.33, 0.871, -0.548], [0.05, 0.012, 0.004])
+  // Shift lights along the cowl's crest, following its arch
+  for (let i = 0; i < leds; i++) {
+    const u = ((i - 4.5) * 0.058) / cowlHalf
+    const a = cowlAt(u - 0.02, -0.6, 1.0186)
+    const b = cowlAt(u + 0.02, -0.6, 1.0186)
+    at(L.led + i, cowlAt(u, -0.6, 1.0186, 0.004), [0.042, 0.007, 0.02], undefined, [0, 0, Math.atan2(b[1] - a[1], b[0] - a[0])])
+  }
+  at(L.nitro, [0.33, 0.869, -0.557], [0.05, 0.01, 0.003])
   for (let k = 0; k < 3; k++) {
     const h = 0.006 + k * 0.005
-    at(L.signal + k, [0.494 + k * 0.016, 0.866 + h / 2, -0.548], [0.01, h, 0.004])
+    at(L.signal + k, [0.494 + k * 0.016, 0.866 + h / 2, -0.557], [0.01, h, 0.003])
   }
-  for (let j = 0; j < repairs; j++) at(L.repair + j, [0.42, 0.885 + j * 0.015, -0.548], [0.03, 0.008, 0.004])
-  at(L.button, [0.045, 0.477, 0.06], [0.034, 0.006, 0.034])
-  at(L.strip, [-0.48, 0.655, -0.575], [0.6, 0.006, 0.012])
-  at(L.strip + 1, [0.48, 0.655, -0.575], [0.55, 0.006, 0.012])
+  for (let j = 0; j < repairs; j++) at(L.repair + j, [0.42, 0.885 + j * 0.015, -0.557], [0.03, 0.008, 0.003])
+  at(L.button, [0.045, 0.479, 0.06], [0.036, 0.008, 0.036])
+  // The door pulls' recesses glow in the section's colour
+  ;[-1, 1].forEach((s, i) => at(L.strip + i, [s * 0.864, 0.8, -0.32], [0.002, 0.03, 0.12]))
   ;[-1, 1].forEach((s, side) =>
     pools.forEach(([w, d], l) => at(L.pool + side * 3 + l, [s * 0.46, 0.069 + l * 0.001, -0.62], [w, 0.001, d])),
   )
@@ -425,18 +1059,28 @@ function placeLamps(mesh: T.InstancedMesh) {
 }
 
 function build() {
-  const body = new Kit()
-  const neon = new Kit(true)
-  const wheel = new Kit()
-  buildBody(body, neon)
-  buildWheel(wheel)
-  const solid = new T.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    side: T.DoubleSide,
-    forceSinglePass: true,
-    fog: false,
-  })
+  const molds: Molds = { gloss: new Mold(), satin: new Mold(), neon: new Mold(true), accent: new Mold(true) }
+  buildHood(molds)
+  buildDash(molds)
+  buildCowl(molds)
+  buildFrame(molds)
+  buildDoors(molds)
+  buildConsole(molds)
+  buildSeats(molds)
+  buildRear(molds)
+  const yoke = { gloss: new Mold(), satin: new Mold(), neon: new Mold(true) }
+  buildYoke(yoke.gloss, yoke.satin, yoke.neon)
+  const solid = (kind: 'gloss' | 'satin') =>
+    new T.MeshMatcapMaterial({
+      matcap: matcap(kind),
+      vertexColors: true,
+      transparent: true,
+      side: T.DoubleSide,
+      forceSinglePass: true,
+      fog: false,
+    })
+  const gloss = solid('gloss')
+  const satin = solid('satin')
   const glow = {
     transparent: true,
     depthWrite: false,
@@ -447,7 +1091,10 @@ function build() {
     fog: false,
   } as const
   const lit = new T.MeshBasicMaterial({ ...glow, vertexColors: true })
-  const lampGeometry = new T.BoxGeometry(1, 1, 1)
+  /** The accent lines: vertex colours carry the brightness, the material's colour follows the section */
+  const accent = new T.MeshBasicMaterial({ ...glow, vertexColors: true })
+  // Soft ovals: an LED, the mirror glass or a needle is a sphere squashed to its size
+  const lampGeometry = new T.SphereGeometry(0.5, 12, 6)
   const lampMaterial = new T.MeshBasicMaterial(glow)
   const lamps = new T.InstancedMesh(lampGeometry, lampMaterial, L.count)
   lamps.renderOrder = glowOrder
@@ -456,18 +1103,27 @@ function build() {
   placeLamps(lamps)
   // Every instance gets a colour before the first frame, so the material compiles with instance colours
   for (let i = 0; i < L.count; i++) lamps.setColorAt(i, tmp.setRGB(0, 0, 0))
-  const parts = { body: body.batch.finish(), neon: neon.batch.finish(), wheel: wheel.batch.finish(), solid, lit, lamps }
+  const geometry = {
+    gloss: molds.gloss.finish(),
+    satin: molds.satin.finish(),
+    neon: molds.neon.finish(),
+    accent: molds.accent.finish(),
+    wheelGloss: yoke.gloss.finish(),
+    wheelSatin: yoke.satin.finish(),
+    wheelNeon: yoke.neon.finish(),
+  }
   const dispose = () => {
-    parts.body.dispose()
-    parts.neon.dispose()
-    parts.wheel.dispose()
-    solid.dispose()
+    for (const g of Object.values(geometry)) g.dispose()
+    // The matcap textures are shared by every mount and stay
+    gloss.dispose()
+    satin.dispose()
     lit.dispose()
+    accent.dispose()
     lampGeometry.dispose()
     lampMaterial.dispose()
     lamps.dispose()
   }
-  return { ...parts, dispose }
+  return { geometry, gloss, satin, lit, accent, lamps, dispose }
 }
 
 const palette = {
@@ -516,6 +1172,7 @@ export function Cockpit({ run }: { run: Run }) {
     // The footwell takes the section's accent after a cut, not while the veil is down
     if (!view.cut) state.target.set(view.section.look.accent)
     state.accent.lerp(state.target, 1 - Math.exp(-dt * 2.5))
+    parts.accent.color.copy(state.accent).multiplyScalar(0.9)
 
     const lamps = parts.lamps
     const { color } = state
@@ -575,12 +1232,17 @@ export function Cockpit({ run }: { run: Run }) {
     if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true
   })
 
+  const g = parts.geometry
   return (
     <group>
-      <mesh geometry={parts.body} material={parts.solid} renderOrder={cabinOrder} raycast={noRaycast} />
-      <mesh geometry={parts.neon} material={parts.lit} renderOrder={glowOrder} raycast={noRaycast} />
+      <mesh geometry={g.gloss} material={parts.gloss} renderOrder={cabinOrder} raycast={noRaycast} />
+      <mesh geometry={g.satin} material={parts.satin} renderOrder={cabinOrder} raycast={noRaycast} />
+      <mesh geometry={g.neon} material={parts.lit} renderOrder={glowOrder} raycast={noRaycast} />
+      <mesh geometry={g.accent} material={parts.accent} renderOrder={glowOrder} raycast={noRaycast} />
       <group ref={wheel} position={wheelAt} rotation={[wheelTilt, 0, 0]}>
-        <mesh geometry={parts.wheel} material={parts.solid} renderOrder={cabinOrder} raycast={noRaycast} />
+        <mesh geometry={g.wheelGloss} material={parts.gloss} renderOrder={cabinOrder} raycast={noRaycast} />
+        <mesh geometry={g.wheelSatin} material={parts.satin} renderOrder={cabinOrder} raycast={noRaycast} />
+        <mesh geometry={g.wheelNeon} material={parts.lit} renderOrder={glowOrder} raycast={noRaycast} />
       </group>
       <primitive object={parts.lamps} />
     </group>
