@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
+import { useXRift } from '@xrift/world-components'
 import { CanvasTexture, LinearFilter, SRGBColorSpace, Vector3 } from 'three'
 import { plate, surface, text, type Pen } from '../stream/art'
 import { drawSpecial } from './specialArt'
@@ -14,6 +15,8 @@ import {
   blastTime,
   exitDelay,
   grenadeGrade,
+  clearWave,
+  clearTime,
   magazine,
   switchLook,
   type Night,
@@ -23,6 +26,7 @@ import { Pistol } from './Pistol'
 import { Blade } from './Blade'
 import { Orb } from './Orb'
 import type { Ground } from './streets'
+import { logoImage, ready } from './logos'
 
 const mint = '#6bffdf',
   white = '#fffbeb',
@@ -183,7 +187,92 @@ function titanHealth(c: Pen, state: Night, player: Ground, mid: number, y: numbe
   return true
 }
 
-function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
+// The wave-5 clear: pops in, holds through the longer break, and fades as the next wave comes.
+function clearBanner(c: Pen, state: Night, mid: number, y: number, maxWidth: number) {
+  const age = clearTime - state.clear
+  const opened = !!state.unlocked
+  const width = Math.min(maxWidth, 640)
+  const height = opened ? 244 : 150
+  const left = mid - width / 2
+  c.save()
+  c.globalAlpha = Math.min(1, age / 0.3, state.clear / 0.7)
+  plate(c, left, y, width, height, '#09041cf2', 12)
+  plate(c, left, y, width, 5, gold)
+  plate(c, left, y + height - 5, width, 5, opened ? '#ff5fa8' : gold)
+  c.save()
+  c.translate(mid, y + 64)
+  const pop = 1 + 0.3 * Math.max(0, 1 - age / 0.32)
+  c.scale(pop, pop)
+  c.shadowColor = gold
+  c.shadowBlur = 26
+  text(c, 'WAVE  ' + clearWave + '   CLEAR', 0, 0, 62, gold, width - 40, true)
+  c.restore()
+  if (opened) {
+    plate(c, left + 28, y + 108, width - 56, 2, '#ff5fa866')
+    // Blinks for the first seconds so it is noticed mid-fight.
+    const lit = age > 2.4 || Math.floor(age * 4) % 2 === 0
+    text(c, 'NEW TRACK UNLOCKED', mid, y + 138, 30, lit ? '#ff5fa8' : white, width - 40, true)
+    text(c, '♪  ' + state.unlocked, mid, y + 180, 38, white, width - 40, true)
+    text(c, 'STREAM で聴ける', mid, y + 220, 23, mint, width - 40, true)
+  } else text(c, '六区封鎖を突破  /  夜はまだ続く', mid, y + 118, 25, white, width - 40, true)
+  c.restore()
+}
+
+// Wave 1's opening: for its first 2 s a band opens across the upper screen with the DEAD SIGNAL logo (glitched as
+// it lands), the wave number and the star mode, then closes. It stays above the crosshair.
+function openingTitle(c: Pen, state: Night, logo: HTMLImageElement, w: number, h: number) {
+  const k = 2 - state.intro
+  const top = h * 0.12,
+    bottom = h * 0.4
+  const cy = (top + bottom) / 2,
+    half = (bottom - top) / 2
+  const open = Math.min(1, k / 0.18)
+  const close = k > 1.25 ? Math.max(0, 1 - (k - 1.25) / 0.75) : 1
+  const bh = half * open * close
+  if (bh < 2) return
+  c.save()
+  c.fillStyle = '#0b0406e8'
+  c.fillRect(0, cy - bh, w, bh * 2)
+  if (k < 0.18) {
+    c.fillStyle = 'rgba(255, 240, 235, ' + 0.55 * (1 - k / 0.18) + ')'
+    c.fillRect(0, cy - bh, w, bh * 2)
+  }
+  c.fillStyle = '#ff2436'
+  c.fillRect(0, cy - bh - 4, w, 4)
+  c.fillStyle = '#3dff8f'
+  c.fillRect(0, cy + bh, w, 4)
+  c.beginPath()
+  c.rect(0, cy - bh, w, bh * 2)
+  c.clip()
+  const mid = w / 2
+  if (ready(logo)) {
+    const aspect = logo.naturalWidth / logo.naturalHeight
+    const lw = Math.min(w * 0.7, 820, half * 2 * 0.72 * aspect)
+    const lh = lw / aspect
+    const lx = mid - lw / 2,
+      ly = cy - half + half * 0.06
+    // Landing glitch: horizontal slices knocked sideways, settling over 0.35 s.
+    const shake = Math.max(0, 1 - k / 0.35)
+    const slices = 9
+    for (let i = 0; i < slices; i++) {
+      const sy = (logo.naturalHeight * i) / slices,
+        sh = logo.naturalHeight / slices
+      const dx = shake ? Math.sin(i * 7.31 + Math.floor(k * 30) * 3.7) * 46 * shake : 0
+      c.drawImage(logo, 0, sy, logo.naturalWidth, sh, lx + dx, ly + (lh * i) / slices, lw, lh / slices)
+    }
+  }
+  const mode = state.invincible ? '∞ 無敵モード' : state.guaranteedSpecial ? specialTitles[state.guaranteedSpecial] : ''
+  const y = cy + half * 0.78
+  const label = 'WAVE ' + String(state.wave).padStart(2, '0')
+  const lw = mode ? Math.min(220, w * 0.34) : Math.min(260, w * 0.5)
+  const x = mode ? mid - lw / 2 - 12 : mid
+  plate(c, x - lw / 2, y - 22, lw, 44, '#ff2436')
+  text(c, label, x, y + 1, 30, white, lw - 20, true)
+  if (mode) text(c, mode, mid + 12, y + 1, 28, state.invincible ? '#ffabd9' : gold, Math.min(260, w * 0.44))
+  c.restore()
+}
+
+function paint(c: Pen, state: Night, player: Ground, look: Vector3, logo: HTMLImageElement) {
   const { width: w, height: h } = c.canvas
   c.clearRect(0, 0, w, h)
   const mid = w / 2
@@ -232,6 +321,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     )
   }
   loadout(c, state, mid, h - (compact ? 195 : 131))
+  const opening = state.wave === 1 && state.intro > 0
+  if (opening) openingTitle(c, state, logo, w, h)
   if (state.paused) {
     plate(c, 0, 0, w, h, '#020812b0')
     plate(c, mid - 228, h / 2 - 109, 456, 218, '#040d20f5', 12)
@@ -244,21 +335,25 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   const top = walletY + (state.invincible || state.guaranteedSpecial ? 122 : 85)
   const hasTitan = titanHealth(c, state, player, Math.max(330, mid), top)
   const grade = 'Lv.' + state.grade
+  // The clear banner speaks for itself; only a danger warning may still cut in.
   const message = danger
     ? '危険 ！'
-    : state.upgraded
-      ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
-      : state.intermission
-        ? 'WAVE CLEAR'
-        : state.intro
-          ? 'WAVE  ' + state.wave
-          : ''
+    : state.clear
+      ? ''
+      : state.upgraded
+        ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
+        : state.intermission
+          ? 'WAVE CLEAR'
+          : state.intro && !opening
+            ? 'WAVE  ' + state.wave
+            : ''
   if (state.special) {
     const { kind, time } = state.special
     const y = Math.min(h / 2 - 79, Math.max(top + (hasTitan ? 75 : 46), h * 0.325))
     const width = compact ? Math.min(460, w - 210) : 510
     drawSpecial(c, specialTitles[kind], kind === 'dance', 1 - time / specialTime, compact ? mid + 70 : mid, y, width)
   }
+  if (state.clear) clearBanner(c, state, mid, compact ? h * 0.36 : top + 4, w - 40)
   if (state.exitHold > 0) {
     plate(c, mid - 196, h / 2 - 42, 392, 84, dark, 10)
     text(
@@ -285,6 +380,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     plate(c, mid - 136, messageY - 25, 272, 50, danger ? red : dark, 6)
     text(c, message, mid, messageY, 30, state.upgraded && !danger ? gold : white, 250, true)
   }
+  // No attack lands during the break after the clear: keep the banner free of the crosshair.
+  if (state.clear) return
   c.save()
   c.translate(mid, h / 2)
   if (state.weapon === 'blade') {
@@ -326,6 +423,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
 // Use the same clip-space layer as STREAM. The radar is sampled independently of movement.
 export function NightHud({ state, player }: { state: Night; player: Ground }) {
   const { width, height } = useThree((root) => root.size)
+  const { baseUrl } = useXRift()
+  const logo = useMemo(() => logoImage(baseUrl + 'harpo/logo-dead-signal.webp'), [baseUrl])
   const hud = useMemo(() => {
     const scale = Math.min(1600 / width, 1320 / height, Math.max(720 / height, 680 / width))
     const pen = surface(Math.round(width * scale), Math.round(height * scale))
@@ -342,7 +441,7 @@ export function NightHud({ state, player }: { state: Night; player: Ground }) {
     hud.paused = state.paused
     hud.last = t
     hud.over = !!state.over
-    paint(hud.pen, state, player, camera.getWorldDirection(hud.look))
+    paint(hud.pen, state, player, camera.getWorldDirection(hud.look), logo)
     hud.map.needsUpdate = true
   })
   return (

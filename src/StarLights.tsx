@@ -17,11 +17,12 @@ const surface = 0.017
 const sparkles = 18
 const count = Math.max(1, stars.length)
 
+// Every star looks alike, dark or lit, in the same amber: the street gives no hint of the hidden modes or of
+// whose stars make a game invincible.
 const common = `
 uniform float time;
 uniform vec2 state[COUNT];
 attribute float star;
-attribute float tone;
 varying vec3 tint;
 varying float level, age, phase;
 void light(){
@@ -30,7 +31,7 @@ void light(){
  age=on?time-s.x:99.;
  level=on?smoothstep(0.,.4,time-s.x):(1.-smoothstep(0.,.9,time-s.y))*smoothstep(0.,.4,s.y-s.x);
  phase=star*2.399;
- tint=mix(vec3(1.,.7,.26),vec3(1.,.36,.74),tone);
+ tint=vec3(1.,.7,.26);
 }`
 
 const floorVertex = `${common}
@@ -180,12 +181,11 @@ function build() {
   const floor = new T.BufferGeometry(),
     spark = new T.BufferGeometry(),
     beam = new T.BufferGeometry()
-  const f = lists('position', 'local', 'shape', 'star', 'tone', 'index')
-  const s = lists('position', 'seed', 'star', 'tone')
-  const b = lists('position', 'corner', 'star', 'tone', 'index')
+  const f = lists('position', 'local', 'shape', 'star', 'index')
+  const s = lists('position', 'seed', 'star')
+  const b = lists('position', 'corner', 'star', 'index')
   const rng = random(9173)
-  stars.forEach(({ x, z, points, inner, radius, aya }, i) => {
-    const tone = aya ? 1 : 0
+  stars.forEach(({ x, z, points, inner, radius }, i) => {
     const base = f.position.length / 3
     for (const [u, v] of [
       [-1, -1],
@@ -198,11 +198,9 @@ function build() {
       f.local.push(u * reach, v * reach)
       f.shape.push(points, inner, radius / 128)
       f.star.push(i)
-      f.tone.push(tone)
       b.position.push(x, 0, z)
       b.corner.push(u, (v + 1) / 2)
       b.star.push(i)
-      b.tone.push(tone)
     }
     f.index.push(base, base + 1, base + 2, base, base + 2, base + 3)
     b.index.push(base, base + 1, base + 2, base, base + 2, base + 3)
@@ -210,23 +208,19 @@ function build() {
       s.position.push(x, 0.02, z)
       s.seed.push(rng(), rng(), rng(), rng())
       s.star.push(i)
-      s.tone.push(tone)
     }
   })
   attribute(floor, 'position', f.position, 3)
   attribute(floor, 'local', f.local, 2)
   attribute(floor, 'shape', f.shape, 3)
   attribute(floor, 'star', f.star, 1)
-  attribute(floor, 'tone', f.tone, 1)
   floor.setIndex(f.index)
   attribute(spark, 'position', s.position, 3)
   attribute(spark, 'seed', s.seed, 4)
   attribute(spark, 'star', s.star, 1)
-  attribute(spark, 'tone', s.tone, 1)
   attribute(beam, 'position', b.position, 3)
   attribute(beam, 'corner', b.corner, 2)
   attribute(beam, 'star', b.star, 1)
-  attribute(beam, 'tone', b.tone, 1)
   beam.setIndex(b.index)
   return { floor, spark, beam }
 }

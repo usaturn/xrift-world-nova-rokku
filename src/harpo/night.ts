@@ -28,6 +28,11 @@ export const switchLook = 0.5
 export const exitDelay = 0.7
 export const exitLook = -0.84
 export const dissolve = 0.38
+/** Clearing this wave in one run is the game's clear. The run goes on afterwards. */
+export const clearWave = 5
+/** How long the clear banner shows; the break before the next wave is stretched to match */
+export const clearTime = 6
+const restTime = 3
 
 const types = {
   walker: { speed: 1.02, size: 1, health: 1 },
@@ -78,6 +83,9 @@ export type Cue =
   | 'blast'
   | 'slash'
   | 'slice'
+  | 'clear'
+  // Not emitted here: DeadSignal plays it when the clear opens a hidden STREAM track.
+  | 'unlock'
   | Special
 export type Night = ReturnType<typeof createNight>['state']
 
@@ -105,7 +113,7 @@ export function createNight(
     kills: 0,
     bank,
     invincible,
-    guaranteedSpecial: mode === 'invincible' ? undefined : mode,
+    guaranteedSpecial: mode === 'finisher' || mode === 'dance' ? mode : undefined,
     special: null as { kind: Special; time: number; x: number; z: number; yaw: number } | null,
     shield: 0,
     exitHold: 0,
@@ -128,6 +136,10 @@ export function createNight(
     boost: 0,
     chain: 0,
     intermission: 0,
+    /** Counts down while the wave-5 clear banner shows */
+    clear: 0,
+    /** Set by DeadSignal: the STREAM track this clear opened, announced on the banner */
+    unlocked: '',
     intro: 0,
     over: 0,
     flash: 0,
@@ -414,6 +426,7 @@ export function createNight(
     state.upgraded = Math.max(0, state.upgraded - dt)
     state.shield = Math.max(0, state.shield - dt)
     state.boost = Math.max(0, state.boost - dt)
+    state.clear = Math.max(0, state.clear - dt)
     streakTime -= dt
     if (streakTime <= 0) state.chain = 0
     if (state.intermission) {
@@ -447,9 +460,14 @@ export function createNight(
       if (state.over) return
     }
     if (!zombies.length && !reserve) {
-      state.intermission = 3
+      const cleared = state.wave === clearWave
+      state.intermission = cleared ? clearTime : restTime
       state.reload = 0
       state.ammo = magazine
+      if (cleared) {
+        state.clear = clearTime
+        cue('clear')
+      }
     }
   }
 

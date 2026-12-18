@@ -30,6 +30,8 @@ import { DiningSurface } from './DiningSurface'
 import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
 import { WalkCursor } from './WalkCursor'
+import { CoursePreview } from './cannonball/CoursePreview'
+import { HudPreview } from './cannonball/HudPreview'
 
 export interface WorldProps {
   position?: Point
@@ -187,9 +189,13 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const [chime, setChime] = useState(0)
   const { getLocalMovement } = useUsers()
   const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
+  // Development: window.lightStars([index, ...]) lights exactly these pavement stars.
+  useEffect(() => {
+    if (import.meta.env.DEV) Object.assign(window, { lightStars: (indices: number[]) => setLit(new Set(indices)) })
+  }, [])
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, arcade } = useHarpo(sound, position, scale, lit)
+  const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position
@@ -330,15 +336,24 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Suspense fallback={null}>
-        <Sound enabled={sound} live={live || playing} chime={chime} online={online} />
+        <Sound enabled={sound} live={live || playing} chime={chime} online={online} away={away} />
       </Suspense>
     </>
   )
 }
 
+// Development previews for the Cannonball parts: ?course[=s] shows the route, ?hud runs the HUD on fake data.
+function DevPreview() {
+  const query = new URLSearchParams(window.location.search)
+  if (query.has('course')) return <CoursePreview s={Number(query.get('course')) || 0} />
+  if (query.has('hud')) return <HudPreview />
+  return null
+}
+
 function Entrance() {
   if (import.meta.env.DEV) {
-    if (new URLSearchParams(window.location.search).has('harpo')) return <SpawnPoint {...lobby} />
+    const query = new URLSearchParams(window.location.search)
+    if (query.has('harpo') || query.has('cannonball')) return <SpawnPoint {...lobby} />
     const preview = new URLSearchParams(window.location.search).get('stream')
     if (preview === 'stage') return <SpawnPoint position={[9.02, 0.01, -1.46]} yaw={-40} />
     if (preview === '') return <SpawnPoint position={[3.13, 0.01, kiosks.band[2]]} yaw={-90} />
@@ -363,6 +378,7 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
             <Rokku position={position} scale={scale} />
           </StreetPhysics>
         </PauseKey>
+        {import.meta.env.DEV && <DevPreview />}
       </group>
     </>
   )

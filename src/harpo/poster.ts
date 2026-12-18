@@ -1,190 +1,209 @@
-import { ayaTotal, type StarMode } from '../stars'
+import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
-import { historySize, type Score } from './scores'
+import type { Score } from './scores'
 import { coins } from './wallet'
+import { paintSelector, posterLayout, type Picture, type Rect } from './howto'
+import { shop, type Theme } from './theme'
 
-const ivory = '#fff1ce',
-  red = '#ff402f',
-  mint = '#63ffe1',
-  ink = '#060e1a'
+function modeLine(game: Game, mode: StarMode) {
+  if (!mode) return game.instructions
+  if (mode === 'invincible')
+    return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
+  if (isCannonballMode(mode)) return cannonballModeInfo[mode].name + ': ' + cannonballModeInfo[mode].line
+  return specialHint(mode) + ' が発動'
+}
 
-function masthead(c: Pen, title: string, metal: CanvasImageSource) {
-  // Fit the actual ink, including on devices with a different sans-serif fallback.
+/** The band's mode name and colour, once the lit stars match a mode */
+function modeTitle(mode: Exclude<StarMode, undefined>) {
+  if (mode === 'invincible') return { title: '∞ 無敵モード', color: '#ffa5e2' }
+  if (isCannonballMode(mode)) return { title: cannonballModeInfo[mode].name, color: cannonballModeInfo[mode].color }
+  return { title: specialTitles[mode], color: mode === 'finisher' ? '#ffd76e' : '#ffa5e2' }
+}
+
+const gold = '#ffd37b'
+
+/** A slanted plate: the poster's buttons and tags lean like the logos */
+function slant(c: Pen, r: Rect, paint: (w: number, h: number) => void, lean = -0.17) {
   c.save()
-  c.transform(1, -0.024, -0.105, 1, 51, 22)
-  c.font = '1000 220px Impact, "Arial Black", sans-serif'
-  c.textBaseline = 'alphabetic'
-  c.textAlign = 'left'
-  c.lineJoin = 'round'
-  const lines = title.split(/ (.*)/, 2)
-  const pattern = c.createPattern(metal, 'repeat')
-  lines.forEach((line, i) => {
-    const metrics = c.measureText(line)
-    const width = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight
-    const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent
-    if (!width || !height) return
-    c.save()
-    c.translate(0, lines.length === 1 ? 95 : i * 180)
-    c.scale((i === 0 && lines.length > 1 ? 602 : 675) / width, 148 / height)
-    const x = metrics.actualBoundingBoxLeft,
-      y = metrics.actualBoundingBoxAscent
-    c.strokeStyle = '#020712'
-    c.lineWidth = 25
-    c.strokeText(line, x, y)
-    c.lineWidth = 7
-    c.strokeStyle = '#ee2d29'
-    c.strokeText(line, x + 3, y + 5)
-    c.fillStyle = '#fffef3'
-    c.fillText(line, x, y)
-    if (pattern) {
-      c.globalAlpha = 0.045
-      c.fillStyle = pattern
-      c.fillText(line, x, y)
-    }
-    c.restore()
-  })
+  c.translate(r.x + r.w / 2, r.y + r.h / 2)
+  c.transform(1, 0, lean, 1, 0, 0)
+  paint(r.w, r.h)
   c.restore()
 }
 
-function board(c: Pen, rows: Score[], x: number, y: number, width: number, step: number) {
-  c.save()
-  c.translate(x, y)
-  const height = step * (historySize + 1)
-  plate(c, 0, 0, width, height, '#030c17ea')
-  plate(c, 0, 0, width, 4, mint)
-  text(c, 'プレイ履歴', 24, step / 2, step * 0.54, mint, width * 0.57)
-  text(c, '獲得点数', width - 92, step / 2, step * 0.45, mint, 156, true)
+function rimmed(c: Pen, r: Rect, fill: string, edge: string, width = 3, radius = 8) {
+  plate(c, r.x, r.y, r.w, r.h, fill, radius)
+  c.strokeStyle = edge
+  c.lineWidth = width
+  c.beginPath()
+  c.roundRect(r.x + width / 2, r.y + width / 2, r.w - width, r.h - width, radius)
+  c.stroke()
+}
+
+/** The small play history: a header and the latest `count` runs */
+function board(c: Pen, rows: Score[], r: Rect, count: number, theme: Theme) {
+  const step = r.h / (count + 1)
+  rimmed(c, r, theme.ink + 'e6', theme.accent + '99', 2, 8)
+  plate(c, r.x, r.y, r.w, 3, theme.accent2)
+  text(c, 'プレイ履歴', r.x + 16, r.y + step / 2, step * 0.48, theme.accent2, r.w * 0.55)
+  text(c, '獲得点数', r.x + r.w - 70, r.y + step / 2, step * 0.38, theme.accent2, 120, true)
   if (!rows.length) {
-    plate(c, 24, step, width - 48, 2, '#5ba5a4')
-    text(c, 'まだ記録がありません', width / 2, step * 2.6, step * 0.52, ivory, width - 56, true)
-    text(c, '最初の記録を残そう', width / 2, step * 3.5, step * 0.41, mint, width - 56, true)
+    text(c, 'まだ記録がありません', r.x + r.w / 2, r.y + step * 1.6, step * 0.46, theme.text, r.w - 40, true)
+    text(c, '最初の記録を残そう', r.x + r.w / 2, r.y + step * 2.5, step * 0.36, theme.accent2, r.w - 40, true)
+    return
   }
-  rows.forEach(({ name, points, invincible }, index) => {
-    const top = (index + 1) * step
+  rows.slice(0, count).forEach(({ name, points, invincible }, index) => {
+    const top = r.y + (index + 1) * step
     const center = top + step / 2
     if (!index) {
-      plate(c, 0, top, width, step, '#632632ae')
-      plate(c, 0, top, 7, step, red)
-    } else plate(c, 20, top, width - 40, 1, '#376267')
-    text(c, index === 0 ? '最新' : '0' + (index + 1), 51, center, step * 0.39, index ? '#95b8c2' : ivory, 63, true)
+      plate(c, r.x + 3, top, r.w - 6, step, theme.accent + '40')
+      plate(c, r.x + 3, top, 5, step, theme.accent)
+    } else plate(c, r.x + 14, top, r.w - 28, 1, theme.accent + '55')
+    text(c, index === 0 ? '最新' : '0' + (index + 1), r.x + 40, center, step * 0.36, index ? '#b8a8c8' : theme.text, 50, true)
     const chars = Array.from(name)
     const label = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : name
-    if (invincible) text(c, '∞', 120, center, step * 0.66, '#ff98dd', 42, true)
-    const nameX = invincible ? 151 : 102
-    text(c, label, nameX, center, step * 0.53, ivory, width - nameX - 183)
-    text(c, String(points), width - 93, center, step * 0.63, index ? mint : '#ffd37b', 150, true)
+    if (invincible) text(c, '∞', r.x + 92, center, step * 0.58, '#ff98dd', 30, true)
+    const nameX = r.x + (invincible ? 112 : 76)
+    text(c, label, nameX, center, step * 0.46, theme.text, r.x + r.w - nameX - 120)
+    text(c, String(points), r.x + r.w - 70, center, step * 0.56, index ? theme.accent2 : gold, 120, true)
   })
-  c.restore()
+}
+
+/** The strip: CANNONBALL's route as a chain of stops, or DEAD SIGNAL's lockdown notice */
+function strip(c: Pen, game: Game, r: Rect, theme: Theme, portrait: boolean) {
+  const info = game.strip
+  rimmed(c, r, theme.ink + 'e6', theme.accent, 2, 8)
+  const tagW = portrait ? 118 : 132
+  slant(c, { x: r.x + 6, y: r.y + 6, w: tagW, h: r.h - 12 }, (w, h) => {
+    plate(c, -w / 2, -h / 2, w, h, theme.accent)
+    text(c, info.tag, 0, info.note ? -h * 0.18 : 0, h * (info.note ? 0.4 : 0.5), '#ffffff', w - 14, true)
+    if (info.note) text(c, info.note, 0, h * 0.26, h * 0.3, '#ffffff', w - 14, true)
+  }, -0.12)
+  const x0 = r.x + tagW + 22,
+    x1 = r.x + r.w - 14,
+    mid = r.y + r.h / 2
+  if (!info.stops) {
+    text(c, info.line ?? '', x0, mid, r.h * 0.4, theme.text, x1 - x0)
+    return
+  }
+  // First and last stop by name, every section start as a dot in between.
+  const stops = info.stops
+  const size = r.h * 0.34
+  c.font = 'bold ' + size + 'px Arial, "Noto Sans JP", "Yu Gothic", "Hiragino Sans", sans-serif'
+  const first = stops[0],
+    last = stops[stops.length - 1]
+  const firstW = Math.min(c.measureText(first).width, (x1 - x0) * 0.3),
+    lastW = Math.min(c.measureText(last).width, (x1 - x0) * 0.34)
+  text(c, first, x0, mid, size, theme.text, firstW)
+  text(c, last, x1 - lastW, mid, size, gold, lastW)
+  const a = x0 + firstW + 16,
+    b = x1 - lastW - 16
+  plate(c, a, mid - 2, b - a, 4, theme.accent2 + '99')
+  stops.forEach((_, i) => {
+    const x = a + ((b - a) * i) / Math.max(1, stops.length - 1)
+    c.beginPath()
+    c.arc(x, mid, i === 0 || i === stops.length - 1 ? 8 : 6, 0, Math.PI * 2)
+    c.fillStyle = i === stops.length - 1 ? gold : theme.accent2
+    c.fill()
+  })
 }
 
 // The 3D sign is fixed in the street. On phones keep the entire interface in its middle strip.
+// The logo is not painted here: it has its own plane in front of the poster (Launcher.tsx).
 export function paintPoster(
   game: Game,
   art: CanvasImageSource,
-  metal: CanvasImageSource,
+  shopName: CanvasImageSource | undefined,
   rows: Score[],
   bank: number,
-  next: boolean,
   portrait: boolean,
-  aya: number,
   mode: StarMode,
+  games: readonly Game[],
+  arts: readonly (Picture | undefined)[],
+  selected: number,
 ) {
+  const theme = game.theme
+  const L = posterLayout(portrait)
   const c = surface(1600, 880)
   c.drawImage(art, 0, 0, 1600, 880)
   if (portrait) {
-    plate(c, 0, 0, 1600, 880, '#071420af')
+    plate(c, 0, 0, 1600, 880, theme.ink + 'b0')
     c.drawImage(art, 424, 0, 850, 478)
   }
-  const backing = c.createLinearGradient(portrait ? 792 : 565, 0, portrait ? 919 : 884, 0)
-  backing.addColorStop(0, '#020b1ada')
-  backing.addColorStop(1, '#020b1a00')
+  // Darken behind the left column (landscape) or the lower strip (phones) so the panels read over the art.
+  const backing = c.createLinearGradient(portrait ? 792 : 600, 0, portrait ? 919 : 900, 0)
+  backing.addColorStop(0, theme.ink + 'd8')
+  backing.addColorStop(1, theme.ink + '00')
   plate(c, 0, 0, 1600, 880, backing)
-  const shade = c.createLinearGradient(0, portrait ? 218 : 365, 0, portrait ? 463 : 866)
-  shade.addColorStop(0, '#01081300')
-  shade.addColorStop(1, '#010813f7')
+  const shade = c.createLinearGradient(0, portrait ? 300 : 420, 0, portrait ? 520 : 866)
+  shade.addColorStop(0, theme.ink + '00')
+  shade.addColorStop(1, theme.ink + 'f4')
   plate(c, 0, 0, 1600, 880, shade)
-  c.save()
-  c.translate(portrait ? 511 : 50, portrait ? 41 : 60)
-  c.scale(portrait ? 0.78 : 1, portrait ? 0.78 : 1)
-  for (let i = 0; i < 7; i++) {
-    const h = [13, 29, 52, 14, 41, 25, 11][i]
-    plate(c, i * 12, -h / 2, 7, h, red)
-  }
-  text(c, 'HARPO  /  DRIVE', 102, 0, 39, mint, 392)
-  c.restore()
-  c.save()
-  c.translate(portrait ? 499 : 49, portrait ? 67 : 94)
-  if (portrait) c.scale(0.51, 0.51)
-  masthead(c, game.title, metal)
-  c.restore()
-  const unlocked = mode === 'invincible'
-  const special = mode === 'invincible' ? undefined : mode
-  const left = portrait ? 500 : 60
-  const width = portrait ? 600 : 770
-  const start = portrait ? 391 : 686
-  const height = portrait ? 76 : 108
-  const barY = portrait ? 290 : 504
-  const barH = portrait ? 72 : 103
-  const titleW = portrait ? 327 : 464
-  c.save()
-  c.translate(left, barY)
-  c.transform(1, 0, -0.1, 1, 0, 0)
-  plate(c, 0, -barH / 2, titleW, barH, '#c81e20')
-  text(c, Array.from(game.subtitle).join(' '), titleW / 2, 0, barH * 0.78, '#ffffff', titleW - 26, true)
-  c.restore()
-  const progress = unlocked ? '∞ 無敵モード' : special ? specialTitles[special] : '結城あや  ' + aya + '/' + ayaTotal
-  const space = width - titleW - 24
-  plate(c, left + titleW + 24, barY - barH / 2, space, barH, '#180b20ed')
-  text(
-    c,
-    progress,
-    left + width - space / 2,
-    barY,
-    unlocked ? 46 : 38,
-    mode === 'finisher' ? '#ffd76e' : '#ffa5e2',
-    space - 14,
-    true,
+  // A soft glow where the logo plane floats.
+  const halo = c.createRadialGradient(
+    L.logo.x + L.logo.w / 2,
+    L.logo.y + L.logo.h / 2,
+    10,
+    L.logo.x + L.logo.w / 2,
+    L.logo.y + L.logo.h / 2,
+    L.logo.w * 0.6,
   )
+  halo.addColorStop(0, theme.accent + '30')
+  halo.addColorStop(1, theme.accent + '00')
+  plate(c, L.logo.x - 40, L.logo.y - 20, L.logo.w + 80, L.logo.h + 40, halo)
+  // The shop's name in its bulb lettering. On phones the game selector carries it instead.
+  if (L.shop) {
+    if (shopName) {
+      const h = L.shop.h
+      c.drawImage(shopName, L.shop.x - h * 0.6, L.shop.y, h * 8, h)
+    } else text(c, 'HARPO DRIVE', L.shop.x, L.shop.y + L.shop.h / 2, L.shop.h * 0.75, shop.bulb, L.shop.w)
+  }
+  paintSelector(c, games, arts, selected, portrait, theme.accent2)
+  strip(c, game, L.strip, theme, portrait)
 
-  const { copper, silver, gold, platinum } = coins(bank)
-  const wallet = 'C ' + copper + '    S ' + silver + '    G ' + gold + '    P ' + platinum
-  const walletY = portrait ? 834 : 593
-  plate(c, left, walletY - 28, width, 56, '#06111ef2')
-  text(c, 'Lv.' + weaponGrade(bank), left + 18, walletY, 38, mint, 139)
-  text(c, wallet, left + width * 0.61, walletY, 35, ivory, width - 195, true)
-  c.save()
-  c.translate(left + width / 2, start)
-  c.transform(1, 0, -0.17, 1, 0, 0)
-  plate(c, -width / 2, -height / 2, width, height, mint)
-  for (const sign of [-1, 1]) {
-    for (let i = 1; i <= 3; i++) plate(c, sign * (width / 2 - 15 * i) - 4, -height / 2, 8, height, ink)
+  // The star band shows only once the lit stars match a hidden mode: a slanted tag, then the mode's name.
+  // Without a mode it stays empty, so the poster gives no hint of which stars count.
+  if (mode) {
+    const { title, color } = modeTitle(mode)
+    const band = L.band
+    const tagW = portrait ? 200 : 250
+    slant(c, { x: band.x, y: band.y, w: tagW, h: band.h }, (w, h) => {
+      plate(c, -w / 2, -h / 2, w, h, theme.band)
+      text(c, '隠しモード', 0, 0, h * 0.46, '#ffffff', w - 20, true)
+    }, -0.1)
+    const space = band.w - tagW - 16
+    const sx = band.x + tagW + 16
+    rimmed(c, { x: sx, y: band.y, w: space, h: band.h }, theme.ink + 'ee', theme.band, 2, 6)
+    text(c, title, sx + space / 2, band.y + band.h / 2, band.h * (mode === 'invincible' ? 0.55 : 0.5), color, space - 16, true)
   }
-  text(c, '▶   S T A R T', 0, 0, height * 0.69, ink, width - 142, true)
-  c.restore()
-  text(
-    c,
-    special
-      ? specialHint(special) + ' が発動'
-      : unlocked
-        ? '攻撃を無効化  /  下を向いて攻撃操作で終了'
-        : game.instructions,
-    left + width / 2,
-    portrait ? 465 : 798,
-    portrait ? 32 : 39,
-    ivory,
-    width,
-    true,
-  )
-  if (portrait) board(c, rows, 500, 501, 600, 60)
-  else board(c, rows, 894, 465, 662, 77)
-  if (next) {
-    const x = portrait ? 944 : 1394
-    const y = portrait ? 53 : 73
-    plate(c, x - 144, y - 47, 288, 94, mint)
-    text(c, '次のゲーム ▶', x, y, 38, ink, 253, true)
-  }
+
+  const { copper, silver, gold: g, platinum } = coins(bank)
+  const wallet = 'C ' + copper + '    S ' + silver + '    G ' + g + '    P ' + platinum
+  const W = L.wallet
+  rimmed(c, W, theme.ink + 'f0', theme.accent2 + '66', 2, 6)
+  const wy = W.y + W.h / 2
+  // The weapon grade belongs to DEAD SIGNAL only.
+  if (game.id === 'dead-signal') {
+    text(c, 'Lv.' + weaponGrade(bank), W.x + 18, wy, W.h * 0.62, theme.accent2, 139)
+    text(c, wallet, W.x + W.w * 0.61, wy, W.h * 0.58, theme.text, W.w - 195, true)
+  } else text(c, wallet, W.x + W.w / 2, wy, W.h * 0.58, theme.text, W.w - 40, true)
+
+  // START, with notches at both ends. The shader makes it blink and glow (the same rect from howto.ts).
+  slant(c, L.start, (w, h) => {
+    plate(c, -w / 2, -h / 2, w, h, theme.start)
+    for (const sign of [-1, 1]) for (let i = 1; i <= 3; i++) plate(c, sign * (w / 2 - 15 * i) - 4, -h / 2, 8, h, theme.startInk)
+    text(c, '▶   S T A R T', 0, 0, h * 0.62, theme.startInk, w - 142, true)
+  })
+  slant(c, L.howto, (w, h) => {
+    plate(c, -w / 2, -h / 2, w, h, shop.amber)
+    plate(c, -w / 2 + 6, -h / 2 + 6, w - 12, h - 12, theme.ink)
+    text(c, '？遊び方', 0, -h * 0.1, h * (portrait ? 0.4 : 0.36), shop.amber, w - 26, true)
+    text(c, 'ルール・操作', 0, h * 0.26, h * 0.2, shop.bulb, w - 26, true)
+  })
+  text(c, modeLine(game, mode), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2, portrait ? 28 : 34, theme.text, L.line.w, true)
+  board(c, rows, L.history, portrait ? 3 : 4, theme)
   return c.canvas
 }

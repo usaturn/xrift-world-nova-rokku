@@ -19,32 +19,85 @@ export const stars = Array.from({ length: 12 }, (_, row) =>
   [-1, 1].map((side) => {
     // The two pavements begin half a series apart.
     const offset = side < 0 ? 0 : Math.floor(artists.length / 2)
-    const { tile, name, points, inner, radius } = artists[(row + offset) % artists.length]
-    return { tile, name, points, inner, radius, aya: name === '結城あや', x: side * 2.27, z: 5 - row * 2.62 }
+    const artist = (row + offset) % artists.length
+    const { tile, name, points, inner, radius } = artists[artist]
+    return { tile, name, points, inner, radius, artist, x: side * 2.27, z: 5 - row * 2.62 }
   }),
 ).flat()
 
-type Artist = (typeof artists)[number]['name']
+export type Artist = (typeof artists)[number]['name']
 const starsOf = (name: Artist) => stars.flatMap((star, index) => (star.name === name ? [index] : []))
 const litIn = (lit: ReadonlySet<number>, indices: readonly number[]) => indices.filter((index) => lit.has(index)).length
 
-const ayaStars = starsOf('結城あや')
-export const ayaTotal = ayaStars.length
-export const ayaCount = (lit: ReadonlySet<number>) => litIn(lit, ayaStars)
+/** How many stars of this artist are inlaid in the street, and how many of them are lit */
+export const starTotal = (name: Artist) => starsOf(name).length
+export const starCount = (lit: ReadonlySet<number>, name: Artist) => litIn(lit, starsOf(name))
 
-const blueberryStars = starsOf('ブルーベリー')
-const amadeusStars = starsOf('アマデウス')
-const quincyStars = starsOf('クインシー・ジョーンズ')
+/**
+ * The artist whose stars make a game invincible. `only`: every other star must be dark,
+ * otherwise these stars win over the rest. On the street they look like every other star, dark or lit.
+ */
+export type Guard = { artist: Artist; only: boolean }
 
-export type StarMode = 'invincible' | 'dance' | 'finisher' | undefined
+/** DEAD SIGNAL's modes: 《とどめの一撃》 and 《死の舞踏》 */
+export type DeadSignalMode = 'finisher' | 'dance'
+/** CANNONBALL's hidden modes: バキューム, チェイン, ブーストアップ and 強行突破 */
+export type CannonballMode = 'oracle' | 'judgment' | 'escape' | 'breakthrough'
+export type StarMode = 'invincible' | DeadSignalMode | CannonballMode | undefined
 
-// Every 結城あや star wins over the rest. The other modes need exactly their own stars lit.
-export function starMode(lit: ReadonlySet<number>): StarMode {
-  if (ayaTotal > 0 && ayaCount(lit) === ayaTotal) return 'invincible'
-  const blueberry = litIn(lit, blueberryStars)
-  if (blueberry > 0 && blueberry === blueberryStars.length && lit.size === blueberry) return 'finisher'
-  if (litIn(lit, amadeusStars) === 1 && litIn(lit, quincyStars) === 1 && lit.size === 2) return 'dance'
-  return undefined
+/**
+ * CANNONBALL's hidden modes, for the poster and the run: the name, the mark shown when the effect fires,
+ * the colour, and the line under START. The how-to pages leave them out on purpose.
+ */
+export const cannonballModeInfo: Record<CannonballMode, { name: string; flash: string; color: string; line: string }> = {
+  breakthrough: { name: '強行突破', flash: '《突破》', color: '#ffb36b', line: '包囲をニトロで突破・検問でも傷まない' },
+  escape: { name: 'ブーストアップ', flash: '《脱出》', color: '#7ff4ff', line: 'ニトロの持続と速さが 2 倍' },
+  judgment: { name: 'チェイン', flash: '《天罰》', color: '#ffa5e2', line: 'コンボ 6 秒・ニトロ中は広くかすめ取る' },
+  oracle: { name: 'バキューム', flash: '《神の御言葉》', color: '#ffd76e', line: 'ニューロ ×3・輸送車を一気に吸う' },
+}
+/** Invincibility keeps its plain name */
+export const invincibleInfo = { name: '無敵', color: '#46c8ff' }
+/** One of CANNONBALL's four hidden modes (not invincibility, not DEAD SIGNAL's): also checks a value from a URL */
+export const isCannonballMode = (mode: unknown): mode is CannonballMode =>
+  typeof mode === 'string' && Object.prototype.hasOwnProperty.call(cannonballModeInfo, mode)
+
+/** A mode besides invincibility: exactly this many stars of each listed artist lit, and no other star */
+export type StarRule<M extends DeadSignalMode | CannonballMode = DeadSignalMode | CannonballMode> = {
+  mode: M
+  needs: readonly (readonly [Artist, number])[]
+}
+
+const alone = <M extends CannonballMode>(mode: M, artist: Artist): StarRule<M> => ({ mode, needs: [[artist, starTotal(artist)]] })
+
+// Each game has its own combinations; one game's stars do nothing in the other.
+export const deadSignalRules: readonly StarRule<DeadSignalMode>[] = [
+  { mode: 'finisher', needs: [['ブルーベリー', starTotal('ブルーベリー')]] },
+  {
+    mode: 'dance',
+    needs: [
+      ['アマデウス', 1],
+      ['クインシー・ジョーンズ', 1],
+    ],
+  },
+]
+// Decided with the owner: all of one artist's stars and nothing else. Blueberry's stars give no mode here.
+export const cannonballRules: readonly StarRule<CannonballMode>[] = [
+  alone('oracle', 'アマデウス'),
+  alone('judgment', 'アイリーン・タミヤ'),
+  alone('escape', 'クインシー・ジョーンズ'),
+  alone('breakthrough', '結城あや'),
+]
+
+const matches = (lit: ReadonlySet<number>, { needs }: StarRule) =>
+  needs.every(([artist, count]) => count > 0 && starCount(lit, artist) === count) &&
+  lit.size === needs.reduce((sum, [, count]) => sum + count, 0)
+
+// The game's guard stars decide invincibility. The other modes need exactly their own stars lit.
+export function starMode(lit: ReadonlySet<number>, guard: Guard, rules: readonly StarRule[]): StarMode {
+  const total = starTotal(guard.artist)
+  const own = starCount(lit, guard.artist)
+  if (total > 0 && own === total && (!guard.only || lit.size === own)) return 'invincible'
+  return rules.find((rule) => matches(lit, rule))?.mode
 }
 
 type Feet = { x: number; y: number; z: number }

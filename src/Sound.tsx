@@ -3,7 +3,7 @@ import { media } from './assets'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useEffect, useRef } from 'react'
-type Mix = { enabled: boolean; live: boolean; chime: number; online: boolean }
+type Mix = { enabled: boolean; live: boolean; chime: number; online: boolean; away?: boolean }
 const channels = ['rain', 'rail', 'street', 'lead', 'river', 'arcade'] as const
 type Channel = (typeof channels)[number]
 type Rack = ReturnType<typeof createRack>['rack']
@@ -60,7 +60,7 @@ function createRack(ctx: AudioContext, destination: AudioNode, clips: AudioBuffe
     },
   }
 }
-export function Sound({ enabled, live, chime, online }: Mix) {
+export function Sound({ enabled, live, chime, online, away = false }: Mix) {
   const { getContext, getDestination } = useWorldAudio()
   const { baseUrl } = useXRift()
   const clips = useLoader(
@@ -105,7 +105,8 @@ export function Sound({ enabled, live, chime, online }: Mix) {
     const ctx = getContext()
     const mix = (key: Channel, level: number) => bus.current![key]?.gain.setTargetAtTime(level, ctx.currentTime, 0.15)
     const club = near(9, -2, 5)
-    mix('rain', 0.052 - 0.04 * club)
+    // A Harpo Drive game played away from Rokku (Cannonball's night road) silences the street's rain.
+    mix('rain', away ? 0 : 0.052 - 0.04 * club)
     mix('river', near(0, 17, 8) * 0.24)
     mix('rail', near(-4, 4, 5) * (0.08 + 0.6 * Math.pow(0.5 + 0.5 * Math.cos(clock.elapsedTime * 0.48), 10)))
     mix('street', live ? 0 : club * 0.28 + (online ? 0.24 * near(-3, -9.67, 3) : 0))
