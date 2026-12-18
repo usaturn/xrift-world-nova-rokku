@@ -3,7 +3,7 @@
 import { BufferGeometry, Color } from 'three'
 import { Batch, random, type XYZ } from '../build'
 import { PRE, POST, SEA, gantries, hideout, length, marks, road, sample, sections } from './course'
-import type { RoadFrame, SectionId } from './types'
+import type { RoadFrame, SectionId, SpurPoint } from './types'
 import type { UV } from './signArt'
 
 /** Materials. 'holo', 'ar' and 'arSign' are AR: they fade with arLayer (gone in the tunnel without signal) */
@@ -38,6 +38,22 @@ export const propIds = [
   'factory',
   'pole',
   'apc',
+  // Phase 8 (Meshy). Place one with b.prop only once its file is listed in the meshy report: a missing file is a 404
+  'portal',
+  'vent',
+  'h2-tank',
+  'h2-tower',
+  'h2-flare',
+  'basegate',
+  'terminal',
+  'atc',
+  'hangar',
+  'jet',
+  'jet-b',
+  'cargo',
+  'jeep',
+  'tug',
+  'vtol',
 ] as const
 export type PropId = (typeof propIds)[number]
 /** One placed GLB: course-local position of its origin, yaw (three.js rotation.y) and scale */
@@ -156,10 +172,11 @@ export function sectionId(s: number): SectionId {
 const lampColors: Record<SectionId, string> = {
   kisara: '#ffd9a0',
   midnight: '#ffad55',
-  gate: '#ffe6bd',
+  trunk: '#ffe6bd',
   temple: '#cfe6ff',
+  undersea: '#cfe8ff',
   base: '#ffa648',
-  port: '#fff0d4',
+  airport: '#fff0d4',
 }
 export const lampColor = (s: number) => lampColors[sectionId(s)]
 
@@ -172,28 +189,48 @@ const LX = [road.left, -13, -30, -80, -180, -420]
 const RX = [road.right, 30, 46, 72, 74, 196, 430]
 type Profile = { left: number[]; right: number[] }
 const F = -0.1
-const zones: Record<string, Profile> = {
+const zones = {
   city: { left: [F, F, F, F, F, F], right: [F, F, F, F, F, F, F] },
+  /** Kisarazu lake on the right from x 73 */
+  lake: { left: [0, 0.4, 4, 14, 30, 50], right: [0, 0.2, 0.4, 0.3, W, W, W] },
+  /** The river on the right (about x 170–240), the far bank beyond */
+  river: { left: [0, 1, 8, 26, 50, 80], right: [0, 0.3, 0.8, 1.2, 1.2, W, 4] },
   coast: { left: [0, 0.4, 7, 26, 55, 90], right: [W, W, W, W, W, W, W] },
-  hill: { left: [0, 9, 30, 52, 68, 85], right: [0, 9, 24, 16, 12, W, W] },
   gate: { left: [0, 0.2, 2.5, 9, 22, 40], right: [F, F, F, F, F, F, F] },
-  bridge: { left: [W, W, W, W, W, W], right: [W, W, W, W, W, W, W] },
+  /** Open water on both sides (over the undersea tunnel) */
+  sea: { left: [W, W, W, W, W, W], right: [W, W, W, W, W, W, W] },
   base: { left: [0, 0.3, 4, 16, 34, 55], right: [F, F, F, F, F, F, F] },
+  /** The quay to x 72, then the harbour */
   port: { left: [F, F, F, F, F, F], right: [F, F, F, F, W, W, W] },
-}
+  plant: { left: [0, 0.3, 3, 12, 25, 40], right: [F, F, F, F, F, F, F] },
+} satisfies Record<string, Profile>
+const airportStart = sections.find((x) => x.id === 'airport')!.start
+/**
+ * Where each ground profile starts. Rows up to Temple Float are north's, from the undersea tunnel on south's
+ * (phase 8); keep them sorted by s.
+ */
 const zoneKeys: [number, keyof typeof zones][] = [
   [-PRE - 100, 'city'],
-  [1380, 'coast'],
-  [marks.tunnel[0] - 90, 'hill'],
-  [marks.tunnel[1] + 80, 'coast'],
-  [5450, 'gate'],
-  [6980, 'coast'],
-  [marks.bridge[0] - 30, 'bridge'],
-  [marks.bridge[1] + 30, 'coast'],
-  [8860, 'base'],
-  [10450, 'port'],
+  [marks.cityEnd, 'lake'],
+  [marks.cityEnd + 700, 'river'],
+  [marks.gate.s - 550, 'gate'],
+  [marks.junction + 300, 'coast'],
+  // south from here
+  [marks.undersea[0] + 40, 'sea'],
+  [marks.undersea[1] - 40, 'port'],
+  [marks.port[1], 'base'],
+  [marks.base[1], 'coast'],
+  [marks.plantJunction - 80, 'plant'],
+  [airportStart, 'city'],
 ]
 const BLEND = 70
+
+/**
+ * Stretches roofed over by a tube (the undersea tunnel): no first ground row, retaining or sea walls, guardrails,
+ * median lamps or speed signs there. The scenery builds the tube itself
+ */
+export const covered: (readonly [number, number])[] = [marks.undersea]
+export const isCovered = (s: number) => covered.some((r) => inside(s, r))
 
 function absolute(rel: number, roadY: number) {
   return rel <= W ? SEA - 2.5 : roadY + rel
@@ -256,13 +293,13 @@ export function buildGround(b: Builder) {
         hb = ground(e, side, yb)
       for (let i = 1; i < xs.length; i++) {
         if (Math.max(ha[i - 1], ha[i], hb[i - 1], hb[i]) < SEA - 0.5) continue
-        if (i === 1 && inside(s, marks.tunnel) && inside(e, marks.tunnel)) continue
+        if (i === 1 && covered.some((r) => inside(s, r) && inside(e, r))) continue
         const flat = Math.abs(ha[i] - ha[i - 1]) < 0.5 && Math.abs(ha[i] - ya) < 1
         const col = flat ? flatCol : ha[i] - ya > 30 ? hillTop : dark
         b.quad('solid', s, b.pa(s, xs[i - 1], ha[i - 1]), b.pa(s, xs[i], ha[i]), b.pa(e, xs[i], hb[i]), b.pa(e, xs[i - 1], hb[i - 1]), col)
       }
       // Retaining wall wherever the road edge stands above the ground; a sea wall with a parapet on the coast
-      if (ha[0] < ya - 1 && !inside(s, marks.bridge)) {
+      if (ha[0] < ya - 1 && !isCovered(s) && !isCovered(e)) {
         const x = side === 'left' ? road.left : road.right,
           out = side === 'left' ? -0.4 : 0.4
         b.quad('solid', s, b.p(s, x, 0), b.p(e, x, 0), b.pa(e, x + out, Math.max(SEA - 1, ha[0] - 1)), b.pa(s, x + out, Math.max(SEA - 1, ha[0] - 1)), '#1d222b')
@@ -284,7 +321,6 @@ const ASPHALT = '#1b1e25',
   ASPHALT_FAR = '#181a20'
 
 export function buildRoad(b: Builder) {
-  const tunnel = (s: number) => inside(s, marks.tunnel)
   // Surface
   b.strip('solid', S0, S1, road.left, 0, 7.8, 0, ASPHALT, 8)
   b.strip('solid', S0, S1, 9.6, 0, road.right, 0, ASPHALT_FAR, 8)
@@ -309,12 +345,15 @@ export function buildRoad(b: Builder) {
   b.wall('glow', S0, S1, 9.52, 0.62, 0.7, '#19d6ff', 8)
   for (let s = S0; s < S1; s += 24) b.card('glow', s, 8.7, 1.05, 0.14, 0.14, '#dff3ff')
 
-  // Guardrails (outside the tunnel, where walls take over)
+  // Guardrails (outside the tunnels, where walls take over)
   for (const x of [road.leftRail, road.rightRail]) {
-    const spans: [number, number][] = [
-      [x < 0 ? hideout.front : S0, marks.tunnel[0]],
-      [marks.tunnel[1], S1],
-    ]
+    const spans: [number, number][] = []
+    let from = x < 0 ? hideout.front : S0
+    for (const [a, c] of [...covered].sort((p, q) => p[0] - q[0])) {
+      spans.push([from, a])
+      from = c
+    }
+    spans.push([from, S1])
     for (const [a, c] of spans) {
       b.wall('solid', a, c, x, 0.52, 0.86, '#4a515c', 8)
       for (let s = a; s < c; s += 8) b.box('solid', s, x + Math.sign(x) * 0.12, 0, 0.12, 0.8, 0.12, '#30353d')
@@ -324,7 +363,7 @@ export function buildRoad(b: Builder) {
 
   // Twin-arm lamps on the median, with pools of light on both carriageways
   for (let s = 20; s < S1; s += 40) {
-    if (tunnel(s) || inside(s, marks.elevated) || gantries.some((g) => Math.abs(g - s) < 8)) continue
+    if (isCovered(s) || inside(s, marks.elevated) || gantries.some((g) => Math.abs(g - s) < 8)) continue
     const lamp = lampColor(s)
     const top = 10.6
     b.rod('solid', s, b.p(s, 8.7, 0.9), b.p(s, 8.7, top), 0.16, '#59606c', 5)
@@ -346,4 +385,203 @@ export function dim(col: string, k: number) {
 export function gantry(b: Builder, s: number, col = '#6a717d', top = 7.6) {
   for (const x of [road.left - 0.8, road.median]) b.box('solid', s, x, 0, 0.5, top + 0.6, 0.5, col)
   b.box('solid', s, (road.left - 0.8 + road.median) / 2, top, road.median - road.left + 1.3, 0.6, 0.6, col)
+}
+
+// ---------------------------------------------------------------------------
+// Side roads (link roads to the gate and the hydrogen plant): spur()
+// ---------------------------------------------------------------------------
+
+export type SpurStyle = {
+  /** Deck width (m), default 9 */
+  width?: number
+  /** Lamp colour (default: the section's lampColor) and spacing (m, default 36; 0 = no lamps) */
+  lamp?: string
+  lampEvery?: number
+  /** Neon line on the parapets where the deck is raised (default the median's cyan) */
+  neon?: string
+  /** Yellow dashed centre line and studs */
+  centre?: boolean
+}
+
+/** A point on a spur: course-local position, the spur's heading (three.js yaw) and the main road's s there */
+export type SpurSpot = { x: number; y: number; z: number; yaw: number; s: number }
+/** A point on a spur in road terms: s, lateral x and height above the main road surface */
+export type SpurRoad = { s: number; x: number; up: number }
+
+type Track = { s: number[]; x: number[]; up: number[]; px: number[]; py: number[]; pz: number[]; d: number[] }
+const tracks = new WeakMap<readonly SpurPoint[], Track>()
+const SPUR_STEP = 4
+
+/** Samples about every 4 m: Catmull-Rom through the control points in (s, x, up), lifted off the ground */
+function trackOf(points: readonly SpurPoint[]): Track {
+  const known = tracks.get(points)
+  if (known) return known
+  const pts = points.map(([s, x, up = 0]) => [s, x, up] as const)
+  const t: Track = { s: [], x: [], up: [], px: [], py: [], pz: [], d: [] }
+  const push = (s: number, x: number, up: number) => {
+    t.s.push(s)
+    t.x.push(x)
+    t.up.push(up)
+  }
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p0 = pts[Math.max(0, i - 1)],
+      p1 = pts[i],
+      p2 = pts[i + 1],
+      p3 = pts[Math.min(pts.length - 1, i + 2)]
+    const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / SPUR_STEP))
+    for (let k = 0; k < n; k++) {
+      const u = k / n,
+        u2 = u * u,
+        u3 = u2 * u
+      const c = (j: 0 | 1 | 2) =>
+        0.5 * (2 * p1[j] + (p2[j] - p0[j]) * u + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * u2 + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * u3)
+      push(c(0), c(1), c(2))
+    }
+  }
+  const last = pts[pts.length - 1]
+  push(last[0], last[1], last[2])
+  const f: RoadFrame = { x: 0, y: 0, z: 0, yaw: 0 }
+  let d = 0
+  for (let i = 0; i < t.s.length; i++) {
+    sample(t.s[i], f)
+    const y = Math.max(f.y + t.up[i], groundAt(t.s[i], t.x[i], f.y) + 0.03)
+    t.up[i] = y - f.y
+    t.px.push(f.x + Math.cos(f.yaw) * t.x[i])
+    t.py.push(y)
+    t.pz.push(f.z - Math.sin(f.yaw) * t.x[i])
+    if (i) d += Math.hypot(t.px[i] - t.px[i - 1], t.py[i] - t.py[i - 1], t.pz[i] - t.pz[i - 1])
+    t.d.push(d)
+  }
+  tracks.set(points, t)
+  return t
+}
+
+/** Length of a spur (m, along its deck) */
+export function spurLength(points: readonly SpurPoint[]) {
+  const t = trackOf(points)
+  return t.d[t.d.length - 1]
+}
+
+function locate(t: Track, d: number) {
+  const n = t.d.length
+  if (d <= 0) return { i: 0, f: 0 }
+  if (d >= t.d[n - 1]) return { i: n - 2, f: 1 }
+  let lo = 0,
+    hi = n - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (t.d[mid] <= d) lo = mid
+    else hi = mid
+  }
+  return { i: lo, f: (d - t.d[lo]) / Math.max(1e-6, t.d[lo + 1] - t.d[lo]) }
+}
+
+/** Course-local point `d` metres along a spur (clamped to its ends), with the spur's heading there */
+export function spurAt(points: readonly SpurPoint[], d: number, out: SpurSpot): SpurSpot {
+  const t = trackOf(points)
+  const { i, f } = locate(t, d)
+  const j = i + 1
+  out.x = t.px[i] + (t.px[j] - t.px[i]) * f
+  out.y = t.py[i] + (t.py[j] - t.py[i]) * f
+  out.z = t.pz[i] + (t.pz[j] - t.pz[i]) * f
+  out.s = t.s[i] + (t.s[j] - t.s[i]) * f
+  out.yaw = Math.atan2(-(t.px[j] - t.px[i]), -(t.pz[j] - t.pz[i]))
+  return out
+}
+
+/** The same point in road terms, for the rules (a car's s, x and lift while it drives the spur) */
+export function spurRoadAt(points: readonly SpurPoint[], d: number, out: SpurRoad): SpurRoad {
+  const t = trackOf(points)
+  const { i, f } = locate(t, d)
+  const j = i + 1
+  out.s = t.s[i] + (t.s[j] - t.s[i]) * f
+  out.x = t.x[i] + (t.x[j] - t.x[i]) * f
+  out.up = t.up[i] + (t.up[j] - t.up[i]) * f
+  return out
+}
+
+/**
+ * A side road through `points`: asphalt deck, edge lines, lamps, and where it stands 1.5 m or more off the ground a
+ * viaduct (parapets with a neon line, the slab's underside, piers every 24 m except on the main carriageways, and
+ * fluorescent tubes where it crosses over the road). Signs, booths and parked cars are the caller's (use spurAt).
+ */
+export function spur(b: Builder, points: readonly SpurPoint[], style: SpurStyle = {}) {
+  const t = trackOf(points)
+  const w = style.width ?? 9,
+    half = w / 2
+  const neonCol = style.neon ?? '#19d6ff'
+  const every = style.lampEvery ?? 36
+  const n = t.s.length
+  // Horizontal left normal of each sample (left of the spur's direction of travel)
+  const nx: number[] = [],
+    nz: number[] = []
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1),
+      c = Math.min(n - 1, i + 1)
+    const dx = t.px[c] - t.px[a],
+      dz = t.pz[c] - t.pz[a]
+    const len = Math.hypot(dx, dz) || 1
+    // forward (dx, dz) → left is (dz, -dx)
+    nx.push(dz / len)
+    nz.push(-dx / len)
+  }
+  const at = (i: number, off: number, dy = 0): XYZ => [t.px[i] + nx[i] * off, t.py[i] + dy, t.pz[i] + nz[i] * off]
+  const ground = (i: number) => {
+    const f = sample(t.s[i], { x: 0, y: 0, z: 0, yaw: 0 })
+    return groundAt(t.s[i], t.x[i], f.y)
+  }
+  const raised = t.py.map((y, i) => y - ground(i) >= 1.5)
+  const overRoad = (i: number) => t.x[i] > road.left - 1 && t.x[i] < road.right + 1
+  let nextLamp = every > 0 ? every / 2 : Infinity,
+    nextPier = 12,
+    nextStud = 0,
+    side = 1
+  for (let i = 0; i + 1 < n; i++) {
+    const j = i + 1,
+      s = t.s[i]
+    b.quad('solid', s, at(i, half), at(i, -half), at(j, -half), at(j, half), ASPHALT)
+    for (const off of [half - 0.35, -half + 0.35])
+      b.quad('paint', s, at(i, off + 0.08, 0.02), at(i, off - 0.08, 0.02), at(j, off - 0.08, 0.02), at(j, off + 0.08, 0.02), '#747b88')
+    if (style.centre && Math.floor(t.d[i] / 10) % 2 === 0)
+      b.quad('paint', s, at(i, 0.07, 0.02), at(i, -0.07, 0.02), at(j, -0.07, 0.02), at(j, 0.07, 0.02), '#c9a640')
+    if (style.centre && t.d[i] >= nextStud) {
+      nextStud += 12
+      const p = at(i, 0, 0.05)
+      b.at('glow', s).card(p[0], p[1], p[2], 0.16, 0.06, Math.atan2(-(t.px[j] - t.px[i]), -(t.pz[j] - t.pz[i])), undefined, '#ffb53d')
+    }
+    if (raised[i] || raised[j]) {
+      for (const off of [half, -half]) {
+        b.quad('solid', s, at(i, off), at(j, off), at(j, off, 0.9), at(i, off, 0.9), '#353a42')
+        b.quad('glow', s, at(i, off * 0.995, 0.62), at(j, off * 0.995, 0.62), at(j, off * 0.995, 0.7), at(i, off * 0.995, 0.7), neonCol)
+        b.quad('solid', s, at(i, off, -1.2), at(j, off, -1.2), at(j, off), at(i, off), '#262a32')
+      }
+      b.quad('solid', s, at(i, half, -1.2), at(i, -half, -1.2), at(j, -half, -1.2), at(j, half, -1.2), '#16181d')
+      if (overRoad(i) && Math.floor(t.d[i] / 6) % 3 === 0) {
+        const p = at(i, 0, -1.3)
+        b.at('glow', s).box(p[0], p[1], p[2], 2.4, 0.1, 0.7, '#cfe9ff', Math.atan2(-(t.px[j] - t.px[i]), -(t.pz[j] - t.pz[i])))
+      }
+    }
+    if (raised[i] && t.d[i] >= nextPier) {
+      nextPier = t.d[i] + 24
+      if (!overRoad(i)) {
+        const g = ground(i)
+        b.at('solid', s).box(t.px[i], (g + t.py[i] - 1.2) / 2, t.pz[i], 1.6, Math.max(0.1, t.py[i] - 1.2 - g), 1.6, '#2c3038')
+      }
+    }
+    if (t.d[i] >= nextLamp) {
+      nextLamp += every
+      side = -side
+      const lamp = style.lamp ?? lampColor(s)
+      const foot = at(i, side * (half + 0.4), 0),
+        top = at(i, side * (half + 0.4), 9),
+        tip = at(i, side * (half - 2.2), 9)
+      b.rod('solid', s, foot, top, 0.12, '#59606c', 5)
+      b.rod('solid', s, top, tip, 0.07, '#59606c', 4)
+      b.at('glow', s).box(tip[0], tip[1] - 0.15, tip[2], 0.9, 0.16, 0.4, lamp, Math.atan2(nx[i], nz[i]))
+      b.at('halo', s).card(tip[0], tip[1] - 0.15, tip[2], 3.2, 1.4, Math.atan2(-(t.px[j] - t.px[i]), -(t.pz[j] - t.pz[i])), undefined, lamp)
+      const pool = at(i, side * (half - 2.6), 0.05)
+      const r = 5
+      b.quad('halo', s, [pool[0] - r, pool[1], pool[2] - r], [pool[0] + r, pool[1], pool[2] - r], [pool[0] + r, pool[1], pool[2] + r], [pool[0] - r, pool[1], pool[2] + r], dim(lamp, 0.3))
+    }
+  }
 }

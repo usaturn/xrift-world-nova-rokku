@@ -2,6 +2,7 @@
 // All text here is original to this world.
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 import { random } from '../build'
+import type { GuideSign } from './types'
 
 /** Corners in Batch.quad order: (l,b) (r,b) (r,t) (l,t) */
 export type UV = number[]
@@ -10,16 +11,23 @@ const JP = '"Noto Sans JP", "Yu Gothic", "Hiragino Sans", "Meiryo", "IPAGothic",
 const LATIN = '"Arial Black", "Helvetica Neue", Arial, sans-serif'
 type Ctx = CanvasRenderingContext2D
 
+type Draw = (c: Ctx, w: number, h: number) => void
+type Booking = { dw: number; dh: number; w: number; h: number; draw: Draw; uv: UV }
+
+/**
+ * One 2048 square of tiles. add() only books a tile and returns its UV array, still empty; pack() then lays the
+ * bookings out in rows, tallest first, draws them and fills those arrays in place. Builder reads the UVs while the
+ * scenery is built, after drawSigns() has packed, so every array is filled by then.
+ */
 export class Atlas {
   readonly canvas: HTMLCanvasElement
   private c: Ctx
-  private x = 0
-  private y = 0
-  private row = 0
+  private booked: Booking[] = []
+  private packed = false
   /** Tiles are drawn in design pixels and stored at `scale` to keep the atlas at one 2048 square */
   constructor(
     readonly size = 2048,
-    readonly scale = 0.68,
+    readonly scale = 0.62,
   ) {
     this.canvas = document.createElement('canvas')
     this.canvas.width = this.canvas.height = size
@@ -27,36 +35,51 @@ export class Atlas {
     this.c.fillStyle = '#000'
     this.c.fillRect(0, 0, size, size)
   }
-  add(dw: number, dh: number, draw: (c: Ctx, w: number, h: number) => void): UV {
-    const w = Math.ceil(dw * this.scale),
-      h = Math.ceil(dh * this.scale)
-    if (this.x + w > this.size) {
-      this.x = 0
-      this.y += this.row + 2
-      this.row = 0
+  add(dw: number, dh: number, draw: Draw): UV {
+    if (this.packed) throw new Error('course atlas is already packed')
+    const uv: UV = [0, 0, 0, 0, 0, 0, 0, 0]
+    this.booked.push({ dw, dh, w: Math.ceil(dw * this.scale), h: Math.ceil(dh * this.scale), draw, uv })
+    return uv
+  }
+  /** Lays out and draws every booked tile (tallest first, rows left to right) and writes their UVs */
+  pack() {
+    if (this.packed) return
+    this.packed = true
+    const order = [...this.booked].sort((a, b) => b.h - a.h)
+    let x = 0,
+      y = 0,
+      row = 0
+    for (const t of order) {
+      if (x + t.w > this.size) {
+        x = 0
+        y += row + 2
+        row = 0
+      }
+      if (y + t.h > this.size) throw new Error('course atlas is full')
+      this.paint(t, x, y)
+      x += t.w + 2
+      row = Math.max(row, t.h)
     }
-    if (this.y + h > this.size) throw new Error('course atlas is full')
-    const x = this.x,
-      y = this.y
-    this.x += w + 2
-    this.row = Math.max(this.row, h)
+  }
+  private paint(t: Booking, x: number, y: number) {
     const c = this.c
     c.save()
     c.translate(x, y)
     c.beginPath()
-    c.rect(0, 0, w, h)
+    c.rect(0, 0, t.w, t.h)
     c.clip()
     c.scale(this.scale, this.scale)
-    draw(c, dw, dh)
+    t.draw(c, t.dw, t.dh)
     c.restore()
     const s = this.size
     const l = (x + 0.5) / s,
-      r = (x + w - 0.5) / s,
-      t = 1 - (y + 0.5) / s,
-      b = 1 - (y + h - 0.5) / s
-    return [l, b, r, b, r, t, l, t]
+      r = (x + t.w - 0.5) / s,
+      top = 1 - (y + 0.5) / s,
+      b = 1 - (y + t.h - 0.5) / s
+    t.uv.splice(0, 8, l, b, r, b, r, top, l, top)
   }
   texture() {
+    this.pack()
     const tex = new CanvasTexture(this.canvas)
     tex.colorSpace = SRGBColorSpace
     tex.anisotropy = 4
@@ -95,8 +118,55 @@ function fit(c: Ctx, text: string, max: number, size: number, weight: string, fa
 
 export type SignSet = ReturnType<typeof drawSigns>
 
+/** Water depths (m below the sea surface) that have a board in the undersea tunnel: art.depth[i] reads DEPTHS[i] */
+export const DEPTHS = [3, 6, 9] as const
+
+/**
+ * Placeholder tile for phase 8 (stage 0): a plain ground and one line of text. The owners redraw these
+ * (north: the northern tiles; south's tiles are listed in the design's 8.7).
+ */
+function plain(c: Ctx, w: number, h: number, ground: string, text: string, ink = '#ffffff', sub?: string) {
+  c.fillStyle = ground
+  c.fillRect(0, 0, w, h)
+  c.strokeStyle = ink + '99'
+  c.lineWidth = 4
+  c.strokeRect(6, 6, w - 12, h - 12)
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.fillStyle = ink
+  c.font = fit(c, text, w - 40, Math.min(64, h * (sub ? 0.42 : 0.56)), '800', JP)
+  c.fillText(text, w / 2, h * (sub ? 0.4 : 0.52))
+  if (sub) {
+    c.font = fit(c, sub, w - 40, Math.min(30, h * 0.2), '700', LATIN)
+    c.fillText(sub, w / 2, h * 0.78)
+  }
+}
+
+/** An arrow for a branch that leaves `exit` lane: up out of the lane, then over to the right */
+function exitArrow(c: Ctx, x: number, y: number, size: number, exit: 'left' | 'right') {
+  c.save()
+  c.translate(x, y)
+  if (exit === 'right') c.scale(-1, 1)
+  c.strokeStyle = '#ffffff'
+  c.fillStyle = '#ffffff'
+  c.lineWidth = size * 0.16
+  c.lineCap = 'round'
+  c.beginPath()
+  c.moveTo(-size * 0.3, size * 0.5)
+  c.lineTo(-size * 0.3, -size * 0.05)
+  c.quadraticCurveTo(-size * 0.3, -size * 0.35, size * 0.1, -size * 0.35)
+  c.stroke()
+  c.beginPath()
+  c.moveTo(size * 0.45, -size * 0.35)
+  c.lineTo(size * 0.08, -size * 0.6)
+  c.lineTo(size * 0.08, -size * 0.1)
+  c.closePath()
+  c.fill()
+  c.restore()
+}
+
 /** Draw every tile once. Returns the atlas and the UVs of each tile. */
-export function drawSigns(remaining: { at: number; rows: [string, string][] }[], dak: { s: number; bonus: number }[]) {
+export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: number }[]) {
   const atlas = new Atlas(2048)
   const rand = random(4417)
   const c0 = (c: Ctx) => {
@@ -104,8 +174,8 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     c.textBaseline = 'middle'
   }
 
-  // Expressway guide boards: green, white text, rows of "place  distance"
-  const distance = remaining.map(({ rows }) =>
+  // Expressway guide boards: green, white text, rows of "place  distance". A branch board's first row has its arrow
+  const distance = remaining.map(({ rows, exit }) =>
     atlas.add(512, 200, (c, w, h) => {
       c.fillStyle = '#0f6b3c'
       c.fillRect(0, 0, w, h)
@@ -115,10 +185,12 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
       c.textBaseline = 'middle'
       rows.forEach(([place, km], i) => {
         const y = h / 2 + (i - (rows.length - 1) / 2) * 78
+        const arrow = exit && i === 0
+        if (arrow) exitArrow(c, 52, y, 60, exit)
         c.fillStyle = '#ffffff'
         c.textAlign = 'left'
-        c.font = fit(c, place, 300, 58, '700', JP)
-        c.fillText(place, 34, y)
+        c.font = fit(c, place, arrow ? 250 : 300, 58, '700', JP)
+        c.fillText(place, arrow ? 90 : 34, y)
         c.textAlign = 'right'
         c.font = `700 56px ${LATIN}`
         c.fillText(km, w - 34, y)
@@ -148,8 +220,8 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     c.fillRect(0, 0, w, h)
     c0(c)
     neonText(c, 'XYZ', w * 0.3, h * 0.5, `900 170px ${LATIN}`, '#ffcc33', '#fffbe8', 30)
-    neonText(c, '館山港', w * 0.74, h * 0.4, `900 78px ${JP}`, '#3ff6ff')
-    neonText(c, 'TATEYAMA PORT', w * 0.74, h * 0.7, `800 34px ${LATIN}`, '#ff2bd6', '#ffe0f8', 10)
+    neonText(c, '房総南国際空港', w * 0.74, h * 0.4, fit(c, '房総南国際空港', 500, 78, '900', JP), '#3ff6ff')
+    neonText(c, "BOSO-MINAMI INT'L AIRPORT", w * 0.74, h * 0.7, fit(c, "BOSO-MINAMI INT'L AIRPORT", 500, 34, '800', LATIN), '#ff2bd6', '#ffe0f8', 10)
   })
 
   // How to drive, in the hideout (PC / smartphone / VR)
@@ -177,8 +249,9 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     })
   })
 
+  // One board per roadblock event, in course order: the trunk road (traffic police) and the base (army)
   const roadblock = [
-    ['国境警備隊 検問', 'FESSLAR BORDER CHECK'],
+    ['交通機動隊 検問', 'BLACK HOUND CHECKPOINT'],
     ['N◎VA軍 臨時検問', 'ARMY CHECKPOINT'],
   ].map(([title, sub]) =>
     atlas.add(640, 160, (c, w, h) => {
@@ -210,7 +283,7 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     c.font = `800 58px ${JP}`
     c.fillText('館山海底トンネル', w / 2, h * 0.42)
     c.font = `700 24px ${LATIN}`
-    c.fillText('TATEYAMA UNDERSEA TUNNEL', w / 2, h * 0.78)
+    c.fillText('TATEYAMA UNDERSEA TUNNEL  L = 640 m', w / 2, h * 0.78)
   })
 
   const start = atlas.add(512, 112, (c, w, h) => {
@@ -245,7 +318,7 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     c.fill()
     c.shadowBlur = 0
     neonText(c, 'CANNONBALL', w * 0.6, h * 0.45, `900 104px ${LATIN}`, '#ff7a1a', '#fff0d8', 24)
-    neonText(c, '木更タタラ街 ─ 館山港', w * 0.6, h * 0.82, `800 32px ${JP}`, '#ffd23f', '#fffbe0', 8)
+    neonText(c, '木更タタラ街 ─ 房総南国際空港', w * 0.6, h * 0.82, `800 32px ${JP}`, '#ffd23f', '#fffbe0', 8)
   })
 
   const verticals: [string, string][] = [
@@ -304,6 +377,9 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     ['RUN THE NIGHT', '走り抜けろ', '#7dff8a', '#00a37a'],
     ['VIVA はらいそ', 'AR 観覧車 営業中', '#ff2bd6', '#7a1cff'],
     ['百器', '二十四時間 なんでも', '#ffcc33', '#ff3d00'],
+    // Phase 8: the airport's ads (placeholders until the north/south owners redraw them)
+    ['FLY NOVA', '空の玄関口', '#5dff7a', '#0a7a4a'],
+    ['H2 STATION', '水素充填 24時間', '#3ff6ff', '#0a4aa0'],
   ]
   const holo = holos.map(([title, sub, glow, deep]) =>
     atlas.add(512, 288, (c, w, h) => {
@@ -353,21 +429,32 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     }),
   )
 
-  const warning = atlas.add(384, 192, (c, w, h) => {
-    c.fillStyle = '#e8e4d8'
-    c.fillRect(0, 0, w, h)
-    c.fillStyle = '#c8141e'
-    c.fillRect(0, 0, w, 60)
-    c0(c)
-    c.fillStyle = '#ffffff'
-    c.font = `900 44px ${JP}`
-    c.fillText('立入禁止', w / 2, 32)
-    c.fillStyle = '#111'
-    c.font = `800 30px ${JP}`
-    c.fillText('日本軍 館山基地', w / 2, 96)
-    c.font = `800 26px ${LATIN}`
-    c.fillText('RESTRICTED AREA', w / 2, 146)
-  })
+  // Restricted-area plates on fences: the base, the airport garrison and the hydrogen plant
+  const warnings = (
+    [
+      ['base', '立入禁止', '日本軍 館山基地', 'RESTRICTED AREA'],
+      ['garrison', '立入禁止', '日本軍 房総南駐屯地', 'RESTRICTED AREA'],
+      ['plant', '火気厳禁', '水素プラント', 'NO OPEN FLAMES'],
+    ] as const
+  ).map(
+    ([, head, body, latin]) =>
+      atlas.add(384, 192, (c, w) => {
+        c.fillStyle = '#e8e4d8'
+        c.fillRect(0, 0, w, 192)
+        c.fillStyle = '#c8141e'
+        c.fillRect(0, 0, w, 60)
+        c0(c)
+        c.fillStyle = '#ffffff'
+        c.font = `900 44px ${JP}`
+        c.fillText(head, w / 2, 32)
+        c.fillStyle = '#111'
+        c.font = fit(c, body, w - 30, 30, '800', JP)
+        c.fillText(body, w / 2, 96)
+        c.font = `800 26px ${LATIN}`
+        c.fillText(latin, w / 2, 146)
+      }),
+  )
+  const warning = { base: warnings[0], garrison: warnings[1], plant: warnings[2] }
 
   const crest = atlas.add(256, 256, (c, w, h) => {
     c.fillStyle = '#000'
@@ -399,20 +486,6 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     c.closePath()
     c.stroke()
     c.shadowBlur = 0
-  })
-
-  const tunnel = atlas.add(384, 96, (c, w, h) => {
-    c.fillStyle = '#16324f'
-    c.fillRect(0, 0, w, h)
-    c.strokeStyle = '#dfe9f2'
-    c.lineWidth = 3
-    c.strokeRect(5, 5, w - 10, h - 10)
-    c0(c)
-    c.fillStyle = '#ffffff'
-    c.font = `800 44px ${JP}`
-    c.fillText('潮騒トンネル', w / 2, h * 0.42)
-    c.font = `700 18px ${LATIN}`
-    c.fillText('SHIOSAI TUNNEL  L = 500 m', w / 2, h * 0.8)
   })
 
   const temple = atlas.add(512, 128, (c, w, h) => {
@@ -467,6 +540,31 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     c.restore()
   })
 
+  // Phase 8 tiles. Placeholders (ground colour and one line); the owners redraw them in stage 1
+  const junction = {
+    gate: atlas.add(640, 256, (c, w, h) => plain(c, w, h, '#0f6b3c', '↗ 公国正門', '#ffffff', '↑ 房総南国際空港・館山')),
+    plant: atlas.add(640, 256, (c, w, h) => plain(c, w, h, '#0f6b3c', '↗ 水素プラント', '#ffffff', '↑ 房総南国際空港')),
+  }
+  const gore = {
+    gate: atlas.add(320, 160, (c, w, h) => plain(c, w, h, '#0f6b3c', '公国正門', '#ffffff', 'EXIT')),
+    plant: atlas.add(320, 160, (c, w, h) => plain(c, w, h, '#0f6b3c', '水素プラント', '#ffffff', 'EXIT')),
+  }
+  const noSignal = atlas.add(512, 128, (c, w, h) => plain(c, w, h, '#2a1a06', 'この先 圏外', '#ffcc33', 'NO SIGNAL AHEAD'))
+  const depth = DEPTHS.map((m) => atlas.add(256, 128, (c, w, h) => plain(c, w, h, '#16324f', `海面下 ${m} m`, '#dff2ff')))
+  const emergency = atlas.add(256, 96, (c, w, h) => plain(c, w, h, '#0c6a34', '非常口 EXIT'))
+  const airport = atlas.add(1024, 192, (c, w, h) => plain(c, w, h, '#0a1424', '房総南国際空港', '#eef4ff', "BOSO-MINAMI INTERNATIONAL AIRPORT"))
+  const terminal = atlas.add(512, 128, (c, w, h) => plain(c, w, h, '#102030', '出発 DEPARTURES', '#ffd23f'))
+  const plant = atlas.add(512, 128, (c, w, h) => plain(c, w, h, '#0a2a3a', '水素プラント', '#dff2ff', 'HYDROGEN PLANT'))
+  const baseGate = atlas.add(512, 128, (c, w, h) => plain(c, w, h, '#1a2016', '日本軍 館山基地', '#e8f4ff', 'TATEYAMA BASE'))
+  const glass = [0, 1].map((k) =>
+    atlas.add(192, 192, (c, w, h) => {
+      c.fillStyle = k ? '#0c1a2a' : '#10223a'
+      c.fillRect(0, 0, w, h)
+      c.fillStyle = k ? '#5fa8e0' : '#8fd0ff'
+      for (let y = 8; y < h; y += 46) for (let x = 6; x < w; x += 46) c.fillRect(x, y, 40, 40)
+    }),
+  )
+
   return {
     texture: atlas.texture(),
     distance,
@@ -483,11 +581,20 @@ export function drawSigns(remaining: { at: number; rows: [string, string][] }[],
     facade,
     warning,
     crest,
-    tunnel,
     temple,
     port,
     speed,
     tag,
+    junction,
+    gore,
+    noSignal,
+    depth,
+    emergency,
+    airport,
+    terminal,
+    plant,
+    baseGate,
+    glass,
   }
 }
 

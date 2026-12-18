@@ -4,6 +4,7 @@
 import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo } from 'react'
 import { AudioLoader } from 'three'
+import { marks } from './course'
 import { tuning, type Cue, type Run } from './run'
 
 // Frequency sweep, duration, gain, start offset and waveform for each note.
@@ -109,8 +110,8 @@ const bpm = 174,
   bars = 64,
   loopStart = 0
 const loopEnd = loopStart + (bars * 240) / bpm
-/** The final track takes over from here on (200 m before the base) */
-const finalFrom = 8600
+/** The final track takes over from the undersea tunnel's east portal (muffled inside, opening up at the exit) */
+const finalFrom = marks.undersea[0]
 const gearTop = [0, 26, 40, 52, 64, tuning.boost + 6]
 
 type Track = 'run' | 'final'

@@ -6,6 +6,7 @@ import * as T from 'three'
 import { Beacons } from './Beacons'
 import { checkpoints, course, guideSigns } from './course'
 import { CourseSky, cameraLocal, type Tracker } from './CourseSky'
+import { Flights } from './Flights'
 import { Hideout, type SceneView } from './Hideout'
 import { Oncoming } from './Oncoming'
 import { Props } from './Props'
@@ -129,6 +130,7 @@ export function CourseScene({ view }: { view?: SceneView }) {
       <Hideout view={view} />
       <Oncoming track={track} />
       <Beacons track={track} />
+      <Flights view={view} track={track} />
     </group>
   )
 }

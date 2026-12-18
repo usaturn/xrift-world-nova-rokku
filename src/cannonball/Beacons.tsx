@@ -1,11 +1,13 @@
-// Moving lights: searchlights over the base and the Fesslar gate, the lighthouse on the headland
-// and the base radar. Beams fade with distance from the camera instead of relying on fog.
+// Moving lights: searchlight beams (watch towers, gates, the base), lighthouse and airport beacons, radar dishes,
+// sequenced flashers and the AR Ferris wheel. Beams fade with distance from the camera instead of relying on fog.
+// What moves and where comes from the scenery modules (scenery/index.ts: beams, radars, rabbits, wheel); add to
+// those arrays rather than to this file.
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
-import { marks, sample } from './course'
-import { groundAt } from './road'
-import { baseTowers, radar, wheel } from './scenery'
+import { sample } from './course'
+import { glowTexture } from './models'
+import { beams as spots, rabbits, radars, wheel, type BeamSpot } from './scenery'
 import { arLayer } from './types'
 import type { RoadFrame } from './types'
 import type { Tracker } from './CourseSky'
@@ -57,32 +59,32 @@ function at(s: number, x: number, up: number, absolute = false) {
   return { p: new T.Vector3(f.x + Math.cos(f.yaw) * x, absolute ? up : f.y + up, f.z - Math.sin(f.yaw) * x), yaw: f.yaw }
 }
 
+function beam(spot: BeamSpot, i: number): Beam[] {
+  const { p, yaw } = at(spot.s, spot.x, spot.up, spot.absolute)
+  if (spot.mode === 'sweep')
+    // Watch towers sweep the grounds, away from the road (core draws the beams that sweep the road)
+    return [{ at: p, len: 170, width: 8, yaw0: yaw + (spot.turn ?? -Math.PI / 2), sweep: 0.8, speed: 0.45 + (i % 5) * 0.07, phase: i * 1.7, elevation: -0.14, bob: 0.05, tint: spot.tint ?? '#cfe4ff', strength: 0.3 }]
+  if (spot.mode === 'sky')
+    return [{ at: p, len: 320, width: 10, yaw0: yaw + (spot.turn ?? 0), sweep: 1.2, speed: 0.18 + Math.abs(spot.x) * 0.001, phase: spot.s * 0.01, elevation: 1.05, bob: 0.25, tint: spot.tint ?? '#bcd8ff', strength: 0.2 }]
+  // Two opposed beams turning slowly (lighthouses, the airport beacon)
+  return [0, Math.PI].map((phase, k) => ({
+    at: p,
+    len: 420,
+    width: 12,
+    yaw0: 0,
+    sweep: 0,
+    speed: 0.55,
+    phase,
+    elevation: -0.02,
+    bob: 0,
+    tint: (k ? spot.tint2 : undefined) ?? spot.tint ?? '#fff2c8',
+    strength: 0.28,
+    spin: true,
+  }))
+}
+
 function beams(): Beam[] {
-  const list: Beam[] = []
-  // Watch towers sweep the base grounds, away from the road (core draws the beams that sweep the road)
-  baseTowers.forEach((s, i) => {
-    const { p, yaw } = at(s, 36, 15.6)
-    list.push({ at: p, len: 170, width: 8, yaw0: yaw - Math.PI / 2, sweep: 0.8, speed: 0.45 + i * 0.07, phase: i * 1.7, elevation: -0.14, bob: 0.05, tint: '#cfe4ff', strength: 0.3 })
-  })
-  // Sky beams from the base and the Fesslar gate towers
-  for (const [s, x, up, tint] of [
-    [9500, 95, 2, '#bcd8ff'],
-    [10000, 120, 2, '#bcd8ff'],
-    [marks.gate - 30, 154, 67, '#ffe2a0'],
-    [marks.gate + 30, 154, 67, '#ffe2a0'],
-  ] as const) {
-    const { p, yaw } = at(s, x, up)
-    list.push({ at: p, len: 320, width: 10, yaw0: yaw, sweep: 1.2, speed: 0.18 + x * 0.001, phase: s * 0.01, elevation: 1.05, bob: 0.25, tint, strength: 0.2 })
-  }
-  // Lighthouse: two opposed beams turning slowly
-  const s = (marks.tunnel[0] + marks.tunnel[1]) / 2 + 60
-  const f = sample(s, { x: 0, y: 0, z: 0, yaw: 0 })
-  const g = groundAt(s, 72, f.y)
-  for (const phase of [0, Math.PI]) {
-    const { p } = at(s, 72, g + 21.5, true)
-    list.push({ at: p, len: 420, width: 12, yaw0: 0, sweep: 0, speed: 0.55, phase, elevation: -0.02, bob: 0, tint: '#fff2c8', strength: 0.28, spin: true })
-  }
-  return list
+  return spots.flatMap((spot, i) => beam(spot, i))
 }
 
 /** Wire rings, spokes and cars of the AR Ferris wheel, in its own plane (x, y), axle along z */
@@ -134,7 +136,6 @@ export function Beacons({ track }: { track: Tracker }) {
     }
   }, [])
   const refs = useRef<(T.Mesh | null)[]>([])
-  const dish = useRef<T.Group>(null)
   const geometries = useMemo(
     () =>
       list.map((beam) => {
@@ -170,7 +171,8 @@ export function Beacons({ track }: { track: Tracker }) {
     },
     [geometries, materials, ferris],
   )
-  const radarAt = useMemo(() => at(radar.s, radar.x, radar.up), [])
+  const radarAt = useMemo(() => radars.map((r) => at(r.s, r.x, r.up).p), [])
+  const dishes = useRef<(T.Group | null)[]>([])
   const tmp = useMemo(() => ({ d: new T.Vector3(), down: new T.Vector3(0, -1, 0) }), [])
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime
@@ -185,10 +187,11 @@ export function Beacons({ track }: { track: Tracker }) {
       tmp.d.set(-Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el))
       mesh.quaternion.setFromUnitVectors(tmp.down, tmp.d)
     })
-    if (dish.current) {
-      dish.current.visible = track.active
-      dish.current.rotation.y -= delta * 1.3
-    }
+    dishes.current.forEach((dish, i) => {
+      if (!dish) return
+      dish.visible = track.active && radarAt[i].distanceTo(track.cam) < 900
+      dish.rotation.y -= delta * (1.3 + i * 0.17)
+    })
     if (ring.current) {
       ring.current.visible = track.active && arLayer.value > 0.01
       ring.current.rotation.z += delta * 0.12
@@ -213,20 +216,73 @@ export function Beacons({ track }: { track: Tracker }) {
       <group position={ferris.position} rotation-y={ferris.yaw}>
         <lineSegments ref={ring} geometry={ferris.geometry} material={ferris.material} frustumCulled={false} />
       </group>
-      <group ref={dish} position={radarAt.p}>
-        <mesh position={[0, 1.6, 0]} rotation-x={-0.25}>
-          <boxGeometry args={[11, 3.2, 0.5]} />
-          <meshBasicMaterial color="#59606c" />
-        </mesh>
-        <mesh position={[0, 0.8, 0]}>
-          <boxGeometry args={[1.2, 1.6, 1.2]} />
-          <meshBasicMaterial color="#3a3f47" />
-        </mesh>
-        <mesh position={[0, 3.4, 0]}>
-          <boxGeometry args={[0.5, 0.5, 0.5]} />
-          <meshBasicMaterial color="#ff2a1e" toneMapped={false} />
-        </mesh>
-      </group>
+      {radarAt.map((p, i) => (
+        <group
+          key={i}
+          ref={(g) => {
+            dishes.current[i] = g
+          }}
+          position={p}
+        >
+          <mesh position={[0, 1.6, 0]} rotation-x={-0.25}>
+            <boxGeometry args={[11, 3.2, 0.5]} />
+            <meshBasicMaterial color="#59606c" />
+          </mesh>
+          <mesh position={[0, 0.8, 0]}>
+            <boxGeometry args={[1.2, 1.6, 1.2]} />
+            <meshBasicMaterial color="#3a3f47" />
+          </mesh>
+          <mesh position={[0, 3.4, 0]}>
+            <boxGeometry args={[0.5, 0.5, 0.5]} />
+            <meshBasicMaterial color="#ff2a1e" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      {rabbits.map((rabbit, i) => (
+        <Flashers key={i} rabbit={rabbit} track={track} />
+      ))}
     </group>
   )
+}
+
+/** One row of sequenced flashers: a flash runs from the first light to the last `rate` times a second */
+function Flashers({ rabbit, track }: { rabbit: (typeof rabbits)[number]; track: Tracker }) {
+  const points = useMemo(() => rabbit.points.map(([s, x, up]) => at(s, x, up).p), [rabbit])
+  const mesh = useMemo(() => {
+    const material = new T.MeshBasicMaterial({
+      map: glowTexture(),
+      color: rabbit.tint ?? '#f4fbff',
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      toneMapped: false,
+    })
+    const m = new T.InstancedMesh(new T.PlaneGeometry(1, 1), material, Math.max(1, points.length))
+    m.frustumCulled = false
+    return m
+  }, [points, rabbit])
+  useEffect(
+    () => () => {
+      mesh.geometry.dispose()
+      ;(mesh.material as T.Material).dispose()
+    },
+    [mesh],
+  )
+  const work = useMemo(() => ({ m: new T.Matrix4(), v: new T.Vector3() }), [])
+  useFrame(({ clock, camera }) => {
+    mesh.visible = track.active && points.length > 0 && points[0].distanceTo(track.cam) < 1500
+    if (!mesh.visible) return
+    const n = points.length
+    const lit = ((clock.elapsedTime * rabbit.rate) % 1) * n
+    const size = rabbit.size ?? 2.4
+    points.forEach((p, i) => {
+      const k = lit - i
+      const glow = k >= 0 && k < 2 ? 1 - k / 2 : 0
+      work.v.setScalar(Math.max(1e-4, size * glow))
+      work.m.compose(p, camera.quaternion, work.v)
+      mesh.setMatrixAt(i, work.m)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+  })
+  return <primitive object={mesh} />
 }

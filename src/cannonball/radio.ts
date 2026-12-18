@@ -1,5 +1,6 @@
 // Radio chatter for the Cannonball run (design spec 2.19). All lines are written for this game;
 // none are taken from the sourcebooks. At most 24 characters per line.
+import type { SectionId } from './types'
 
 export type RadioKey =
   | 'countdown'
@@ -8,11 +9,13 @@ export type RadioKey =
   | 'midnight'
   | 'tunnel'
   | 'convoy'
-  | 'gate'
+  // Entering a section (sectionLines): one key per section, named after it
+  | 'trunk'
   | 'temple'
+  | 'undersea'
   | 'base'
+  | 'airport'
   | 'heat4'
-  | 'port'
   | 'goal'
   | 'busted'
   | 'wrecked'
@@ -49,17 +52,19 @@ const period = 'アフター・ピリオド',
   queen = '“スピードクィーン”キャサリン'
 
 export const radio: Record<RadioKey, { who: string; text: string }> = {
-  countdown: { who: period, text: '館山港で待つ。手ぶらで来るなよ' },
+  countdown: { who: period, text: '空港で待つ。手ぶらで来るなよ' },
   tutorial: { who: tuner, text: '横をかすめるだけで財布は抜ける' },
   dak: { who: leon, text: '受け取った。足が付かないようにしておく' },
   midnight: { who: leon, text: 'ここから先は交通機動隊の縄張りだ' },
   tunnel: { who: tuner, text: 'トンネルは圏外だ。自分の目で走れ' },
   convoy: { who: destruct, text: '紅蓮の輸送車だ。張り付いて吸い尽くせ' },
-  gate: { who: miroir, text: '通行の許可がない。減速しなさい' },
+  // Phase 8: the section lines below are stand-ins until core writes them
+  trunk: { who: miroir, text: '正門は閉じている。幹線道へ回りなさい' },
   temple: { who: leon, text: '沖の浮島が光ってる。見とれるなよ' },
-  base: { who: leon, text: '軍の検問だ。開いた車線を探せ' },
+  undersea: { who: leon, text: '湾の下へ潜る。海底トンネルだ' },
+  base: { who: leon, text: '地上に出た。ここから先は軍の庭だ' },
   heat4: { who: hound, text: '機装対策課に出動を要請する' },
-  port: { who: period, text: 'クレーンの下を抜けろ。そこで XYZ だ' },
+  airport: { who: period, text: '水素プラントは過ぎた。空港は目の前だ' },
   goal: { who: period, text: '上出来だ。今夜はこれで XYZ' },
   busted: { who: period, text: '捕まったか。手持ちは諦めろ' },
   wrecked: { who: tuner, text: '車は直してやる。次は壊すな' },
@@ -80,6 +85,17 @@ export const radio: Record<RadioKey, { who: string; text: string }> = {
   shinseiSmashed: { who: destruct, text: '狂走會を全員転がしたか。今夜は荒れるぞ' },
   shinseiWrecked: { who: tuner, text: '車がボコボコだ。DAK まで持たせろ' },
   shinseiGone: { who: destruct, text: '連中、引き上げていく。命拾いしたな' },
+}
+
+/** Radio when a section begins. A new section does not compile until it has an entry here (null = silent) */
+export const sectionLines: Record<SectionId, RadioKey | null> = {
+  kisara: null,
+  midnight: 'midnight',
+  trunk: 'trunk',
+  temple: 'temple',
+  undersea: 'undersea',
+  base: 'base',
+  airport: 'airport',
 }
 
 /**

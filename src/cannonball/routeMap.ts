@@ -100,12 +100,12 @@ const places: Place[] = [
   { name: '木更タタラ街', at: [55, 23], dx: -0.4, dy: 0, align: 'right', section: 'kisara' },
   { name: 'フェスラー公国', at: fesslar, dx: 0, dy: 0, align: 'center' },
   { name: 'ミッドナイトロード', at: midnightLabel, dx: 0, dy: 0, align: 'left', section: 'midnight' },
-  { name: '公国正門', at: [41.8, 46], dx: 0.7, dy: 0.15, align: 'left', section: 'gate' },
+  { name: '公国正門', at: [41.8, 46], dx: 0.7, dy: 0.15, align: 'left', section: 'trunk' },
   { name: 'テンプル・フロート', at: [37.3, 58.2], dx: 0.7, dy: 0, align: 'left', section: 'temple' },
   { name: '日本軍館山基地', at: [34.8, 65], dx: 0.7, dy: 0.35, align: 'left', section: 'base' },
-  { name: '館山港', at: [26.2, 77], dx: 0.8, dy: 0.5, align: 'left', section: 'port' },
+  { name: '館山港', at: [26.2, 77], dx: 0.8, dy: 0.5, align: 'left', section: 'undersea' },
   { name: '房総幹線道', at: [23.5, 88], dx: 0.6, dy: 0, align: 'left', minor: true, small: true },
-  { name: '房総南国際空港', at: airport, dx: 0.8, dy: 0.2, align: 'left', minor: true, small: true },
+  { name: '房総南国際空港', at: airport, dx: 0.8, dy: 0.2, align: 'left', minor: true, small: true, section: 'airport' },
   { name: '新館山水素発電所', at: [7.2, 77.5], dx: 0, dy: 0, align: 'center', minor: true, small: true },
 ]
 
@@ -358,7 +358,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
 
   // The Fesslar principality: a radial city on its own peninsula
   const fessColor = '#ffc24a'
-  c.strokeStyle = fessColor + (current === 'gate' ? '70' : '40')
+  c.strokeStyle = fessColor + (current === 'trunk' ? '70' : '40')
   c.lineWidth = 1.2 * line
   for (const r of [2.4, 5.2, 8.2]) {
     c.beginPath()
@@ -377,7 +377,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   c.arc(fesslar[0], fesslar[1], 2.4, 0, Math.PI * 2)
   c.fill()
   // The main gate: two towers and a lintel
-  c.fillStyle = fessColor + (current === 'gate' ? 'e0' : '90')
+  c.fillStyle = fessColor + (current === 'trunk' ? 'e0' : '90')
   c.fillRect(gate[0] - 1.5, gate[1] - 1.2, 0.8, 2.4)
   c.fillRect(gate[0] + 0.7, gate[1] - 1.2, 0.8, 2.4)
   c.fillRect(gate[0] - 1.9, gate[1] - 1.6, 3.8, 0.7)

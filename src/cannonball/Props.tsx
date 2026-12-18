@@ -1,4 +1,4 @@
-// GLB landmarks along the course (public/cannonball/props/). scenery.ts decides where they stand
+// GLB landmarks along the course (public/cannonball/props/). scenery/ decides where they stand
 // (Builder.prop); this file loads each file once without suspending, turns its materials into night
 // versions that need no scene lights, and draws every copy with one InstancedMesh per part and per
 // CHUNK of road, so far chunks can be hidden like the batched scenery. Air cars fly over Kisara.
@@ -11,8 +11,10 @@ import { PRE, sample } from './course'
 import type { Tracker } from './CourseSky'
 import { CHUNK, type Placed, type PropId } from './road'
 
-type Part = { geometry: T.BufferGeometry; material: T.Material }
-type Model = { parts: Part[]; radius: number }
+export type Part = { geometry: T.BufferGeometry; material: T.Material }
+/** A loaded prop: every mesh baked into the file's frame with its night material, and its bounding radius */
+export type PropModel = { parts: Part[]; radius: number }
+type Model = PropModel
 
 /**
  * How each prop is lit. `ambient`: how much of its base colour shows without lights;
@@ -34,6 +36,22 @@ const looks: Partial<Record<PropId | 'aircar', { ambient?: number; glow?: number
   toll: { ambient: 1.1, glow: 2 },
   yatai: { ambient: 0.9, glow: 1.6 },
   aircar: { ambient: 2.6, glow: 6 },
+  // Phase 8 (Meshy): starting values from the design (C, M.5.4); the owners tune them on screen
+  portal: { ambient: 0.9, glow: 2.2, haze: 0.8 },
+  vent: { ambient: 0.8, glow: 2.5, haze: 0.55 },
+  'h2-tank': { ambient: 1.3, glow: 1.5, haze: 0.6 },
+  'h2-tower': { ambient: 0.8, glow: 3, haze: 0.55 },
+  'h2-flare': { ambient: 0.7, glow: 2, haze: 0.5 },
+  basegate: { ambient: 1.0, glow: 2, haze: 0.8 },
+  terminal: { ambient: 1.1, glow: 2.5, haze: 0.5 },
+  atc: { ambient: 1.0, glow: 3, haze: 0.45 },
+  hangar: { ambient: 0.9, glow: 2, haze: 0.6 },
+  jet: { ambient: 1.6, glow: 3, haze: 0.3 },
+  'jet-b': { ambient: 1.6, glow: 3, haze: 0.3 },
+  cargo: { ambient: 1.3, glow: 2.5, haze: 0.3 },
+  tug: { ambient: 1.0, glow: 2, haze: 1 },
+  jeep: { ambient: 1.0, glow: 2.5, haze: 1 },
+  vtol: { ambient: 1.3, glow: 2.5, haze: 0.3 },
 }
 
 /**
@@ -78,7 +96,8 @@ function nightMaterial(source: T.Material, id: string) {
 }
 
 const models = new Map<string, Promise<Model>>()
-function loadModel(url: string, id: string) {
+/** Loads a GLB once (shared by every caller) with night materials for prop `id`. Load only files that exist: a 404 shows in the console */
+export function loadModel(url: string, id: string) {
   let p = models.get(url)
   if (!p) {
     p = new GLTFLoader().loadAsync(url).then((gltf) => {
@@ -101,7 +120,8 @@ function loadModel(url: string, id: string) {
   return p
 }
 
-function useModels(ids: readonly string[]) {
+/** Props from public/cannonball/props/<id>.glb as they arrive (no suspending); ids missing from the result are still loading */
+export function useModels(ids: readonly string[]) {
   const { baseUrl } = useXRift()
   const [ready, setReady] = useState<Record<string, Model>>({})
   const key = ids.join(',')
@@ -205,6 +225,11 @@ const flights = Array.from({ length: 6 }, (_, i) => ({
 }))
 const FROM = -200,
   SPAN = 1700
+/** Middle of the air cars' stretch, to hide them when the camera is far */
+const airCentre = (() => {
+  const f = sample(FROM + SPAN / 2, { x: 0, y: 0, z: 0, yaw: 0 })
+  return new T.Vector3(f.x, 0, f.z)
+})()
 
 function AirCars({ model, track }: { model: Model; track: Tracker }) {
   const meshes = useMemo(() => model.parts.map(({ geometry, material }) => new T.InstancedMesh(geometry, material, flights.length)), [model])
@@ -212,7 +237,7 @@ function AirCars({ model, track }: { model: Model; track: Tracker }) {
   const work = useMemo(() => ({ f: { x: 0, y: 0, z: 0, yaw: 0 }, m: new T.Matrix4(), q: new T.Quaternion(), e: new T.Euler(), p: new T.Vector3(), one: new T.Vector3(1.6, 1.6, 1.6) }), [])
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
-    const near = track.active && track.cam.distanceTo(work.p.set(-300, 0, 500)) < 2600
+    const near = track.active && track.cam.distanceTo(airCentre) < 2600
     for (const mesh of meshes) mesh.visible = near
     if (!near) return
     flights.forEach((fl, i) => {

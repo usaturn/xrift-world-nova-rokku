@@ -1,6 +1,6 @@
 // Shared types and constants for the Cannonball drive game. Three parts are built in parallel:
 //   core   (run.ts, radio.ts, audio.ts, models.ts, Cannonball.tsx, PlayerCar.tsx, Traffic.tsx, Hazards.tsx) produces RunView
-//   course (course.ts, road.ts, scenery.ts, signArt.ts, CourseScene.tsx, CoursePreview.tsx)                implements Course
+//   course (course.ts, road.ts, scenery/, signArt.ts, CourseScene.tsx, CoursePreview.tsx)                  implements Course
 //   hud    (hudArt.ts, ArHud.tsx, ArDash.tsx, ArTags.tsx, HudPreview.tsx, ../harpo/poster.ts)              reads RunView + Course
 // Change this file only by agreement. Extra fields may be added; existing ones keep their meaning.
 
@@ -64,7 +64,26 @@ export const arLayer = { value: 1 }
 // Course (implemented by course.ts as `export const course: Course`)
 // ---------------------------------------------------------------------------
 
-export type SectionId = 'kisara' | 'midnight' | 'gate' | 'temple' | 'base' | 'port'
+/**
+ * The seven stretches from the Kisara Tatara hideout to the airport (phase 8): the city link road, the Midnight Road,
+ * the Boso trunk road junction past the Fesslar main gate, Temple Float, the Tateyama undersea tunnel, the army base
+ * and the hydrogen plant branch, and Boso-Minami International Airport. Tables keyed by it (Record<SectionId, …>)
+ * make tsc report a section left out.
+ */
+export type SectionId = 'kisara' | 'midnight' | 'trunk' | 'temple' | 'undersea' | 'base' | 'airport'
+
+/**
+ * A control point of a side road in road terms: distance s, lateral x (m, + = right of the centerline) and
+ * `up`, the height above the main road surface at that s (default 0). road.ts spur() lays a deck through them.
+ */
+export type SpurPoint = readonly [s: number, x: number, up?: number]
+
+/**
+ * An overhead guide board. `rows` are [place, distance] (at most two). `exit` marks a branch board: the first row
+ * is the branch, which leaves from that lane ('left': from the leftmost lane, climbing and crossing over the road to
+ * the right), and signArt draws the arrow for it.
+ */
+export type GuideSign = { at: number; rows: [string, string][]; exit?: 'left' | 'right' }
 
 /** Security rank of an area. Scales the wanted level gained there and colors the HUD */
 export type Rank = 'red' | 'yellow' | 'green' | 'white'
@@ -106,7 +125,7 @@ export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchli
 export type CourseEvent = { kind: EventKind; start: number; end: number }
 
 export interface Course {
-  /** Total centerline length (m), from the start line (s = 0) to the Tateyama port goal */
+  /** Total centerline length (m), from the start line (s = 0) to the goal at the airport */
   length: number
   /** Road sampled before the start and after the goal (m): `sample` works on [-pre, length + post] */
   pre: number

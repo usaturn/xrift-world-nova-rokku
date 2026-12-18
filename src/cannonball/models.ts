@@ -8,10 +8,15 @@ import { Batch } from '../build'
 import type { CarKind } from './types'
 
 /** Props from public/cannonball/props/ used by the game itself (not the scenery) */
-export type Prop = 'blackcar' | 'apc' | 'cash' | 'case' | 'drone'
+export type Prop = 'blackcar' | 'apc' | 'cash' | 'case' | 'drone' | 'jeep'
 /** The street gang LIMITS' vehicles (added by limits): two member cars, the head's car and the bike */
 export type GangModel = 'limits' | 'limits-b' | 'limits-head' | 'limits-bike'
-export type ModelName = CarKind | 'player' | Prop | GangModel
+/**
+ * Phase 8: a truck dressed as another vehicle (public/cannonball/<skin>.glb): the hydrogen tanker, the army truck and
+ * the airport bus. Size, collisions and traffic rules stay the truck's
+ */
+export type Skin = 'tanker' | 'mtruck' | 'bus'
+export type ModelName = CarKind | 'player' | Prop | GangModel | Skin
 
 /** Which LIMITS model a gang car uses: members alternate the coupe and the pickup */
 export function gangModel(car: { kind: CarKind; gang?: 'member' | 'head'; id: number }): GangModel {
@@ -71,12 +76,14 @@ const props: Record<Prop, { size: [number, number, number]; color: string }> = {
   cash: { size: [0.17, 0.07, 0.09], color: '#4f7a46' },
   case: { size: [0.46, 0.4, 0.12], color: '#b8bec6' },
   drone: { size: [1.5, 0.45, 1.68], color: '#15161a' },
+  /** Phase 8: the garrison's checkpoint car (props/jeep.glb) */
+  jeep: { size: [2.5, 2.4, 5.2], color: '#2e3430' },
 }
 const isProp = (name: ModelName): name is Prop => name in props
 
 type Look = { length: number; width: number; height: number; paint: string; glass: string; cabin: [number, number] }
 // Cabin = [start, end] as fractions of the length from the front.
-const looks: Record<CarKind | 'player' | GangModel, Look> = {
+const looks: Record<CarKind | 'player' | GangModel | Skin, Look> = {
   player: { length: 4.3, width: 1.95, height: 1.07, paint: '#15161d', glass: '#ff5a2a', cabin: [0.42, 0.62] },
   compact: { length: 3.4, width: 1.8, height: 1.7, paint: '#d8c7a6', glass: '#24323e', cabin: [0.2, 0.85] },
   sedan: { length: 4.8, width: 2.0, height: 1.3, paint: '#c9cdd6', glass: '#1d2b3a', cabin: [0.3, 0.78] },
@@ -89,12 +96,16 @@ const looks: Record<CarKind | 'player' | GangModel, Look> = {
   'limits-b': { length: 5.0, width: 2.2, height: 1.8, paint: '#101208', glass: '#9dff1a', cabin: [0.3, 0.55] },
   'limits-head': { length: 5.8, width: 2.3, height: 1.5, paint: '#14110a', glass: '#ffc83a', cabin: [0.45, 0.7] },
   'limits-bike': { length: 2.5, width: 0.7, height: 1.2, paint: '#101208', glass: '#9dff1a', cabin: [0.3, 0.55] },
+  // Phase 8 skins (truck size): stand-ins until the GLBs arrive
+  tanker: { length: 9, width: 2.8, height: 3.6, paint: '#d8dde2', glass: '#1b2733', cabin: [0, 0.22] },
+  mtruck: { length: 9, width: 2.8, height: 3.6, paint: '#3e4636', glass: '#1a2018', cabin: [0, 0.25] },
+  bus: { length: 9, width: 2.8, height: 3.4, paint: '#e8eef4', glass: '#5fd4ff', cabin: [0.05, 0.95] },
 }
 
-function stand(kind: CarKind | 'player' | GangModel) {
+function stand(kind: CarKind | 'player' | GangModel | Skin) {
   const { length, width, height, paint, glass, cabin } = looks[kind]
   const b = new Batch()
-  const body = kind === 'truck' || kind === 'armored' || kind === 'compact' ? height * 0.75 : height * 0.55
+  const body = kind === 'truck' || kind === 'armored' || kind === 'compact' || kind === 'tanker' || kind === 'mtruck' ? height * 0.75 : height * 0.55
   const lift = kind === 'bike' || kind === 'limits-bike' ? 0.3 : 0.25
   // Front is -Z, rear +Z, ground at y = 0.
   b.box(0, lift + (body - lift) / 2, 0, width, body - lift, length, paint)

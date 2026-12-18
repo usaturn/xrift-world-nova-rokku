@@ -2,7 +2,8 @@
 // x lateral, + = right): no three.js, no React, no XRift. One RunView is mutated in place every tick and
 // read by the HUD, the AR tags, the renderers and the sound.
 import type { StarMode } from '../stars'
-import { bossLines, radio, type BossKey, type RadioKey } from './radio'
+import type { Skin } from './models'
+import { bossLines, radio, sectionLines, type BossKey, type RadioKey } from './radio'
 import {
   carSize,
   reach,
@@ -11,7 +12,6 @@ import {
   type Car,
   type CarKind,
   type CarRole,
-  type Checkpoint,
   type Course,
   type CourseEvent,
   type CrewView,
@@ -254,7 +254,18 @@ const levelNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '
 const pursuitCap = [0, 1, 2, 2, 3, 3]
 
 type Traffic = Exclude<CarKind, 'police' | 'limits'>
-type Zone = { density: number; pace: number; mix: Record<Traffic, number>; patrol: number }
+type Zone = {
+  density: number
+  pace: number
+  mix: Record<Traffic, number>
+  patrol: number
+  /** Army ground (the Tateyama base, the airport garrison): military trucks, Narukami at HEAT 5, HEAT never below 1, 0.8 HEAT for a roadblock */
+  army: boolean
+  /** Later half of the route: the combo window is tuning.combo.late */
+  late: boolean
+  /** Rush hour on the last 30% of the section: traffic thickens to 24 cars/km */
+  rush: boolean
+}
 const mix = (compact: number, sedan: number, limo: number, truck: number, armored: number, bike: number) => ({
   compact,
   sedan,
@@ -265,12 +276,13 @@ const mix = (compact: number, sedan: number, limo: number, truck: number, armore
 })
 /** Cars per km across the four lanes, speed factor, kind ratios and patrols (spec 2.14, 2.12) */
 const zones: Record<SectionId, Zone> = {
-  kisara: { density: 16, pace: 0.85, mix: mix(5, 4, 1, 1, 0, 1), patrol: 0 },
-  midnight: { density: 18, pace: 1.1, mix: mix(2, 4, 1, 3, 0, 1), patrol: 0 },
-  gate: { density: 22, pace: 1, mix: mix(2, 3, 3, 1, 0, 0), patrol: 1 },
-  temple: { density: 14, pace: 1.05, mix: mix(1, 3, 4, 1, 0, 2), patrol: 0 },
-  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2 },
-  port: { density: 26, pace: 0.9, mix: mix(1, 2, 2, 5, 1, 0), patrol: 1 },
+  kisara: { density: 16, pace: 0.85, mix: mix(5, 4, 1, 1, 0, 1), patrol: 0, army: false, late: false, rush: false },
+  midnight: { density: 18, pace: 1.1, mix: mix(2, 4, 1, 3, 0, 1), patrol: 0, army: false, late: false, rush: true },
+  trunk: { density: 22, pace: 1, mix: mix(2, 3, 3, 1, 0, 0), patrol: 1, army: false, late: false, rush: false },
+  temple: { density: 14, pace: 1.05, mix: mix(1, 3, 4, 1, 0, 2), patrol: 0, army: false, late: true, rush: false },
+  undersea: { density: 20, pace: 1, mix: mix(2, 3, 1, 4, 0, 0), patrol: 1, army: false, late: true, rush: false },
+  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2, army: true, late: true, rush: false },
+  airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false },
 }
 
 const grades: [Grade, number][] = [
@@ -282,48 +294,6 @@ const grades: [Grade, number][] = [
   ['D', 0],
 ]
 
-// ---------------------------------------------------------------------------
-// Course data the rules need. course.ts fills these; until it does, the spec's tables stand in.
-// ---------------------------------------------------------------------------
-
-const defaults = {
-  startClock: 40,
-  checkpoints: [
-    { s: 1400, bonus: 42 },
-    { s: 3300, bonus: 44 },
-    { s: 5400, bonus: 34 },
-    { s: 7000, bonus: 36 },
-    { s: 8800, bonus: 30 },
-    { s: 10500, bonus: 27 },
-  ] as Checkpoint[],
-  events: [
-    { kind: 'tutorial', start: 0, end: 1400 },
-    { kind: 'bikes', start: 2200, end: 2800 },
-    { kind: 'fortress', start: 3650, end: 4150 },
-    { kind: 'shinsei', start: 4400, end: 5300 },
-    { kind: 'convoy', start: 5500, end: 6900 },
-    { kind: 'searchlight', start: 5900, end: 6500 },
-    { kind: 'roadblock', start: 6000, end: 6700 },
-    { kind: 'rival', start: 7100, end: 8700 },
-    { kind: 'limits', start: 7150, end: 8700 },
-    { kind: 'searchlight', start: 9300, end: 9900 },
-    { kind: 'roadblock', start: 9400, end: 10100 },
-    { kind: 'goldTruck', start: 11000, end: 11900 },
-  ] as CourseEvent[],
-  ranks: { kisara: 'red', midnight: 'yellow', gate: 'green', temple: 'yellow', base: 'white', port: 'white' } as Record<
-    SectionId,
-    Rank
-  >,
-  looks: {
-    kisara: { background: '#07040f', fog: '#2a1240', density: 0.0045, accent: '#ff3fb4' },
-    midnight: { background: '#03050c', fog: '#0b1224', density: 0.0036, accent: '#3ef4ff' },
-    gate: { background: '#0a0806', fog: '#2a2214', density: 0.0042, accent: '#ffc24a' },
-    temple: { background: '#020d10', fog: '#0c2a2e', density: 0.0034, accent: '#3fffd0' },
-    base: { background: '#080b0d', fog: '#1c2629', density: 0.0046, accent: '#e8f4ff' },
-    port: { background: '#100803', fog: '#2e1a08', density: 0.005, accent: '#ff9a2e' },
-  } as Record<SectionId, Look>,
-}
-
 function mixHex(a: string, b: string, t: number) {
   const pa = parseInt(a.slice(1), 16),
     pb = parseInt(b.slice(1), 16)
@@ -334,17 +304,12 @@ function mixHex(a: string, b: string, t: number) {
 /** Fills in any course member that course.ts does not provide yet, in place. Returns the same course */
 export function complete(course: Course): Course {
   const c = course as Partial<Course> & Pick<Course, 'sections' | 'frame' | 'laneX' | 'length' | 'sectionAt'>
-  for (const section of c.sections) {
-    const s = section as Partial<typeof section> & typeof section
-    s.rank ??= defaults.ranks[s.id]
-    s.look ??= defaults.looks[s.id]
-  }
   c.pre ??= 320
   c.post ??= 560
   c.sample ??= (s: number, out: RoadFrame) => c.frame(s, out)
-  c.checkpoints ??= defaults.checkpoints
-  c.startClock ??= defaults.startClock
-  c.events ??= defaults.events
+  c.checkpoints ??= []
+  c.startClock ??= 40
+  c.events ??= []
   c.garage ??= { s: -30, x: c.laneX(1) }
   c.lookAt ??= (s: number, out: Look) => {
     const list = c.sections
@@ -420,6 +385,12 @@ export type Vehicle = Car & {
   /** Speed when a reaction started */
   base: number
   paint: Paint
+  /** Phase 8: a truck dressed as another vehicle (hydrogen tanker, army truck, airport bus); rules stay the truck's */
+  skin?: Skin
+  /** Phase 8: takes the hydrogen plant link road (marks.plantSpur) instead of staying on the road */
+  exit?: boolean
+  /** Phase 8: height above the road surface (m) while on a link road */
+  lift?: number
   /** Payout factor (gold truck 2) and tether limit (s) */
   pay: number
   limit: number
@@ -725,9 +696,7 @@ export function createRun(
 
   function comboWindow() {
     if (mode === 'judgment') return tuning.combo.judgment
-    return view.s >= (course.sections.find((section) => section.id === 'temple')?.start ?? Infinity)
-      ? tuning.combo.late
-      : tuning.combo.window
+    return zones[view.section.id].late ? tuning.combo.late : tuning.combo.window
   }
 
   function chain(count: number) {
@@ -802,7 +771,7 @@ export function createRun(
     car.jammed = 0
     car.ram = 2
     car.base = car.speed
-    car.paint = kind === 'truck' && course.sectionAt(s).id === 'base' && random() < 0.6 ? 'military' : 'plain'
+    car.paint = kind === 'truck' && zone(s).army && random() < 0.6 ? 'military' : 'plain'
     car.pay = 1
     car.limit = kind === 'armored' ? tuning.tether.long : tuning.tether.limit
     car.gang = undefined
@@ -839,7 +808,8 @@ export function createRun(
 
   function density(s: number) {
     const z = zone(s)
-    return course.sectionAt(s).id === 'midnight' && s >= 4200 ? 24 : z.density
+    const here = course.sectionAt(s)
+    return z.rush && s >= here.start + 0.7 * (here.end - here.start) ? 24 : z.density
   }
 
   function blockedAt(s: number) {
@@ -1072,7 +1042,7 @@ export function createRun(
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
     if (chasing < cap && pursuitClock <= 0 && section !== 'kisara') {
       const index = chasing
-      const tier = index === 2 ? (level >= 5 && (section === 'base' || section === 'port') ? 2 : level >= 4 ? 1 : 0) : 0
+      const tier = index === 2 ? (level >= 5 && zones[section].army ? 2 : level >= 4 ? 1 : 0) : 0
       const lane = laneOf(view.x)
       const car =
         tier === 1
@@ -1875,7 +1845,7 @@ export function createRun(
       const openX = course.laneX(event.lane)
       if (view.s >= line) {
         event.state = 2
-        const heat = course.sectionAt(line).id === 'base' ? 0.8 : 0.5
+        const heat = zone(line).army ? 0.8 : 0.5
         const clear = Math.abs(view.x - openX) <= event.width / 2 - player.width / 2 + 0.3
         if (clear) {
           const paid = payout(10)
@@ -2986,10 +2956,10 @@ export function createRun(
     view.clock = Math.max(0, view.clock - dt)
     view.comboTime = Math.max(0, view.comboTime - dt)
     if (view.comboTime <= 0) view.combo = 0
-    // Heat cools after 6 quiet seconds; at the base and the port it stays at 1 or above.
+    // Heat cools after 6 quiet seconds; on army ground it stays at 1 or above.
     heatQuiet += dt
     if (heatQuiet > tuning.heatHold) {
-      const floor = view.section.id === 'base' || view.section.id === 'port' ? Math.min(view.heat, 1) : 0
+      const floor = zones[view.section.id].army ? Math.min(view.heat, 1) : 0
       view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
@@ -3004,7 +2974,8 @@ export function createRun(
       view.section = section
       popup('section', section.name, section.caption)
       emit('section')
-      if (section.id !== 'kisara') talk(section.id as RadioKey)
+      const line = sectionLines[section.id]
+      if (line) talk(line)
     }
     // DAK gates: more time, bank the held cash, patch the car.
     while (view.next < checkpoints.length && view.s >= checkpoints[view.next].s) {
