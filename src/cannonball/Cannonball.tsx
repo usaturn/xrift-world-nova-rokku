@@ -4,10 +4,13 @@
 // Order of events (spec 2.2, 2.17):
 //   mount -> sit(seat) (or, after 2 s, a teleport beside the door to board by hand) -> onEnter -> countdown
 //   -> race -> goal / wrecked / busted / timeup -> result, on screen until the player leaves it:
-//        standing up (Space, mobile jump, VR A; at once) -> onLeave -> finish(earned) once
+//        PC Backspace (at once) -> leave() -> finish(earned) once
+//        standing up (mobile jump, VR A; at once) -> onLeave -> leave() -> finish(earned) once
 //        click, mobile interact or VR trigger (from 2 s, run.ts skipAfter) -> run.done() -> finish(earned) once
 //        (the seat found empty for 1 s without onLeave also counts as standing up)
-//   standing up mid-run (Space, mobile jump, VR A) -> onLeave -> quit (half the held cash) -> finish once
+//   PC Backspace or standing up mid-run (mobile jump, VR A), paused or not -> leave() -> quit (half the held cash)
+//        -> finish once
+//   pause (countdown and race): PC Space, or the tab hidden -> run.paused; Space again or the action resumes
 //   before boarding: the "back to the arcade" terminal, 60 s without boarding, or walking 25 m away -> finish(0)
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
@@ -22,6 +25,7 @@ import {
 } from '@xrift/world-components'
 import { BackSide, Color, FogExp2, Vector3, type Group } from 'three'
 import type { PlayProps } from '../harpo/Harpo'
+import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
@@ -152,7 +156,8 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
 
   const step = useCallback(
     (dt: number) => {
-      if (finished.current) return
+      // Paused: the car, the traffic and the sound stay as they are (controls still follow the input).
+      if (finished.current || run.paused) return
       run.tick(dt, controls.current)
       // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
       const result = run.view.result
@@ -196,16 +201,38 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     },
     [run],
   )
+  // Back to the arcade from the seat: mid-run (paused or not) it settles as a quit (held cash halved); on the result
+  // screen the tally stands. end() stands the player up.
+  const leave = useCallback(() => {
+    if (finished.current) return
+    if (run.ended < 0) run.quit()
+    end(run.view.result?.earned ?? 0)
+  }, [run, end])
   const onLeave = useCallback(
     (occupant: SeatOccupant) => {
       if (!occupant.isLocalUser || finished.current) return
       setSeated(false)
-      // Mid-run: settle as a quit (held cash halved). On the result screen the tally stands.
-      if (run.ended < 0) run.quit()
-      end(run.view.result?.earned ?? 0)
+      leave()
     },
-    [run, end],
+    [leave],
   )
+  // Pause or resume; the sound follows at once (a hidden tab draws no more frames).
+  const { hold } = audio
+  const togglePause = useCallback(() => {
+    run.togglePause()
+    hold(run.paused)
+  }, [run, hold])
+  // PC keys while seated (spec 6): Space pauses (on the result screen it does nothing, and no longer stands up),
+  // Backspace goes back to the arcade. Not seated, both stay with the platform, so Space jumps as usual.
+  useGameKeys(useMemo(() => (seated ? { Space: togglePause, Backspace: leave } : null), [seated, togglePause, leave]))
+  // Leaving the tab pauses the run.
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden && !run.paused) togglePause()
+    }
+    document.addEventListener('visibilitychange', hidden)
+    return () => document.removeEventListener('visibilitychange', hidden)
+  }, [run, togglePause])
   const onControlInput = useCallback(
     (input: SeatControlInput, delta: number) => {
       const c = controls.current
@@ -255,6 +282,8 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     arLayer.value = view.signal
 
     if (performance.now() - lastInput.current > inputStale) step(delta)
+    // The action and the dev hooks may pause or resume too: keep the sound in step.
+    hold(run.paused)
 
     // Gaze relative to the road, for scanning and locking.
     camera.getWorldDirection(v)
@@ -309,7 +338,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       emptySeat.current = getOccupantId(seatId) === null ? emptySeat.current + delta : 0
       if (emptySeat.current > 1) end(view.result?.earned ?? 0)
     }
-    const next = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '待機' }[view.action]
+    const next = run.paused ? '再開' : { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 
@@ -334,7 +363,14 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
           {/* A surface around the eyes keeps the platform's click, the mobile interact button and the VR
               trigger available for the action. Mounted only once seated, so it never hides the seat. */}
           {seated && (
-            <Interactable id="cannonball-action" interactionText={hint} onInteract={() => run.action()}>
+            <Interactable
+              id="cannonball-action"
+              interactionText={hint}
+              onInteract={() => {
+                run.action()
+                hold(run.paused)
+              }}
+            >
               <mesh position={cockpit.eye} scale={sphere}>
                 <sphereGeometry args={[1, 12, 8]} />
                 <meshBasicMaterial colorWrite={false} depthWrite={false} side={BackSide} />

@@ -1,23 +1,27 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 
-type Handler = () => void
-const PauseContext = createContext<RefObject<Handler | null> | null>(null)
+/** The keys a game may claim from the platform (PC): Space and Backspace */
+const claimable = ['Space', 'Backspace'] as const
+export type GameKey = (typeof claimable)[number]
+/** What each claimed key does. Keys left out stay with the platform (Space jumps or stands up from a seat) */
+export type GameKeys = Partial<Record<GameKey, () => void>>
 
-// Install before the host's movement effect handles Space. Only claim it while a game is active.
+const KeysContext = createContext<RefObject<GameKeys | null> | null>(null)
+
+const isClaimable = (code: string): code is GameKey => (claimable as readonly string[]).includes(code)
+
+// Install before the host's movement effect handles the keys: the dev environment's player takes every key in the
+// window's capture phase, so a listener added later (by a game) would never hear them. Only the keys of the game
+// that is playing are claimed; with no game, or for any other key, the event goes on untouched.
 export function PauseKey({ children }: { children: ReactNode }) {
-  const handler = useRef<Handler | null>(null)
+  const keys = useRef<GameKeys | null>(null)
   useLayoutEffect(() => {
-    function space(event: KeyboardEvent) {
-      if (
-        !handler.current ||
-        event.defaultPrevented ||
-        event.code !== 'Space' ||
-        event.isComposing ||
-        event.altKey ||
-        event.metaKey ||
-        event.ctrlKey
-      )
+    function press(event: KeyboardEvent) {
+      const table = keys.current
+      if (!table || event.defaultPrevented || !isClaimable(event.code) || event.isComposing || event.altKey || event.metaKey || event.ctrlKey)
         return
+      const handler = table[event.code]
+      if (!handler) return
       const target = event.target
       if (
         target instanceof HTMLElement &&
@@ -27,21 +31,22 @@ export function PauseKey({ children }: { children: ReactNode }) {
         return
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (!event.repeat) handler.current()
+      if (!event.repeat) handler()
     }
-    window.addEventListener('keydown', space, true)
-    return () => window.removeEventListener('keydown', space, true)
+    window.addEventListener('keydown', press, true)
+    return () => window.removeEventListener('keydown', press, true)
   }, [])
-  return <PauseContext.Provider value={handler}>{children}</PauseContext.Provider>
+  return <KeysContext.Provider value={keys}>{children}</KeysContext.Provider>
 }
 
-export function usePauseKey(toggle: Handler) {
-  const handler = useContext(PauseContext)
+/** Claim these keys while the caller is mounted (null claims none). Pass a stable object (useMemo) */
+export function useGameKeys(table: GameKeys | null) {
+  const keys = useContext(KeysContext)
   useLayoutEffect(() => {
-    if (!handler) return
-    handler.current = toggle
+    if (!keys || !table) return
+    keys.current = table
     return () => {
-      handler.current = null
+      if (keys.current === table) keys.current = null
     }
-  }, [handler, toggle])
+  }, [keys, table])
 }

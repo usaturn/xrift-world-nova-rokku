@@ -1197,8 +1197,10 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
   }
 }
 
-function quitNote(c: Pen, x: number, y: number, align: CanvasTextAlign = 'left') {
-  write(c, 'ジャンプで降車＝中断（手持ち半分）', x, y, 13, '#dff6ff99', align)
+/** The way out of a run, per device (PC: Backspace; Space pauses instead of standing up) */
+function quitNote(c: Pen, x: number, y: number, kind: Layout, align: CanvasTextAlign = 'left') {
+  const note = kind === 'pc' ? 'SPACE 一時停止 ／ BACKSPACE で降車＝中断（手持ち半分）' : 'ジャンプで降車＝中断（手持ち半分）'
+  write(c, note, x, y, 13, '#dff6ff99', align)
 }
 
 /** Speed lines, the heat strobe (red/blue at 1 Hz), the last-5-seconds red edge and the hit flash */
@@ -1302,18 +1304,18 @@ function flatline(c: Pen, x: number, y: number, w: number, a: number) {
   c.stroke()
 }
 
-/** Leaving the result, per device: the seat's stand-up works at once; the click / interact button / trigger once
- *  run.ts takes it (view.action 'skip', 2 s after the ending), so that part is dimmed until then. On phones the
- *  platform's interact button is the click (tapping the screen only looks around) */
+/** Leaving the result, per device: Backspace (PC) and the seat's stand-up work at once; the click / interact
+ *  button / trigger once run.ts takes it (view.action 'skip', 2 s after the ending), so that part is dimmed until
+ *  then. On phones the platform's interact button is the click (tapping the screen only looks around) */
 const backKeys: Record<Layout, [key: string, alt: string]> = {
-  pc: ['SPACE', 'クリック'],
+  pc: ['BACKSPACE', 'クリック'],
   landscape: ['ジャンプ', 'インタラクト'],
   portrait: ['ジャンプ', 'インタラクト'],
   dash: ['A ボタン', 'トリガー'],
   banner: ['A ボタン', 'トリガー'],
 }
 
-/** "[SPACE] で店頭に戻る ／クリックでも可" in a blinking frame, centered on (cx, cy), at most maxW wide */
+/** "[BACKSPACE] で店頭に戻る ／クリックでも可" in a blinking frame, centered on (cx, cy), at most maxW wide */
 function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView, t: number, size = 26, maxW = Infinity) {
   const [key, alt] = backKeys[kind]
   const rest = 'で店頭に戻る'
@@ -1558,7 +1560,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     y += 74
     bars(c, 16, y, w - 32, view, t, false)
     y += 58
-    quitNote(c, 20, y + 4)
+    quitNote(c, 20, y + 4, kind)
     // A small map on the left, clear of the crosshair; the comms log goes beside it
     // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the log
     const mapH = Math.min(200, h / 2 - 40 - (y + 22))
@@ -1645,7 +1647,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t)
     })
     speedCluster(c, mid, h - 34, 84, view, t, tone, false)
-    quitNote(c, mid, h - 12, 'center')
+    quitNote(c, mid, h - 12, kind, 'center')
   } else {
     // The comms log at the foot of the right column, under the LIMITS and 新星狂走會 cards and clear of the rear chevrons.
     ar(() => {
@@ -1653,7 +1655,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       feed(c, right, h - 64 - feedHeight(3, 18, true), colW, 3, view, 18, true)
     })
     speedCluster(c, mid, h - 56, 124, view, t, tone, true)
-    quitNote(c, 24, h - 12)
+    quitNote(c, 24, h - 12, kind)
   }
   rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
   // In the upper band too, so the cars waiting ahead stay in sight.
@@ -1742,6 +1744,41 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   warnings(c, w / 2, 24, view, t, 32, w - 40, 3)
 }
 
+/** Pause (added by pause), per device: how to resume and how to go back. Only the PC has the Space key; elsewhere
+ *  the pause comes from leaving the tab, and the action resumes (run.ts) */
+const pauseLines: Record<Layout, [resume: string, back: string]> = {
+  pc: ['SPACE で再開（クリックでも可）', 'BACKSPACE で店頭に戻る（手持ちは半分）'],
+  landscape: ['インタラクトで再開', 'ジャンプで店頭に戻る（手持ちは半分）'],
+  portrait: ['インタラクトで再開', 'ジャンプで店頭に戻る（手持ちは半分）'],
+  dash: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],
+  banner: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],
+}
+
+/** The pause over the whole board: everything behind dimmed, the title and the two ways on in a panel */
+function pauseOverlay(c: Pen, B: Box) {
+  const { w, h, kind } = B
+  const [resume, back] = pauseLines[kind]
+  c.save()
+  c.globalAlpha = 1
+  c.fillStyle = '#020812b0'
+  c.fillRect(0, 0, w, h)
+  if (kind === 'banner') {
+    shine(c, 'Ⅱ  一時停止', w / 2, h * 0.36, 84, cyan, 'center', w - 40, 18)
+    write(c, resume + ' ／ ' + back, w / 2, h * 0.78, 30, white, 'center', w - 40)
+    c.restore()
+    return
+  }
+  const pw = Math.min(w - 32, kind === 'dash' ? 680 : 600)
+  const ph = 216
+  const x = (w - pw) / 2
+  const y = h / 2 - ph / 2
+  frame(c, x, y, pw, ph, cyan, 14, '#040d20f5')
+  shine(c, 'Ⅱ  一時停止', w / 2, y + 62, 50, cyan, 'center', pw - 40, 14)
+  write(c, resume, w / 2, y + 126, 26, gold, 'center', pw - 40)
+  write(c, back, w / 2, y + 172, 22, white, 'center', pw - 40)
+  c.restore()
+}
+
 /** Same budget as NightHud: sharp on desktops without huge uploads on phones */
 export function canvasSize(width: number, height: number) {
   const scale = Math.min(1600 / width, 1320 / height, Math.max(720 / height, 680 / width))
@@ -1795,9 +1832,13 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   c.setTransform(scale, 0, 0, scale, 0, 0)
   c.globalAlpha = 1
   remember(view, memo, t)
+  const paused = !!view.paused && !ended(view.phase)
   if (layout === 'dash') paintDash(c, B, view, course, memo, t)
-  else if (layout === 'banner') paintBoard(c, B, view, course, memo, t)
-  else paintScreen(c, B, view, course, memo, t)
+  // The banner board hangs over the road: while paused it carries the pause alone.
+  else if (layout === 'banner') {
+    if (!paused) paintBoard(c, B, view, course, memo, t)
+  } else paintScreen(c, B, view, course, memo, t)
+  if (paused) pauseOverlay(c, B)
 }
 
 // ---------------------------------------------------------------------------

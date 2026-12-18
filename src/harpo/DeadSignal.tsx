@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, useTeleport, useUsers } from '@xrift/world-components'
 import { BackSide, Ray, Vector3, type Group, type Mesh } from 'three'
 import { createNight, exitLook, exitDelay } from './night'
-import { usePauseKey } from './PauseKey'
+import { useGameKeys } from './PauseKey'
 import { useCues } from './sounds'
 import { SpecialWave } from './SpecialWave'
 import { Blast } from './Blast'
@@ -66,7 +66,7 @@ export function DeadSignal({ bank, sound, mode, stock, finish }: PlayProps) {
     setPaused(game.state.paused)
   }, [game, getLocalMovement, anchor, teleport])
 
-  usePauseKey(togglePause)
+  useGameKeys(useMemo(() => ({ Space: togglePause }), [togglePause]))
 
   function fire() {
     if (!root.current) return

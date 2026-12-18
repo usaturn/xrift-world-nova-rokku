@@ -125,7 +125,8 @@ type Voices = {
   bus: { gain: GainNode; filter: BiquadFilterNode }
   /** Added by limits: the LIMITS pack's open exhausts, panned toward the nearest member */
   pack: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
-  music: Record<Track, { buffer: AudioBuffer | null; source: AudioBufferSourceNode | null; gain: GainNode }>
+  /** A loop cannot pause: `at` is when the playing source was at offset 0, `offset` where a pause left it */
+  music: Record<Track, { buffer: AudioBuffer | null; source: AudioBufferSourceNode | null; gain: GainNode; at: number; offset: number }>
   started: Set<AudioScheduledSourceNode>
 }
 
@@ -142,6 +143,8 @@ export function useDriveAudio(enabled: boolean) {
       last: 0,
       duck: 0,
       combo: 0,
+      /** Added by pause: the run is paused, so everything is silent and the music waits */
+      held: false,
     }),
     [],
   )
@@ -248,7 +251,10 @@ export function useDriveAudio(enabled: boolean) {
       siren: { tone, gain: sirenGain, pan },
       bus: { gain: busGain, filter: busFilter },
       pack: { low: packLow, high: packHigh, filter: packFilter, gain: packGain, pan: packPan },
-      music: { run: { buffer: null, source: null, gain: gain(0, busGain) }, final: { buffer: null, source: null, gain: gain(0, busGain) } },
+      music: {
+        run: { buffer: null, source: null, gain: gain(0, busGain), at: 0, offset: 0 },
+        final: { buffer: null, source: null, gain: gain(0, busGain), at: 0, offset: 0 },
+      },
       started,
     }
     box.voices = voices
@@ -261,7 +267,7 @@ export function useDriveAudio(enabled: boolean) {
           if (!active) return
           voices.music[name].buffer = buffer
           // Loaded after the start: join in from here.
-          if (box.playing) startTrack(voices, name, name === box.track ? musicLevel : 0)
+          if (box.playing && !box.held) startTrack(voices, name, name === box.track ? musicLevel : 0)
         },
         undefined,
         // A missing or broken file only means no music.
@@ -270,6 +276,7 @@ export function useDriveAudio(enabled: boolean) {
     return () => {
       active = false
       box.voices = null
+      box.held = false
       for (const node of started) {
         try {
           node.stop()
@@ -609,10 +616,43 @@ export function useDriveAudio(enabled: boolean) {
     [box],
   )
 
-  return { cue, update }
+  // Pause (added by pause): silence the whole drive through its own output (the shared AudioContext is never
+  // suspended) and stop both music loops where they are; resuming starts each again from that point.
+  const hold = useCallback(
+    (paused: boolean) => {
+      const voices = box.voices
+      if (!voices || paused === box.held) return
+      box.held = paused
+      const { ctx, out } = voices
+      const t = ctx.currentTime
+      out.gain.cancelScheduledValues(t)
+      out.gain.setTargetAtTime(paused ? 0 : 1, t, 0.02)
+      for (const name of ['run', 'final'] as const) {
+        const track = voices.music[name]
+        if (!paused) {
+          if (box.playing) startTrack(voices, name, name === box.track ? musicLevel : 0, track.offset)
+          continue
+        }
+        const source = track.source
+        if (!source || !track.buffer) continue
+        track.offset = (t - track.at) % Math.min(loopEnd, track.buffer.duration)
+        track.source = null
+        voices.started.delete(source)
+        try {
+          source.stop()
+        } catch {
+          // already stopped
+        }
+        source.disconnect()
+      }
+    },
+    [box],
+  )
+
+  return { cue, update, hold }
 }
 
-function startTrack(voices: Voices, name: Track, level: number) {
+function startTrack(voices: Voices, name: Track, level: number, offset = 0) {
   const track = voices.music[name]
   if (!track.buffer || track.source) return
   const source = voices.ctx.createBufferSource()
@@ -624,6 +664,7 @@ function startTrack(voices: Voices, name: Track, level: number) {
   track.gain.gain.cancelScheduledValues(voices.ctx.currentTime)
   track.gain.gain.setTargetAtTime(level, voices.ctx.currentTime, 0.3)
   voices.started.add(source)
-  source.start()
+  source.start(0, offset)
+  track.at = voices.ctx.currentTime - offset
   track.source = source
 }

@@ -110,7 +110,7 @@ export const tuning = {
   /** Body repaired at each DAK gate */
   dakRepair: 0.2,
   countdown: 3,
-  /** The result stays until the player stands up (Space, mobile jump, VR A: at once) or clicks (mobile interact,
+  /** The result stays until the player stands up (PC Backspace, mobile jump, VR A: at once) or clicks (mobile interact,
    *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
   skipAfter: 2,
   popupLife: 2.6,
@@ -483,8 +483,15 @@ export type Run = {
   loot: Loot[]
   begin(): void
   tick(dt: number, controls: Controls): void
-  /** Tap / click / trigger: skip the result, tether, jam or nitro (spec 2.8) */
+  /** Tap / click / trigger: skip the result, tether, jam or nitro (spec 2.8); while paused, only resume */
   action(): void
+  /**
+   * Added by pause: the run stands still (PC Space, or the tab hidden). tick() and action() do nothing else while it
+   * lasts, so the clock, the countdown, the AI, the popups and the comms log all wait. Mirrored on view.paused
+   */
+  paused: boolean
+  /** Pause or resume. Only the countdown and the race pause; on the result screen and after it, nothing happens */
+  togglePause(): void
   quit(): void
   /** Raise a popup from outside the rules (boarding hints) */
   say(kind: PopupKind, text: string, sub?: string): void
@@ -620,6 +627,8 @@ export function createRun(
     tick,
     action,
     quit,
+    paused: false,
+    togglePause,
     say: (kind, text, sub) => popup(kind, text, sub),
     done: () => skipped,
   }
@@ -1741,6 +1750,8 @@ export function createRun(
   }
 
   function action() {
+    // While paused the action only resumes: the same tap must not also fire nitro or miss a tether.
+    if (run.paused) return togglePause()
     const kind = hint()
     if (kind === 'skip') {
       skipped = true
@@ -3108,8 +3119,16 @@ export function createRun(
     emit('count')
   }
 
+  function togglePause() {
+    run.paused = !run.paused && run.ended < 0 && (view.phase === 'countdown' || view.phase === 'race')
+    view.paused = run.paused
+  }
+
   function end(reason: Phase) {
     if (run.ended >= 0) return
+    // Quitting from the pause: the result is not paused.
+    run.paused = false
+    view.paused = false
     release()
     feedQueue.length = 0
     run.ended = 0
@@ -3367,6 +3386,8 @@ export function createRun(
   }
 
   function tick(rawDt: number, controls: Controls) {
+    // Paused: no time passes, and none is owed on resuming.
+    if (run.paused) return
     const dt = clamp(rawDt, 0, 0.05)
     run.t += dt
     for (const p of view.popups) p.age += dt
