@@ -5,7 +5,7 @@
 // pins is placed linearly along the drawn line. The course follows the map in proportion, so the two stay close.
 // Pure canvas 2D drawing with no dependency on the HUD, so the storefront and posters can use it too.
 import { marks } from './course'
-import { areas, novaCentre, pins, roadArcs, routeLines, spurLines } from './routeGeo'
+import { areas, metresPerUnit, novaCentre, pins, roadArcs, routeLines, spurLines } from './routeGeo'
 import type { Course, SectionId } from './types'
 
 export type MapPen = CanvasRenderingContext2D
@@ -118,6 +118,11 @@ function pinsOf(course: Course): Pinned {
     console.assert(out.s.length === list.length, 'routeMap: a pin has no distance on this course', out)
   }
   pinned.set(course, out)
+  // sectionEdge reads the pins, so it is checked once they are stored: the boundaries grow along the road
+  if (import.meta.env?.DEV) {
+    const edges = course.sections.map((sec) => sectionEdge(course, sec.start))
+    console.assert(edges.every((e, i) => !i || e >= edges[i - 1]) && sectionEdge(course, course.length) >= edges[edges.length - 1], 'routeMap: the section boundaries must grow along the road (sectionEdge)', edges)
+  }
   return out
 }
 
@@ -152,9 +157,19 @@ function spotAtArc(arc: number, out: MapSpot) {
   return out
 }
 
-/** Map position (map units) and heading (canvas radians: 0 east, + toward south) of course distance `s` */
+/** Map position (map units) and heading (canvas radians: 0 east, + toward south) of course distance `s`, by the told distance */
 export function routeSpot(course: Course, s: number, out: MapSpot = { x: 0, y: 0, angle: 0 }) {
-  return spotAtArc(mapArc(course, s), out)
+  return spotAtArc(course.mapDistance(s) / metresPerUnit, out)
+}
+
+/**
+ * Where the section boundary `b` lies on the map (map units): the pinned position, kept between the told distance just
+ * before and at `b`. A boundary with a cut falls inside the stretch the cut skips; one without sits on the told distance.
+ */
+export function sectionEdge(course: Course, b: number): number {
+  const lo = course.mapDistance(b - 0.001) / metresPerUnit,
+    hi = course.mapDistance(b) / metresPerUnit
+  return Math.min(hi, Math.max(lo, mapArc(course, b)))
 }
 
 const followed: MapRect = { x: 0, y: 0, w: 0, h: 0 }
@@ -162,11 +177,12 @@ const ahead: MapSpot = { x: 0, y: 0, angle: 0 },
   here: MapSpot = { x: 0, y: 0, angle: 0 }
 /**
  * A crop `width` map units wide that follows the player (portrait phones, the VR dashboard): centred between the
- * player and the road 500 m on, north up, kept inside the sheet. Fits a box w × h. Returns a shared object.
+ * player and the road 72 map units (4.3 km) on, north up, kept inside the sheet. Fits a box w × h. Returns a shared object.
  */
 export function followView(course: Course, s: number, w: number, h: number, width = 420): MapRect {
-  routeSpot(course, s, here)
-  routeSpot(course, Math.min(course.length, s + 500), ahead)
+  const d = course.mapDistance(s) / metresPerUnit
+  spotAtArc(d, here)
+  spotAtArc(Math.min(course.mapLength / metresPerUnit, d + 72), ahead)
   const vw = Math.min(width, sheet.w),
     vh = Math.min(sheet.h, (width * h) / Math.max(1, w))
   followed.w = vw
@@ -185,6 +201,8 @@ export type RouteMapState = {
   s?: number
   /** Distance painted as already driven; defaults to `s` */
   reached?: number
+  /** The told distance (m on the map's scale) of the car and the lit road, placed directly. Without it, from `s`/`reached` */
+  d?: number
   /** Index of the next DAK gate: earlier ones are drawn as passed */
   next?: number
   /** Section to highlight; defaults to the section at `s` */
@@ -310,7 +328,8 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   const sx = (mx: number) => ox + mx * k,
     sy = (my: number) => oy + my * k
   const s = state.s
-  const reachedArc = mapArc(course, state.reached ?? s ?? -Infinity)
+  const litFrom = state.reached ?? s
+  const reachedArc = (state.d ?? (litFrom === undefined ? -Infinity : course.mapDistance(litFrom))) / metresPerUnit
   const current = state.section ?? (s !== undefined ? course.sectionAt(Math.max(0, Math.min(course.length, s))).id : undefined)
   const section = course.sections.find((sec) => sec.id === current)
   const accent = section?.look?.accent ?? '#3ef4ff'
@@ -452,12 +471,12 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (section) {
     c.save()
     c.globalAlpha *= 0.35 + 0.4 * pulse(t, 1.2)
-    roadLine(mapArc(course, section.start), mapArc(course, section.end), accent, 9)
+    roadLine(sectionEdge(course, section.start), sectionEdge(course, section.end), accent, 9)
     c.restore()
   }
   // 6. Section boundaries: short ticks across the road
   for (let i = 1; i < course.sections.length; i++) {
-    spotAtArc(mapArc(course, course.sections[i].start), spot)
+    spotAtArc(sectionEdge(course, course.sections[i].start), spot)
     const nx = -Math.sin(spot.angle),
       ny = Math.cos(spot.angle)
     c.strokeStyle = '#01060e'
@@ -472,7 +491,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (marks) {
     for (const e of course.events ?? []) {
       if (e.kind !== 'fortress') continue
-      roadLine(mapArc(course, e.start), mapArc(course, e.end), amber, 7, [1.5, 2.5])
+      roadLine(course.mapDistance(e.start) / metresPerUnit, course.mapDistance(e.end) / metresPerUnit, amber, 7, [1.5, 2.5])
       // Portal bars across the road at both ends
       for (const end of [e.start, e.end]) {
         routeSpot(course, end, spot)
@@ -630,7 +649,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
   if (state.chasers?.length) {
     const on = Math.floor(t * 3) % 2 === 0
     for (const cs of state.chasers) {
-      routeSpot(course, cs, spot)
+      spotAtArc(Math.max(0, (s !== undefined ? course.mapDistance(s) + (cs - s) : course.mapDistance(cs)) / metresPerUnit), spot)
       c.fillStyle = ink
       c.beginPath()
       c.arc(sx(spot.x), sy(spot.y), 5, 0, Math.PI * 2)
@@ -642,8 +661,9 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
     }
   }
 
-  if (s !== undefined) {
-    routeSpot(course, s, spot)
+  if (s !== undefined || state.d !== undefined) {
+    if (state.d !== undefined) spotAtArc(state.d / metresPerUnit, spot)
+    else routeSpot(course, s as number, spot)
     const qx = sx(spot.x),
       qy = sy(spot.y)
     const p = (t * 1.1) % 1
