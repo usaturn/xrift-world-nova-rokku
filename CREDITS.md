@@ -59,7 +59,7 @@
 - `hurt.mp3`　"Zombie Voice 6", artisticdude, CC0 1.0, via 3D Valley (https://3dvalley.com/sound-effects?asset=ad%3Aad-artisticdude-rpg-sfx.zombie-14)
 - `metal.png`　"Worn Dark Metal" by mutantleg, OpenGameArt, CC0 1.0, via 3D Valley (https://3dvalley.com/textures?asset=oga%3Aretro-lowres-textures.tile504)
 
-## CANNONBALL MIDNIGHT
+## 疾風（カゼ）になれ ～真夜中の強奪行～
 
 走行中のBGMはSunoで生成した「[真夜中弾丸行 – Midnight Cannonball](https://suno.com/song/2fd53392-5e0b-430d-8093-d3e700137cbf)」、終盤のBGMは同じくSunoで生成した「[館山港最終区間 – Final Stretch to Tateyama](https://suno.com/song/f41a7a7e-3baf-4bd9-b2c4-b61c83b80e6d)」です。どちらも64小節をループ用に切り出し、`public/cannonball/run.mp3` と `public/cannonball/final.mp3` に収録しました。店頭のイラスト（`public/harpo/cannonball.webp`）はOpenAIの画像生成で制作しました。効果音とエンジン音はWebAudioで合成しています。
 
