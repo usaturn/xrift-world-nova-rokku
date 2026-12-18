@@ -30,6 +30,7 @@ import {
   type PopupKind,
   type RoadFrame,
   type RunView,
+  type Side,
 } from './types'
 
 /** Script: boarding 0-4, countdown 4-7, race from 7 for `raceLength` seconds, then the result */
@@ -158,6 +159,7 @@ function createRun(s0: number, ending: Ending) {
     roadblock: null,
     drone: null,
     radio: null,
+    feed: [],
     hint: null,
     stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
     boardLeft: 20,
@@ -233,6 +235,7 @@ function createRun(s0: number, ending: Ending) {
     view.checkpoint = course.checkpoints[view.next]?.s ?? course.length
     view.stats = { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 }
     view.popups.length = 0
+    view.feed.length = 0
     view.cars.length = 0
     for (let i = 0; i < 8; i++) {
       const car = blankCar(ids++)
@@ -248,8 +251,12 @@ function createRun(s0: number, ending: Ending) {
   function popup(kind: PopupKind, text: string, sub?: string, car?: number) {
     view.popups.push({ id: ids++, kind, text, sub, age: 0, car })
   }
-  function say(who: string, text: string) {
-    view.radio = { who, text, age: 0 }
+  /** Like run.ts chatter, without its queue: a line on the comms log (the newest of three) */
+  function say(who: string, text: string, side: Side = 'crew') {
+    const line = { who, text, side, age: 0 }
+    view.feed.push(line)
+    if (view.feed.length > 3) view.feed.shift()
+    view.radio = line
   }
   function once(name: string, at: number, run: () => void) {
     if (view.elapsed >= at && !fired.has(name)) {
@@ -303,10 +310,9 @@ function createRun(s0: number, ending: Ending) {
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > 3) view.popups.shift()
     for (const car of view.cars) car.hit += dt
-    if (view.radio) {
-      view.radio.age += dt
-      if (view.radio.age > 4.5) view.radio = null
-    }
+    for (const line of view.feed) line.age += dt
+    while (view.feed.length && view.feed[0].age > 6) view.feed.shift()
+    view.radio = view.feed[view.feed.length - 1] ?? null
     if (t < 4) {
       view.boardLeft = 20 - t
       return
@@ -352,6 +358,7 @@ function createRun(s0: number, ending: Ending) {
           view.tether = { car: practice.id, time: 0, limit: 6, taken: 0, neuro: false }
           view.stats.tethers++
           popup('combo', 'TETHER', 'テザー接続')
+          say('VIP リムジン', '運転手、振り切りなさい! 早く!', 'civilian')
         }
         view.tether.time += dt
         view.tether.neuro = neuro
@@ -399,6 +406,7 @@ function createRun(s0: number, ending: Ending) {
       popup('warning', 'BLACK HOUND', '追跡車接近')
       say('ナビ', '黒い犬が二匹。左右から挟む気だ')
     })
+    once('rei', 22.4, () => say('“暴走課長”レイ', 'その走り、キャノンボールだな!', 'hound'))
     if (e >= 21) {
       const police = view.cars.filter((c) => c.kind === 'police')
       const close = ending === 'busted' ? Math.min(1, (e - 21) / 9) : Math.max(0, Math.min(1, (e - 21) / 5) - Math.max(0, (e - 27) / 4))

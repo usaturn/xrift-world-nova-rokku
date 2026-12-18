@@ -266,7 +266,7 @@ export type CrewView = {
   /** Seconds since the phase began, and copper won at the ending */
   age: number
   amount: number
-  /** The union's head 鬼道“鬼の”真也 speaking: his line and seconds since it began, or null */
+  /** The union's head 鬼道“鬼の”真也 speaking: his line and seconds since it began, or null (the comms log shows it) */
   boss: { text: string; age: number } | null
 }
 
@@ -316,6 +316,16 @@ export type Tether = {
 export type ActionHint = 'tether' | 'jam' | 'nitro' | 'skip' | 'none'
 
 export type Radio = { who: string; text: string; age: number }
+
+/**
+ * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
+ * 'hound' Black Hound (“暴走課長”レイ, the patrol radio), 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
+ * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
+ */
+export type Side = 'crew' | 'hound' | 'limits' | 'shinsei' | 'civilian' | 'other'
+
+/** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
+export type FeedLine = { who: string; text: string; side: Side; age: number }
 
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
@@ -411,7 +421,10 @@ export interface RunView {
   roadblock: { s: number; lane: number; width: number } | null
   /** SSS drone hovering ahead (heat 3+) */
   drone: { s: number; x: number; h: number } | null
+  /** The newest comms log line while it is up (the same object as the last of `feed`), or null */
   radio: Radio | null
+  /** Added by messages: the comms log, oldest first, at most three lines. Lines leave after a few seconds */
+  feed: FeedLine[]
   /** One-line tutorial hint under the crosshair */
   hint: string | null
   stats: RunStats

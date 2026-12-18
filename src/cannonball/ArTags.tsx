@@ -276,9 +276,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     }
     const banner = wide(1024, 200)
     const card = wide(512, 360)
-    // 新星狂走會 (added by shinsei): its own sign in the same places, taller for the head's plate.
-    const crewBanner = wide(1024, 300)
-    const crewCard = wide(512, 560)
+    // 新星狂走會 (added by shinsei): its own sign in the same places (the head speaks in the comms log, not here).
+    const crewBanner = wide(1024, 200)
+    const crewCard = wide(512, 380)
 
     const stripMaterial = overlay(
       new ShaderMaterial({
@@ -612,14 +612,13 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         sign.map.needsUpdate = true
       }
     }
-    // 新星狂走會 sign with the head's plate: the strip keeps its top row where the LIMITS strip sits on a phone.
+    // 新星狂走會 sign: on a phone the strip sits where the LIMITS strip does.
     const crewSign = pc ? parts.crewCard : parts.crewBanner
     ;(pc ? parts.crewBanner : parts.crewCard).mesh.visible = false
     crewSign.mesh.visible = crewOn
     if (crew && crewOn) {
       place(crewSign)
       const p = crew.harm
-      const b = crew.boss
       const key = [
         crew.phase,
         crew.age < 0.5 ? Math.floor(crew.age * 30) : 'o',
@@ -632,7 +631,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         Math.floor(p * 50),
         p > 0.65 && blink(t, 3 + p * 6),
         blink(t, 4),
-        b ? b.text + ':' + Math.min(Math.ceil(b.age * 18), 99) + ':' + (b.age < 0.3 || b.age > 4 ? Math.floor(b.age * 20) : 'o') : '',
+        // The sign holds its ending while the head still speaks (crewText)
+        !!crew.boss,
       ].join('|')
       if (key !== crewSign.key && t - crewSign.at >= 0.033) {
         crewSign.key = key

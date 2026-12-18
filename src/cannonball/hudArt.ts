@@ -16,6 +16,7 @@ import {
   type Rank,
   type RoadFrame,
   type RunView,
+  type Side,
 } from './types'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
@@ -720,27 +721,64 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
   c.fill()
 }
 
-function radio(c: Pen, x: number, y: number, w: number, view: RunView, size = 17) {
-  const r = view.radio
-  if (!r || r.age > 4.2) return
-  c.save()
-  c.globalAlpha *= clamp01(r.age / 0.2) * (1 - clamp01((r.age - 3.8) / 0.4))
+/**
+ * Speaker colors of the comms log. The crew speaks in the section's accent; Black Hound in blue, LIMITS in their acid
+ * (limitsArt), 新星狂走會 in crimson (shinseiArt), the traffic's drivers in pale grey
+ */
+const sideColors: Record<Exclude<Side, 'crew'>, string> = {
+  hound: '#6aa8ff',
+  limits: '#b6ff1f',
+  shinsei: '#ff2e55',
+  civilian: '#c9d3dc',
+  other: '#9fe0d0',
+}
+
+/** Height of a comms log panel of `rows` lines (see feed) */
+function feedHeight(rows: number, size: number, stacked: boolean) {
+  return rows * (stacked ? size * 2.45 : size * 1.5) + size * 0.9
+}
+
+/**
+ * The comms log (view.feed): its newest `rows` lines in a panel of fixed size with its top-left at (x, y), the newest
+ * at the bottom and the older ones dimmed; the newest types itself out. `stacked`: the speaker above the line (narrow
+ * panels), else before it on the same row. Nothing while the log is empty.
+ */
+function feed(c: Pen, x: number, y: number, w: number, rows: number, view: RunView, size: number, stacked: boolean) {
+  const shown = (view.feed ?? []).slice(-rows)
+  if (!shown.length) return
+  const life = tuning.feed.life
+  const fade = (age: number) => clamp01(age / 0.2) * (1 - clamp01((age - (life - 0.6)) / 0.6))
+  const panel = Math.max(...shown.map((line) => fade(line.age)))
+  if (panel <= 0) return
   const accent = accentOf(view)
-  setFont(c, size)
-  const shown = Array.from(r.text)
-    .slice(0, Math.ceil(r.age * 28))
-    .join('')
-  const body = '「' + shown + (shown.length < r.text.length ? '▌' : '」')
-  setFont(c, size * 0.8)
-  const ww = c.measureText(r.who).width
-  setFont(c, size)
-  const width = Math.min(w, ww + c.measureText('「' + r.text + '」').width + 46)
-  frame(c, x, y - 17, width, 34, accent, 8)
-  c.fillStyle = accent
-  c.fillRect(x + 6, y - 11, 3, 22)
-  write(c, r.who, x + 16, y, size * 0.8, accent)
-  write(c, body, x + 24 + ww, y, size, white, 'left', width - ww - 32)
+  const rowH = stacked ? size * 2.45 : size * 1.5
+  const pad = size * 0.45
+  c.save()
+  c.globalAlpha *= panel
+  frame(c, x, y, w, feedHeight(rows, size, stacked), accent, 8, '#020f1fb0')
   c.restore()
+  shown.forEach((line, i) => {
+    const top = y + pad + (rows - shown.length + i) * rowH
+    const newest = i === shown.length - 1
+    const color = line.side === 'crew' ? accent : sideColors[line.side]
+    const chars = Array.from(line.text)
+    const typed = Math.ceil(line.age * 28)
+    const body = typed < chars.length ? chars.slice(0, typed).join('') + '▌' : line.text
+    c.save()
+    c.globalAlpha *= fade(line.age) * (newest ? 1 : 0.55)
+    c.fillStyle = color
+    c.fillRect(x + 8, top + rowH * 0.16, 3, rowH * 0.68)
+    if (stacked) {
+      write(c, line.who, x + 18, top + size * 0.62, size * 0.74, color, 'left', w - 30)
+      write(c, body, x + 18, top + size * 1.7, size, white, 'left', w - 30)
+    } else {
+      setFont(c, size * 0.8)
+      const ww = Math.min(c.measureText(line.who).width, w * 0.34)
+      write(c, line.who, x + 18, top + rowH / 2, size * 0.8, color, 'left', ww)
+      write(c, body, x + 28 + ww, top + rowH / 2, size, white, 'left', w - ww - 40)
+    }
+    c.restore()
+  })
 }
 
 /** Speed and tachometer arc; nitro (3 cells, aqua while burning) and body arcs on either side */
@@ -1521,24 +1559,25 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     bars(c, 16, y, w - 32, view, t, false)
     y += 58
     quitNote(c, 20, y + 4)
-    // A small map on the left, clear of the crosshair; the radio goes beside it
-    // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the radio
+    // A small map on the left, clear of the crosshair; the comms log goes beside it
+    // On a squat portrait screen (a tablet) there is no room above the crosshair: drop the map, keep the log
     const mapH = Math.min(200, h / 2 - 40 - (y + 22))
     const mapW = mapH >= 90 ? 196 : 0
     if (mapW) ar(() => mapPanel(c, 16, y + 22, mapW, mapH, view, course, t, 'current', 14, 420))
-    ar(() => radio(c, 16 + (mapW ? mapW + 10 : 0), y + 36, w - 32 - (mapW ? mapW + 10 : 0), view, 16))
-    y += 70
-    // Right of the map and above the road: warnings (two lines at most) and the countdown.
-    // Without the map (a tablet) the slot spans the width and keeps to one line.
+    // Right of the map and above the road: the comms log (two lines, always in the same place), then the warnings
+    // (two lines at most) and the countdown. Without the map (a tablet) the slot spans the width and keeps to one line.
     const slotX = 16 + (mapW ? mapW + 10 : 0)
     const slotW = w - 16 - slotX
     const slotCx = slotX + slotW / 2
+    ar(() => feed(c, slotX, y + 16, slotW, 2, view, 16, false))
+    y += 16 + feedHeight(2, 16, false) + 6
     ar(() => warnings(c, slotCx, y, view, t, 16, slotW, mapW ? 2 : 1))
     crosshair(c, w / 2, h / 2, view)
     bustRing(c, w / 2, h / 2, 58, view, t)
     actionHint(c, w * 0.72, h * 0.69, view, kind, t, 22)
     if (view.hint) shine(c, view.hint, w / 2, h / 2 + 52, 16, gold, 'center', w - 40, 6)
-    ar(() => popupStack(c, w / 2, h / 2 + (view.hint ? 94 : 70), view, 3, 24))
+    // The popups keep their place whether or not a hint is up.
+    ar(() => popupStack(c, w / 2, h / 2 + 94, view, 3, 24))
     rearWarnings(c, w / 2, h * 0.7 - 70, w * 0.6, view, course, t)
     countdown(c, slotCx, y + 48, view, memo, t, 62)
     return
@@ -1552,17 +1591,21 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const coinSize = phone ? 28 : 34
   const walletH = coinSize * 2.4 + 46
   const right = w - 24 - colW
+  const mid = w / 2
+  const bandW = Math.min(720, w - 900)
+  // Phones: the comms log under the nav, left of the route band; the radar and the route map below it end where they did.
+  const phoneFeedY = topY + 104 + 8
+  const phoneRadarY = phoneFeedY + feedHeight(2, 15, true) + 8
+  const phoneRadarH = topY + 104 + 62 + 220 - phoneRadarY
   ar(() => {
     nav(c, 24, topY, 400, view, course)
     wallet(c, right, rightY, colW, view, memo, t, coinSize)
     chain(c, right, rightY + walletH + 12, colW, view, memo, t)
-    // PC: the route map under the nav. Phone: beside the radar.
-    if (phone) mapPanel(c, 24 + 200 + 12, topY + 104 + 62, 236, 220, view, course, t, 'all', 12)
+    // PC: the route map under the nav. Phone: beside the radar, under the comms log.
+    if (phone) mapPanel(c, 24 + 200 + 12, phoneRadarY, 236, phoneRadarH, view, course, t, 'all', 12)
     else mapPanel(c, 24, topY + 116, 330, Math.min(420, h - 24 - 250 - 56 - (topY + 116)), view, course, t, 'all', 14)
   })
-  const mid = w / 2
   clock(c, mid, topY + 4, view, t, tone, 52)
-  const bandW = Math.min(720, w - 900)
   ar(() => routeBand(c, mid - bandW / 2, topY + 118, bandW, view, course, t))
   // The upper band: under the route band and above the road ahead (the middle 35%-65% of the height stays clear
   // for the cars in front and their tags), between the route map on the left and the right column.
@@ -1585,33 +1628,29 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   }
   crosshair(c, mid, h / 2, view)
   bustRing(c, mid, h / 2, 64, view, t)
-  // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer.
-  let below = h / 2 + 82
+  // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer. Each keeps its row, so
+  // the popups do not move when a hint comes or goes.
+  const hintY = phone ? h / 2 + 82 : h / 2 + 120
   if (phone) {
     // Nitro and body bars in the right middle, the action hint right above the interact button.
     const barsY = rightY + walletH + 12 + 122 + 10
     bars(c, right, barsY, colW, view, t, false)
     actionHint(c, w - 24 - 110, barsY + 46 + 36, view, kind, t, 24)
-  } else if (view.action !== 'none') {
-    actionHint(c, mid, below + 8, view, kind, t, 20)
-    below += 44
-  }
-  if (view.hint) {
-    shine(c, view.hint, mid, below, 18, gold, 'center', w * 0.5, 6)
-    below += 34
-  }
-  ar(() => popupStack(c, mid, below + 4, view, phone ? 3 : 2, 28))
+  } else actionHint(c, mid, h / 2 + 90, view, kind, t, 20)
+  if (view.hint) shine(c, view.hint, mid, hintY, 18, gold, 'center', w * 0.5, 6)
+  ar(() => popupStack(c, mid, hintY + (phone ? 38 : 32), view, phone ? 3 : 2, 28))
   if (phone) {
     ar(() => {
-      radio(c, 24, topY + 104 + 34, w * 0.4, view)
-      radar(c, 24, topY + 104 + 62, 200, 220, view, course, t)
+      feed(c, 24, phoneFeedY, Math.min(420, mid - bandW / 2 - 36), 2, view, 15, true)
+      radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t)
     })
     speedCluster(c, mid, h - 34, 84, view, t, tone, false)
     quitNote(c, mid, h - 12, 'center')
   } else {
+    // The comms log at the foot of the right column, under the LIMITS and 新星狂走會 cards and clear of the rear chevrons.
     ar(() => {
       radar(c, 24, h - 24 - 250, 220, 250, view, course, t)
-      radio(c, 24, h - 24 - 250 - 30, w * 0.36, view)
+      feed(c, right, h - 64 - feedHeight(3, 18, true), colW, 3, view, 18, true)
     })
     speedCluster(c, mid, h - 56, 124, view, t, tone, true)
     quitNote(c, 24, h - 12)
@@ -1665,13 +1704,14 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   ar(() => {
     wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
     chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)
-    // Under the wallet and the chain, above the radio line
-    mapPanel(c, w - 20 - 300, 268, 300, 182, view, course, t, 'current', 18, 420)
+    // Under the wallet and the chain, above the comms log
+    mapPanel(c, w - 20 - 300, 268, 300, 162, view, course, t, 'current', 18, 420)
   })
   bustRing(c, w / 2, 250, 60, view, t)
   ar(() => popupStack(c, w / 2, 128, view, 2, 28))
-  actionHint(c, w / 2, 430, view, 'dash', t, 30)
-  ar(() => radio(c, 20, 470, w - 40, view, 20))
+  actionHint(c, w / 2, 412, view, 'dash', t, 30)
+  // The bottom row: the comms log, two lines
+  ar(() => feed(c, 20, h - 8 - feedHeight(2, 17, false), w - 40, 2, view, 17, false))
   signalNotice(c, 120, 360, view, memo, t, 20)
 }
 

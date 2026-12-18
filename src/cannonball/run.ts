@@ -5,7 +5,7 @@ import type { StarMode } from '../stars'
 import { marks } from './course'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
-import { bossLines, radio, sectionLines, type BossKey, type RadioKey } from './radio'
+import { bossLines, chats, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
   carSize,
   reach,
@@ -17,6 +17,7 @@ import {
   type Course,
   type CourseEvent,
   type CrewView,
+  type FeedLine,
   type GangView,
   type Grade,
   type Look,
@@ -26,6 +27,7 @@ import {
   type RoadFrame,
   type RunView,
   type SectionId,
+  type Side,
 } from './types'
 
 export type Cue =
@@ -112,9 +114,12 @@ export const tuning = {
    *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
   skipAfter: 2,
   popupLife: 2.6,
-  radioLife: 4,
-  /** A radio line waits until the one on screen has been up this long, unless it is urgent (see radioGroup) */
-  radioHold: 3,
+  /**
+   * The comms log (radio.ts): seconds a line stays, least seconds between two lines going on the air (urgent ones
+   * cut in), least seconds between two lines of the traffic, and seconds a line may wait before it is stale (a line
+   * of the traffic, any other line)
+   */
+  feed: { life: 6, gap: 1.2, lowGap: 4, stale: 2.5, wait: 5 },
   capacity: 56,
   spawnAhead: [410, 450] as [number, number],
   despawnBehind: 80,
@@ -316,23 +321,10 @@ function spurCrossing() {
   return { d: end, s: plantSpur[plantSpur.length - 1][0] }
 }
 
-/** Radio lines that cut in at once: the countdown, the no-signal warning before the tunnel and the endings */
-const urgentLines = new Set<RadioKey>(['countdown', 'tunnel', 'goal', 'busted', 'wrecked'])
-const sectionKeys = new Set(Object.values(sectionLines))
-/**
- * Groups of radio lines: a section's line, LIMITS, 新星狂走會, else the line itself; null for the urgent ones. A line
- * waits until a line of another group on screen has been up radioHold s, so lines that land close together are both
- * read: a LIMITS pack catches up just as the undersea tunnel starts, 新星狂走會's parting word comes at a DAK gate.
- * The no-signal warning stays up over the LIMITS chatter (design 8.7 4). Within a group, lines follow one another
- * at once as before (an event's quick exchanges), and one line waits per group: a newer one takes its place, so a
- * stale taunt is not read after the outcome.
- */
-function radioGroup(key: RadioKey) {
-  if (urgentLines.has(key)) return null
-  if (sectionKeys.has(key)) return 'section'
-  if (key.startsWith('limits')) return 'limits'
-  return key.startsWith('shinsei') ? 'shinsei' : key
-}
+/** Bit of each traffic key in Vehicle.voiced: a car answers each kind of thing at most once */
+const civBits = new Map<ChatKey, number>(
+  (Object.keys(chats) as ChatKey[]).filter((key) => chats[key].who.side === 'civilian').map((key, i) => [key, i]),
+)
 
 export const grades: [Grade, number][] = [
   ['NEURO', 450],
@@ -471,6 +463,8 @@ export type Vehicle = Car & {
   offset: number
   weave: number
   aim: number
+  /** Added by messages: the traffic keys this car's driver already answered (bits from civBits) */
+  voiced: number
 }
 
 export type Loot = { car: number; kind: 'cash' | 'case'; count: number; id: number }
@@ -573,6 +567,7 @@ export function createRun(
     offset: 0,
     weave: 0,
     aim: 0,
+    voiced: 0,
   }))
   const view: RunView = {
     phase: 'boarding',
@@ -607,6 +602,7 @@ export function createRun(
     roadblock: null,
     drone: null,
     radio: null,
+    feed: [],
     hint: null,
     stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
     limits: null,
@@ -706,10 +702,15 @@ export function createRun(
   let honkClock = 0
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
   const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
-  const radioSaid = new Set<RadioKey>()
-  /** The line last put on screen, and lines waiting for it (radioGroup), oldest first, at most one per group */
-  let onAir: RadioKey = 'countdown'
-  const radioQueue: RadioKey[] = []
+  // The comms log: lines waiting for the air in order (the traffic's lines behind the others; stale ones are dropped,
+  // and an event's ending drops its side's taunts), when each key last spoke, the line each key picked last, and when
+  // the last line (and the last traffic line) went on the air.
+  type Waiting = FeedLine & { low: boolean; at: number }
+  const feedQueue: Waiting[] = []
+  const spoken = new Map<ChatKey, number>()
+  const picked = new Map<ChatKey, number>()
+  let airedAt = -Infinity
+  let lowAt = -Infinity
   // Phase 8: the plant link road's crossing over the road, scratch points on it, and whether the show tanker went
   const crossing = spurCrossing()
   const spurEnd = spurLength(plantSpur)
@@ -725,22 +726,69 @@ export function createRun(
     if (view.popups.length > 8) view.popups.shift()
   }
 
-  function talk(key: RadioKey, once = true) {
-    if (once && radioSaid.has(key)) return
-    radioSaid.add(key)
-    const group = radioGroup(key)
-    if (group && view.radio && view.radio.age < tuning.radioHold && radioGroup(onAir) !== group) {
-      const waiting = radioQueue.findIndex((k) => radioGroup(k) === group)
-      if (waiting >= 0) radioQueue.splice(waiting, 1)
-      radioQueue.push(key)
-      return
+  /**
+   * The one way into the comms log (radio.ts chats). `car`: the traffic car whose driver answers (keys with side
+   * 'civilian'). Lines go on the air one by one, tuning.feed.gap apart, except urgent ones. Returns the line, or null
+   * when the key keeps quiet: said once already, cooling down, the car already answered so, or the traffic's line
+   * would have to wait behind others.
+   */
+  function chatter(key: ChatKey, car?: Vehicle): string | null {
+    const chat: Chat = chats[key]
+    const last = spoken.get(key)
+    if (last !== undefined && (chat.once || run.t - last < (chat.cool ?? 0))) return null
+    let who = chat.who.name
+    let lines = chat.lines
+    let bit = 0
+    if (car) {
+      const voice = voiceOf(car)
+      bit = 1 << (civBits.get(key) ?? 0)
+      if (!voice || car.voiced & bit) return null
+      who = voices[voice]
+      lines = chat.by?.[voice] ?? lines
     }
-    say(key)
+    const low = !!chat.low
+    if (low && (feedQueue.length >= 2 || feedQueue.some((w) => w.low) || run.t - lowAt < tuning.feed.lowGap)) return null
+    if (car) car.voiced |= bit
+    spoken.set(key, run.t)
+    let index = Math.floor(random() * lines.length)
+    if (lines.length > 1 && index === picked.get(key)) index = (index + 1) % lines.length
+    picked.set(key, index)
+    const line: Waiting = { who, text: lines[index], side: chat.who.side, age: 0, low, at: run.t }
+    if (chat.urgent) air(line)
+    else {
+      const traffic = feedQueue.findIndex((w) => w.low)
+      if (!low && traffic >= 0) feedQueue.splice(traffic, 0, line)
+      else feedQueue.push(line)
+      if (view.phase === 'race' && feedQueue.length === 1 && run.t - airedAt >= tuning.feed.gap) air(feedQueue.shift()!)
+    }
+    return line.text
   }
 
-  function say(key: RadioKey) {
-    onAir = key
-    view.radio = { ...radio[key], age: 0 }
+  /** Drops the lines of a side still waiting: an event's ending is not followed by its stale taunts */
+  function hush(side: Side) {
+    for (let i = feedQueue.length - 1; i >= 0; i--) if (feedQueue[i].side === side) feedQueue.splice(i, 1)
+  }
+
+  /** Puts a line on the air: the newest of view.feed (at most three) and view.radio */
+  function air(line: Waiting) {
+    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0 }
+    view.feed.push(shown)
+    if (view.feed.length > 3) view.feed.shift()
+    view.radio = shown
+    airedAt = run.t
+    if (line.low) lowAt = run.t
+  }
+
+  /** Who answers for a car of the traffic, or null (police, gangs, the practice cars) */
+  function voiceOf(car: Vehicle): Voice | null {
+    if (car.role === 'escort') return 'escort'
+    if (car.role === 'gold') return 'gold'
+    if (car.kind === 'armored') return 'armored'
+    if (car.role !== 'traffic') return null
+    if (car.skin === 'tanker') return 'tanker'
+    if (car.skin === 'bus') return 'bus'
+    if (car.skin === 'mtruck' || car.paint === 'military') return 'army'
+    return car.kind === 'compact' ? 'taxi' : car.kind === 'sedan' ? 'car' : car.kind === 'limo' || car.kind === 'truck' || car.kind === 'bike' ? car.kind : null
   }
 
   function zone(s: number) {
@@ -785,6 +833,7 @@ export function createRun(
     view.combo += count
     view.comboTime = comboWindow()
     bestCombo = Math.max(bestCombo, view.combo)
+    if (before < 10 && view.combo >= 10) chatter('topCombo')
     if (Math.floor(view.combo / 5) > Math.floor(before / 5)) {
       popup('combo', `${view.combo} COMBO`, `×${multiplier().toFixed(2)}`)
       emit('combo', view.combo)
@@ -876,6 +925,7 @@ export function createRun(
     car.job = car.stage = car.timer = car.lost = car.dents = 0
     car.home = lane
     car.offset = car.weave = car.aim = 0
+    car.voiced = 0
     car.honk = between([1, 3])
     car.met = false
     // Half the bikes ride the lane line.
@@ -1142,13 +1192,19 @@ export function createRun(
       .filter((car) => car.active && car.role === 'pursuit' && car.kind === 'police')
       .sort((a, b) => a.rank - b.rank)
     pursuers.forEach((car, slot) => (car.slot = slot))
+    let escaped = false
     for (const car of cars) {
       if (!car.active || car.role !== 'pursuit' || car.s - view.s > -200) continue
       car.active = false
       if (car.slot < cap || car.kind !== 'police') {
         popup('bonus', 'ESCAPED', '追跡を振り切った')
         emit('checkpoint')
+        escaped = true
       }
+    }
+    if (escaped) {
+      chatter('reiEscaped')
+      if (!cars.some((car) => car.active && car.role === 'pursuit')) chatter('houndGone')
     }
     const section = view.section.id
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
@@ -1169,6 +1225,10 @@ export function createRun(
         car.rank = -1000 + spawned // keep arrival order ahead of converted patrols
         popup('warning', tiers[tier].name, tiers[tier].sub)
         emit('warning')
+        if (tier === 2) {
+          chatter('narukami')
+          chatter('reiNarukami')
+        } else chatter('reiFirst')
       }
       pursuitClock = Math.max(2, 6 - view.heat)
     }
@@ -1188,12 +1248,14 @@ export function createRun(
         if (car.active && car.role === 'patrol' && Math.abs(car.s - view.s) < 60) {
           car.role = 'pursuit'
           car.rank = spawned++
+          chatter('reiPatrol')
         }
     // SSS drone ahead from level 3.
     if (level >= 3) {
       if (!view.drone) {
         popup('warning', 'SSS DRONE', '追跡ドローン')
         emit('warning')
+        chatter('reiDrone')
         droneX = view.x
       }
       droneX += (view.x - droneX) * Math.min(1, dt * 1.5)
@@ -1217,6 +1279,10 @@ export function createRun(
     addHeat(0.3)
     popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
     emit('takedown')
+    if (car.kind === 'police') {
+      chatter('reiTakedown')
+      chatter('houndDown')
+    }
   }
 
   // --- the player's car -------------------------------------------------------
@@ -1232,6 +1298,7 @@ export function createRun(
       warnedDamage = true
       popup('warning', 'DAMAGE', '車体損傷 危険')
       emit('warning')
+      chatter('damage')
     }
     if (view.damage < 0.6) warnedDamage = false
     if (view.damage >= 1) end('wrecked')
@@ -1244,7 +1311,10 @@ export function createRun(
     // Nitro: taps bank burn time; Shift / B burns while held.
     burst = Math.max(0, burst - dt)
     const holding = racing && controls.nitro && view.nitro > 0
-    if (holding) view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / surge) * dt)
+    if (holding) {
+      view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / surge) * dt)
+      if (view.nitro <= 0) chatter('nitroEmpty')
+    }
     const was = view.boosting
     view.boosting = racing && (burst > 0 || holding)
     if (view.boosting && !was && burst <= 0) {
@@ -1344,6 +1414,7 @@ export function createRun(
       emit(neuro ? 'perfect' : 'snatch', view.combo)
       fling(car, 'cash', neuro ? 3 : 1)
       snatchHint = true
+      chatter('civSkim', car)
       return
     }
     if (gap <= reach.near && rel >= 8) {
@@ -1355,6 +1426,7 @@ export function createRun(
       if (neuro) view.stats.neuro++
       popup(neuro ? 'perfect' : 'near', neuro ? 'ニューロ!' : 'NEAR MISS', undefined, car.id)
       emit(neuro ? 'perfect' : 'near')
+      chatter(neuro ? 'civNeuro' : 'civNear', car)
       return
     }
     if (view.combo > 0) view.comboTime = Math.min(comboWindow(), view.comboTime + tuning.combo.pass)
@@ -1461,6 +1533,7 @@ export function createRun(
             hurt((0.06 + 0.004 * impact) * (view.boosting ? 1.5 : 1), true)
             emit('crash', impact)
           }
+          chatter('civRear', car)
           addHeat(police ? 0.3 : 0.05)
           if (car.role === 'limits' && pack) pack.pressure += tuning.limits.bump
         }
@@ -1492,6 +1565,7 @@ export function createRun(
         if (cop.speed - other.speed > 6) {
           other.speed = Math.max(0, other.speed - 6)
           takedown(cop)
+          if (cop.kind === 'police' && Math.abs(other.s - view.s) < 150) chatter('civCop', other)
           break
         }
         cop.speed = Math.min(cop.speed, other.speed - 1)
@@ -1510,6 +1584,7 @@ export function createRun(
         if (member.met && member.react > 0 && member.speed - other.speed > gangTune.smash) {
           other.speed = Math.max(0, other.speed - 6)
           crush(member, 'SMASHED')
+          if (Math.abs(other.s - view.s) < 150) chatter('civGang', other)
           break
         }
         member.speed = Math.min(member.speed, other.speed - 1)
@@ -1569,6 +1644,7 @@ export function createRun(
       warnedBox = 3
       popup('warning', 'BOXED IN', '包囲されています')
       emit('warning')
+      chatter('reiBoxed')
     }
     if (bust >= 1 && !invincible) end('busted')
   }
@@ -1656,6 +1732,7 @@ export function createRun(
     shielded = true
     popup('bonus', 'BREAKTHROUGH', count ? `追手 ${count} 台を妨害` : '包囲を突破')
     emit('jam')
+    if (count) chatter('reiBreakout')
   }
 
   /** Contact with this car does no harm: a pursuer during a 《突破》 burn */
@@ -1678,6 +1755,7 @@ export function createRun(
       car.jammed = 3
       popup('bonus', 'JAMMED', '追跡車の電子系を妨害', car.id)
       emit('jam')
+      chatter('reiJammed')
       return
     }
     // Nitro, unless a tether was possible a moment ago (a late tap on a phone should not fire nitro).
@@ -1688,6 +1766,7 @@ export function createRun(
     }
     if (view.nitro < tuning.nitro.min) {
       emit('empty')
+      chatter('nitroEmpty')
       return
     }
     const use = Math.min(tuning.nitro.tap, view.nitro)
@@ -1729,15 +1808,19 @@ export function createRun(
     } else if (car.kind === 'truck' && random() < 0.4) {
       car.react = 2
       signal(car, Math.sign(view.x - car.x) || 1, 0.6)
+      chatter('civSwerve', car)
+      return
     } else if (car.kind === 'armored') {
       car.ram = 2
       for (const guard of cars)
         if (guard.active && guard.role === 'escort' && guard.ward === car.id) {
+          chatter('civEscort', guard)
           guard.role = 'pursuit'
           guard.rank = spawned++
           guard.restless = 4
         }
     }
+    chatter('civTether', car)
   }
 
   function release() {
@@ -1824,11 +1907,14 @@ export function createRun(
       popup('jackpot', `JACKPOT +${paid} C`, '紅蓮の輸送車を空にした', car.id)
       emit('jackpot')
       fling(car, 'case', 4)
+      chatter('jackpot')
+      chatter('civEmpty', car)
     } else if (car.gang) emptied(car)
     else {
       popup('bonus', 'EMPTY', undefined, car.id)
       emit('empty')
       if (car.role === 'gold') fling(car, 'case', 2)
+      chatter('civEmpty', car)
     }
     release()
   }
@@ -1860,7 +1946,7 @@ export function createRun(
           const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んで TAP。張り付くほど多く吸える', '何もない所で TAP するとニトロ']
           view.hint = view.s < end ? (hints[tutorial] ?? null) : null
           // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
-          if (view.s > 60 && event.state !== 9) talk('tutorial')
+          if (view.s > 60 && event.state !== 9) chatter('tutorial')
         }
       } else if (kind === 'bikes') {
         if (event.state === 0 && view.s >= start - 330) {
@@ -1873,7 +1959,10 @@ export function createRun(
       } else if (kind === 'fortress') {
         const inside = view.s >= start && view.s <= end
         view.signal = approach(view.signal, inside ? 0 : 1, dt / (inside ? 0.3 : 0.6))
-        if (view.s > start - 250 && view.s < start) talk('tunnel')
+        if (view.s > start - 250 && view.s < start) {
+          chatter('tunnel')
+          if (view.heat >= 1) chatter('reiTunnel')
+        }
         if (event.state === 0 && inside) {
           event.state = 1
           popup('warning', 'NO SIGNAL', 'FORTRESS')
@@ -1883,6 +1972,7 @@ export function createRun(
           popup('bonus', 'SIGNAL RESTORED', 'AR 復帰')
           emit('section')
           view.heat = Math.max(0, view.heat - 1.5)
+          chatter('tunnelOut')
         }
       } else if (kind === 'convoy') {
         if (event.state === 0 && view.s >= start) {
@@ -1893,7 +1983,7 @@ export function createRun(
             escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
             escort(car, 12, lane < course.lanes - 1 ? lane + 1 : lane - 1)
           }
-          talk('convoy')
+          chatter('convoy')
         }
       } else if (kind === 'searchlight') {
         if (view.phase !== 'race' || view.s < start - 10 || view.s > end + 10) continue
@@ -1904,6 +1994,7 @@ export function createRun(
           addHeat(0.6, false)
           popup('warning', 'SEARCHLIGHT', '発見された')
           emit('heat', Math.floor(view.heat))
+          chatter('reiSearchlight')
         })
       } else if (kind === 'limits') {
         // Not while 新星狂走會 is still around: the two gangs never ride at once (design 8.5)
@@ -1926,6 +2017,7 @@ export function createRun(
             car.cash = car.full = 20
             car.pay = 2
             car.limit = tuning.tether.long
+            chatter('goldTruck')
           }
         }
       }
@@ -1944,6 +2036,8 @@ export function createRun(
         if (car.active && car.role === 'traffic' && car.s > line - 300 && car.s < line + 40 && car.s - view.s > 150) car.active = false
       popup('warning', `検問 ${Math.round(line - view.s)}m`, `開いている車線 ${event.lane + 1}`)
       emit('warning')
+      chatter(zone(line).army ? 'roadblockArmy' : 'roadblockAhead')
+      chatter('reiRoadblock')
     }
     const standing = event.state === 1 || (event.state === 2 && view.roadblock?.s === line)
     if (standing) {
@@ -1951,8 +2045,10 @@ export function createRun(
       // Pursuers through a closed lane hit the barricade, also the ones following the player through it.
       for (const car of cars)
         if (car.active && (car.role === 'pursuit' || car.role === 'limits') && car.s >= line - 1 && car.s - car.speed * 0.05 < line && Math.abs(car.x - openX) > event.width / 2)
-          if (car.role === 'limits') crush(car, 'BARRICADE')
-          else takedown(car)
+          if (car.role === 'limits') {
+            crush(car, 'BARRICADE')
+            chatter('limitsBarricade')
+          } else takedown(car)
     }
     if (event.state === 1) {
       if (view.roadblock) view.roadblock.s = line
@@ -1966,9 +2062,12 @@ export function createRun(
           chain(3)
           popup('jackpot', '検問突破!', `+${paid} C`)
           emit('jackpot')
+          chatter('reiRoadblockPassed')
+          chatter('roadblockClear')
         } else if (breakthrough) {
           popup('bonus', '強行突破', 'バリケードを押し通った')
           emit('bump')
+          chatter('reiBarricade')
         } else {
           view.speed = Math.min(view.speed, 10)
           hurt(0.35, true, 'BARRICADE')
@@ -2050,7 +2149,9 @@ export function createRun(
     pack = { event, members, first, head, defeated: 0, pressure: 0, phase: 'approach', age: 0, amount: 0 }
     popup('warning', 'LIMITS 接近', head ? 'STREET GANG — HEAD' : 'STREET GANG')
     emit('limits')
-    talk(head ? 'limitsHead' : 'limits')
+    chatter(head ? 'limitsHead' : 'limits')
+    chatter('limitsCrew')
+    if (cars.some((car) => car.active && car.role === 'pursuit')) chatter('reiGang')
   }
 
   /** The nearest car ahead of a LIMITS member in its path, not counting the pack */
@@ -2256,6 +2357,10 @@ export function createRun(
     popup('takedown', `${label} +${paid} C`, car.gang === 'head' ? 'LIMITS HEAD DOWN' : 'LIMITS DOWN', car.id)
     emit('takedown')
     fling(car, 'cash', 3)
+    if (car.gang === 'head') {
+      chatter('limitsHeadDown')
+      chatter('limitsHeadDownGang')
+    } else chatter('limitsDown')
   }
 
   /** Emptied through a tether: the member drops back with nothing */
@@ -2263,6 +2368,7 @@ export function createRun(
     if (pack && car.job >= 0 && pack.members.includes(car)) pack.defeated++
     if (car.gang === 'head') headDown = true
     car.job = -1
+    chatter(car.gang === 'head' ? 'limitsHeadDown' : 'limitsEmptied')
     popup('jackpot', 'むしり返した!', car.gang === 'head' ? 'LIMITS ヘッドの財布' : 'LIMITS の財布を空にした', car.id)
     emit('jackpot')
     chain(1)
@@ -2322,21 +2428,22 @@ export function createRun(
     p.phase = phase
     p.age = 0
     p.amount = 0
+    hush('limits')
     if (phase === 'crushed') {
       const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
       p.amount = paid
       chain(3)
       gainNitro(0.3)
-      popup('jackpot', 'LIMITS 返り討ち!', `+${paid} C`)
       emit('jackpot')
-      talk('limitsCrushed', false)
+      chatter('limitsCrushedGang')
+      chatter('limitsCrushed')
     } else if (phase === 'shaken') {
       const paid = payout(5 + 3 * p.defeated)
       p.amount = paid
       gainNitro(0.25)
-      popup('bonus', 'SHAKE OFF', `LIMITS を振り切った +${paid} C`)
       emit('checkpoint')
-      talk('limitsShaken', false)
+      chatter('limitsShakenGang')
+      chatter('limitsShaken')
     } else if (phase === 'toll') {
       const held = Math.max(0, view.cash - view.sent)
       const take = Math.min(held, Math.max(gangTune.tollMin, Math.ceil(held * gangTune.toll)))
@@ -2344,14 +2451,13 @@ export function createRun(
       p.amount = take
       if (take <= 0) view.nitro = Math.max(0, view.nitro - 0.3)
       emit('toll')
-      talk('limitsToll', false)
+      chatter(take > 0 ? 'limitsToll' : 'limitsTollNitro')
       // A beating, never the wreck itself: the gang wants the car on the road for next time.
       const beating = Math.min(gangTune.tollDamage + (take > 0 ? 0 : 0.08), Math.max(0, 0.9 - view.damage))
       hurt(beating, true, take > 0 ? `通行料 -${take} C` : 'LIMITS')
     } else {
-      popup('miss', 'LIMITS 離脱', '群れが去っていく')
       emit('roar', 0)
-      talk('limitsBored', false)
+      chatter(p.head && riding(p.head) ? 'limitsBoredHead' : 'limitsBored')
     }
     for (const car of p.members) if (riding(car)) car.job = phase === 'toll' || phase === 'bored' ? -2 : -1
   }
@@ -2387,12 +2493,20 @@ export function createRun(
         left++
         if (car.gang !== 'head') members++
         if (car.job !== 3 && Math.abs(dx) < 10 && Math.abs(car.x - view.x) < 4.4) close++
-        // Horns and roars while on the player.
+        // Horns and roars while on the player, and the taunts that go with them.
         car.honk -= dt
         if (car.met && Math.abs(dx) < 30 && car.honk <= 0 && honkClock <= 0) {
           car.honk = between([2, 4.2])
           honkClock = 0.6
-          emit(random() < 0.7 ? 'honk' : 'roar', clamp((car.x - view.x) / 6, -1, 1))
+          const horn = random() < 0.7
+          emit(horn ? 'honk' : 'roar', clamp((car.x - view.x) / 6, -1, 1))
+          if (horn && p.phase === 'harass' && car.gang !== 'head') chatter('limitsHorn')
+        }
+        if (p.phase === 'harass' && car.met) {
+          // Headlights flashing right behind (Traffic.tsx), leaning in alongside, the brake check ahead
+          if (car.job === 0 && dx > -12 && dx < 0) chatter('limitsPassing')
+          else if (car.job === 1 && car.stage === 1 && Math.abs(dx) < 8) chatter(car.gang === 'head' ? 'limitsHeadSqueeze' : 'limitsSqueeze')
+          else if (car.job === 2 && car.stage === 2) chatter('limitsBrake')
         }
       }
       // The head steps in when its members thin out.
@@ -2401,19 +2515,20 @@ export function createRun(
         head.job = 1
         head.stage = 0
         head.timer = 0.5
-        popup('warning', 'LIMITS HEAD', '金の目が前に出る')
         emit('roar', 0)
-        talk('limitsHeadUp', false)
+        chatter('headUp')
+        chatter('limitsHeadUp')
       }
       if (p.phase === 'approach' && p.members.some((car) => car.met && car.job >= 0)) {
         p.phase = 'harass'
         p.age = 0
         emit('roar', 0)
-        talk('limitsTaunt', false)
+        chatter('limitsTaunt')
       }
       if (p.phase === 'harass') {
         const rise = close ? (gangTune.rise + gangTune.extra * (close - 1)) * (view.boosting ? 0.25 : 1) : -gangTune.fall
         p.pressure = clamp(p.pressure + rise * dt, 0, 1)
+        if (p.pressure > 0.7) chatter('limitsGauge')
         addHeat(gangTune.heat * dt, false)
         if (p.first) view.hint = hints[Math.floor(p.age / 5) % hints.length]
       }
@@ -2525,7 +2640,7 @@ export function createRun(
       lost: false,
     }
     emit('crew')
-    talk('shinsei', false)
+    chatter('shinsei')
     boss('approach', 2.4)
   }
 
@@ -2555,7 +2670,7 @@ export function createRun(
     c.queenSince = run.t
     c.members.push(car)
     emit('roar', -0.6)
-    talk('shinseiQueen', false)
+    chatter('shinseiQueen')
     boss('queen', 1.8)
   }
 
@@ -2780,6 +2895,7 @@ export function createRun(
     view.hint = null
     // Lines about the fight that have not been spoken yet are dropped; the ending's line follows.
     c.queue.length = 0
+    hush('shinsei')
     // Through the wall before キャサリン came: she comes after the player now.
     if (phase === 'breach' && c.queenState === null) spawnQueen()
     if (phase === 'breach') {
@@ -2788,9 +2904,8 @@ export function createRun(
       c.amount = paid
       chain(3)
       gainNitro(0.25)
-      popup('jackpot', '突破!', `狂走會の壁を抜けた +${paid} C`)
       emit('jackpot')
-      talk('shinseiBreach', false)
+      chatter('shinseiBreach')
       boss('breach', 1.2)
     } else if (phase === 'smashed') {
       wallBroken = true
@@ -2799,19 +2914,16 @@ export function createRun(
       c.amount = paid
       chain(3)
       gainNitro(0.3)
-      popup('jackpot', '狂走會 壊滅!', `+${paid} C`)
       emit('jackpot')
-      talk('shinseiSmashed', false)
+      chatter('shinseiSmashed')
       boss('smashed', 1.2)
     } else if (phase === 'wrecked') {
-      popup('crash', 'ボコボコにされた', '狂走會が引き上げる')
       emit('roar', 0)
-      talk('shinseiWrecked', false)
+      chatter('shinseiWrecked')
       boss('wrecked', 0.4)
     } else {
-      popup('miss', '狂走會 撤収', '群れが去っていく')
       emit('call', 0)
-      talk('shinseiGone', false)
+      chatter('shinseiGone')
       boss('gone', 0.4)
     }
     // Passed wall riders drop back; the raiders and ハンス give up; キャサリン keeps at it a little longer after a breach.
@@ -2838,9 +2950,12 @@ export function createRun(
     }
     if (c.queue.length && run.t >= c.queue[0].at && (!c.boss || c.boss.age > 2.2)) {
       const { key } = c.queue.shift()!
-      const lines = bossLines[key]
-      c.boss = { text: lines[Math.floor(random() * lines.length)], age: 0 }
-      if (view.phase === 'race') emit('boss')
+      // His line goes to the comms log; c.boss keeps it for the spacing and the sign's hold.
+      const text = chatter(bossLines[key])
+      if (text) {
+        c.boss = { text, age: 0 }
+        if (view.phase === 'race') emit('boss')
+      }
     }
     const live = c.phase === 'approach' || c.phase === 'rolling'
     let left = 0,
@@ -2885,14 +3000,14 @@ export function createRun(
       queen.job = -2
       queen.blink = 0
       c.queenState = 'gone'
-      talk('shinseiQueenGone', false)
+      chatter('shinseiQueenGone')
     }
     if (live && view.phase === 'race') {
       if (c.phase === 'approach' && wall < crewTune.engage) {
         c.phase = 'rolling'
         c.age = 0
         emit('call', 0)
-        talk('shinseiCall', false)
+        chatter('shinseiCall')
         boss('rolling', 0.3)
       }
       if (c.phase === 'rolling') {
@@ -2905,7 +3020,7 @@ export function createRun(
           hans.side = hans.x > view.x ? 1 : -1
           popup('takedown', '狂戦士 暴走!', 'ハンスが壁を抜けて襲ってくる', hans.id)
           emit('roar', clamp((hans.x - view.x) / 6, -1, 1))
-          talk('shinseiHans', false)
+          chatter('shinseiHans')
           boss('hans', 1.6)
         }
         if (c.queenState === null && c.rolling > crewTune.queenAt) spawnQueen()
@@ -2989,14 +3104,14 @@ export function createRun(
     }
     view.phase = 'countdown'
     view.countdown = tuning.countdown
-    talk('countdown')
+    chatter('countdown')
     emit('count')
   }
 
   function end(reason: Phase) {
     if (run.ended >= 0) return
     release()
-    radioQueue.length = 0
+    feedQueue.length = 0
     run.ended = 0
     endSpeed = view.speed
     view.phase = reason
@@ -3046,15 +3161,16 @@ export function createRun(
     }
     if (reason === 'goal') {
       popup('bonus', 'XYZ', goalCaption(course))
-      talk('goal', false)
+      chatter('goal')
     }
     if (reason === 'wrecked') {
       popup('crash', 'FLATLINE', '大破')
-      talk('wrecked', false)
+      chatter('wrecked')
     }
     if (reason === 'busted') {
       popup('warning', 'BUSTED', '確保')
-      talk('busted', false)
+      chatter('reiBusted')
+      chatter('busted')
     }
     if (reason === 'timeup') popup('warning', 'TIME UP', '時間切れ')
     if (reason !== 'quit') emit(reason as Cue)
@@ -3081,8 +3197,11 @@ export function createRun(
     if (level > lastLevel) {
       popup('warning', `HEAT ${level}`, levelNames[level])
       emit('heat', level)
-      if (level >= 4) talk('heat4')
-    }
+      if (level >= 4) {
+        chatter('heat4')
+        chatter('reiArmored')
+      } else if (level >= 2) chatter('reiHeat')
+    } else if (level === 0 && lastLevel > 0 && spoken.has('reiFirst')) chatter('reiLost')
     lastLevel = level
     const section = course.sectionAt(view.s)
     if (section !== view.section) {
@@ -3090,7 +3209,7 @@ export function createRun(
       popup('section', section.name, section.caption)
       emit('section')
       const line = sectionLines[section.id]
-      if (line) talk(line)
+      if (line) chatter(line)
     }
     // DAK gates: more time, bank the held cash, patch the car.
     while (view.next < checkpoints.length && view.s >= checkpoints[view.next].s) {
@@ -3099,6 +3218,7 @@ export function createRun(
         const paid = payout(5)
         chain(2)
         popup('bonus', 'ギリギリ!', `+${paid} C`)
+        chatter('dakClose')
       }
       view.clock += checkpoint.bonus
       popup('checkpoint', `+${checkpoint.bonus} EXTEND`, 'DAK')
@@ -3106,8 +3226,8 @@ export function createRun(
       if (held > 0) {
         view.sent = view.cash
         popup('bonus', `送金 +${held} C`, 'DAK TRANSFER')
-        talk('dak', false)
-      }
+        chatter('dak')
+      } else chatter('dakTime')
       view.damage = Math.max(0, view.damage - tuning.dakRepair)
       gainNitro(0.1)
       emit('checkpoint')
@@ -3115,6 +3235,8 @@ export function createRun(
     }
     view.checkpoint = checkpoints[view.next]?.s ?? course.length
     view.multiplier = Math.round(multiplier() * 100) / 100
+    if (view.multiplier >= 3) chatter('topMulti')
+    if (view.clock < 10 && view.clock + dt >= 10) chatter('lastSeconds')
     const second = Math.ceil(view.clock)
     if (view.clock < 10 && second !== lastTick) {
       lastTick = second
@@ -3249,11 +3371,16 @@ export function createRun(
     run.t += dt
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()
-    if (view.radio) {
-      view.radio.age += dt
-      if (view.radio.age > tuning.radioLife) view.radio = null
+    // The comms log ages here, so it stops with the run. Stale traffic lines are dropped; the next waiting line goes
+    // on the air once the last one has been up tuning.feed.gap.
+    for (const line of view.feed) line.age += dt
+    while (view.feed.length && view.feed[0].age > tuning.feed.life) view.feed.shift()
+    view.radio = view.feed[view.feed.length - 1] ?? null
+    if (view.phase === 'race') {
+      for (let i = feedQueue.length - 1; i >= 0; i--)
+        if (run.t - feedQueue[i].at > (feedQueue[i].low ? tuning.feed.stale : tuning.feed.wait)) feedQueue.splice(i, 1)
+      if (feedQueue.length && run.t - airedAt >= tuning.feed.gap) air(feedQueue.shift()!)
     }
-    if (radioQueue.length && view.phase === 'race' && (!view.radio || view.radio.age >= tuning.radioHold)) say(radioQueue.shift()!)
     if (view.phase === 'countdown') {
       const before = Math.ceil(view.countdown)
       view.countdown = Math.max(0, view.countdown - dt)
@@ -3263,7 +3390,7 @@ export function createRun(
         popup('section', view.section.name, view.section.caption)
         // A start inside a section (?cannonball=<section>) hears its line here: progress() only speaks on a change.
         const line = sectionLines[view.section.id]
-        if (line) talk(line)
+        if (line) chatter(line)
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {

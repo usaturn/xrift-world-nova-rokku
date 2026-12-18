@@ -4,7 +4,6 @@
 // Original designs and lines for this game; only the names come from the setting. No real flags or crests.
 import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, setFont, shine, white, write, type Pen } from './hudArt'
 import { tagH, tagW } from './hudArt'
-import { boss } from './radio'
 import type { Car, CrewView, Popup } from './types'
 
 /** Union colors: violet on night black with white embroidery; crimson for the head and for ハンス, pink for キャサリン */
@@ -316,50 +315,6 @@ function named(c: Pen, crew: CrewView, t: number, x: number, y: number, w: numbe
   else write(c, '女王 キャサリン  —', x + half + 18, y, size * 0.8, '#ffffff50', 'left', half)
 }
 
-/**
- * The head's plate: a crimson band with his title and name, the crest and his line typed out. `h` tall from `y`.
- * It fades in and out with the line.
- */
-function bossPlate(c: Pen, crew: CrewView, x: number, y: number, w: number, h: number, size: number, compact = false) {
-  const b = crew.boss
-  if (!b) return
-  const a = b.age
-  c.save()
-  c.globalAlpha *= clamp01(a / 0.25) * (1 - clamp01((a - 4.1) / 0.5))
-  const band = c.createLinearGradient(x, 0, x + w, 0)
-  band.addColorStop(0, '#3a0614d8')
-  band.addColorStop(0.6, '#1a0510b8')
-  band.addColorStop(1, '#0b061470')
-  c.fillStyle = band
-  c.fillRect(x, y, w, h)
-  c.fillStyle = crimson
-  c.fillRect(x, y, 6, h)
-  c.fillRect(x, y, w, 2)
-  c.fillRect(x, y + h - 2, w * 0.6, 2)
-  const r = h * 0.36
-  crest(c, x + 14 + r, y + h / 2, r, crimson, pearl)
-  const left = x + 26 + r * 2
-  const shown = Array.from(b.text)
-    .slice(0, Math.ceil(a * 18))
-    .join('')
-  if (compact) {
-    // One line: title and name small on the left, the line large after it.
-    c.fillStyle = crimson
-    c.fillRect(left, y + h / 2 - size * 0.55, size * 1.9, size * 1.1)
-    write(c, '総長', left + size * 0.95, y + h / 2, size * 0.75, white, 'center')
-    embroider(c, boss.name, left + size * 2.2, y + h * 0.3, size * 0.7, pearl, 'left', w * 0.3, 0)
-    embroider(c, '「' + shown + (shown.length < b.text.length ? '▌' : '」'), left + size * 2.2, y + h * 0.68, size * 1.05, white, 'left', x + w - left - size * 2.4, 8)
-  } else {
-    c.fillStyle = crimson
-    c.fillRect(left, y + 12, size * 2.2, size * 1.2)
-    write(c, '総長', left + size * 1.1, y + 12 + size * 0.6, size * 0.8, white, 'center')
-    embroider(c, boss.name, left + size * 2.5, y + 12 + size * 0.62, size, pearl, 'left', x + w - left - size * 2.7, 4)
-    write(c, 'SHINSEI KYOSOKAI  HEAD', left, y + 12 + size * 1.75, size * 0.5, crimson + 'cc')
-    embroider(c, '「' + shown + (shown.length < b.text.length ? '▌' : '」'), left - 6, y + h - size * 0.95, size * 1.15, white, 'left', x + w - left - 4, 10)
-  }
-  c.restore()
-}
-
 /** The header shared by the card and the strip: crest and the union's name */
 function header(c: Pen, x: number, y: number, size: number, max: number) {
   crest(c, x + size * 0.62, y, size * 0.62, violet)
@@ -367,9 +322,9 @@ function header(c: Pen, x: number, y: number, size: number, max: number) {
 }
 
 /**
- * The sign for the PC right column (512×560), under the wallet and the multiplier: the crest and the union's name
- * with the wall's pips, the headline, the small lines, the named riders and, while rolling, the damage gauge; then
- * the head's plate while he speaks. It unrolls downward and only uses the height it needs.
+ * The sign for the PC right column (512×380), under the wallet and the multiplier: the crest and the union's name
+ * with the wall's pips, the headline, the small lines, the named riders and, while rolling, the damage gauge. The
+ * head's lines go to the comms log. It unrolls downward and only uses the height it needs.
  */
 export function paintCrewSign(c: Pen, crew: CrewView, t: number) {
   const w = c.canvas.width
@@ -388,15 +343,14 @@ export function paintCrewSign(c: Pen, crew: CrewView, t: number) {
   if (live) y += 44
   const gaugeY = y
   if (rolling) y += 74
-  const plateY = y + 6
-  const h = crew.boss ? plateY + 132 : y + 4
+  const h = y + 4
   const open = ease(a / 0.3)
   c.save()
   c.globalAlpha = live && a < 0.35 && Math.floor(a * 40) % 2 === 0 ? 0.4 : 1
   c.beginPath()
   c.rect(0, 0, w, live ? h * open : h)
   c.clip()
-  const body = crew.boss ? plateY - 4 : h
+  const body = h
   c.fillStyle = veil
   c.fillRect(0, 10, w, body - 20)
   c.fillStyle = violet + '66'
@@ -417,13 +371,12 @@ export function paintCrewSign(c: Pen, crew: CrewView, t: number) {
   lines.forEach((line, i) => shine(c, line, w / 2, 190 + i * 30, 23, white, 'center', w - 36, 0))
   if (live) named(c, crew, t, 20, namedY, w - 40, 20)
   if (rolling) harmGauge(c, crew, t, 22, gaugeY + 16, w - 44, 21)
-  bossPlate(c, crew, 0, plateY, w, 126, 26)
   c.restore()
 }
 
 /**
- * The same sign as one wide strip (1024×300) for phones: crest and headline over the small line, the wall's pips
- * on the right, the damage gauge along the bottom while rolling, and the head's plate under it while he speaks.
+ * The same sign as one wide strip (1024×200) for phones: crest and headline over the small line, the wall's pips
+ * on the right, the damage gauge along the bottom while rolling.
  */
 export function paintCrewBanner(c: Pen, crew: CrewView, t: number) {
   const w = c.canvas.width,
@@ -459,5 +412,4 @@ export function paintCrewBanner(c: Pen, crew: CrewView, t: number) {
   if (live && !chase) wallPips(c, crew, w - 24, 44, 1)
   if (rolling) harmGauge(c, crew, t, 150, 136, w - 150 - 26, 22)
   c.restore()
-  bossPlate(c, crew, 0, top + 4, w, h - top - 8, 34, true)
 }
