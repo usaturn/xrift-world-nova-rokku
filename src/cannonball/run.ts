@@ -497,8 +497,11 @@ export type Run = {
   loot: Loot[]
   begin(): void
   tick(dt: number, controls: Controls): void
-  /** Tap / click / trigger: skip the result, tether, jam or nitro (spec 2.8); while paused, only resume */
-  action(): void
+  /**
+   * Tap / click / trigger: skip the result, tether, jam or nitro (spec 2.8); while paused, only resume.
+   * `nitro: false` (a PC click: nitro is Shift there) leaves out the nitro, its MISS and its empty sound
+   */
+  action(nitro?: boolean): void
   /**
    * Added by pause: the run stands still (PC Space, or the tab hidden). tick() and action() do nothing else while it
    * lasts, so the clock, the countdown, the AI, the popups and the comms log all wait. Mirrored on view.paused
@@ -1369,6 +1372,8 @@ export function createRun(
     burst = Math.max(0, burst - dt)
     const holding = racing && controls.nitro && view.nitro > 0
     if (holding) {
+      // The practice's nitro step is done with Shift / B as with a tap
+      if (tutorial === 2) tutorial = 3
       view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / surge) * dt)
       if (view.nitro <= 0) chatter('nitroEmpty')
     }
@@ -1811,7 +1816,7 @@ export function createRun(
     return true
   }
 
-  function action() {
+  function action(nitro = true) {
     // While paused the action only resumes: the same tap must not also fire nitro or miss a tether.
     if (run.paused) return togglePause()
     // Behind a cut's veil it does nothing: taps held through it must not fire a tether or nitro on resuming.
@@ -1833,6 +1838,8 @@ export function createRun(
       chatter('reiJammed')
       return
     }
+    // A PC click never fires nitro (Shift does), and so never shows MISS or plays the empty sound either.
+    if (!nitro) return
     // Nitro, unless a tether was possible a moment ago (a late tap on a phone should not fire nitro).
     if (run.t - lastTetherable < tuning.tether.miss) {
       popup('miss', 'MISS')
@@ -2021,7 +2028,7 @@ export function createRun(
           if (tutorial === 0 && (snatchHint || view.s > 520)) tutorial = 1
           if (tutorial === 1 && view.s > 980) tutorial = 2
           if (tutorial === 2 && view.s > end) tutorial = 3
-          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んで TAP。張り付くほど多く吸える', '何もない所で TAP するとニトロ']
+          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んで TAP。張り付くほど多く吸える', 'Shift／何もない所で TAP でニトロ']
           view.hint = view.s < end ? (hints[tutorial] ?? null) : null
           // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
           if (view.s > 60 && event.state !== 9) chatter('tutorial')

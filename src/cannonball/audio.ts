@@ -117,6 +117,23 @@ const finalFrom = marks.undersea[0]
 const gearTop = [0, 26, 40, 52, 64, tuning.boost + 6]
 
 type Track = 'run' | 'final'
+/** The decoded loops, kept for the session: a later run, or a graph built again, starts the music at once */
+const loops = new Map<string, Promise<AudioBuffer>>()
+function loadLoop(url: string) {
+  let loading = loops.get(url)
+  if (!loading) {
+    loading = new Promise<AudioBuffer>((resolve, reject) => new AudioLoader().load(url, resolve, undefined, reject))
+    loops.set(url, loading)
+    // Said once per failure, and forgotten so the next run tries again
+    loading.catch((error: unknown) => {
+      loops.delete(url)
+      console.warn('疾風（カゼ）になれ の BGM を読み込めませんでした', url, error)
+    })
+  }
+  return loading
+}
+/** Seconds between attempts to resume a suspended context (refused attempts only stay pending) */
+const wakeEvery = 1
 type Voices = {
   ctx: AudioContext
   out: GainNode
@@ -147,16 +164,22 @@ export function useDriveAudio(enabled: boolean) {
       combo: 0,
       /** Added by pause: the run is paused, so everything is silent and the music waits */
       held: false,
+      /** performance.now() of the last resume attempt */
+      woke: -Infinity,
     }),
     [],
   )
+  // The graph follows the context and the output themselves, not the getters' identities: a platform that hands
+  // out new getters on each render must not tear the music down and restart it every time.
+  const context = enabled ? getContext() : null
+  const destination = enabled ? getDestination() : null
 
   useEffect(() => {
-    if (!enabled) return
-    const ctx = getContext()
+    if (!context || !destination) return
+    const ctx = context
     const out = ctx.createGain()
     out.gain.value = 1
-    out.connect(getDestination())
+    out.connect(destination)
     const started = new Set<AudioScheduledSourceNode>()
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
     const data = noise.getChannelData(0)
@@ -260,23 +283,25 @@ export function useDriveAudio(enabled: boolean) {
       started,
     }
     box.voices = voices
+    // Development: the music's state for browser checks (cannonballAudio.voices.music.run.source, .voices.ctx.state)
+    const dev = window as unknown as { cannonballAudio?: typeof box }
+    if (import.meta.env.DEV) dev.cannonballAudio = box
+    wake(voices, box)
     let active = true
-    const loader = new AudioLoader()
     for (const name of ['run', 'final'] as const)
-      loader.load(
-        baseUrl + 'cannonball/' + name + '.mp3',
+      loadLoop(baseUrl + 'cannonball/' + name + '.mp3').then(
         (buffer) => {
           if (!active) return
           voices.music[name].buffer = buffer
           // Loaded after the start: join in from here.
           if (box.playing && !box.held) startTrack(voices, name, name === box.track ? musicLevel : 0)
         },
-        undefined,
-        // A missing or broken file only means no music.
+        // A missing or broken file only means no music (loadLoop says so in the console).
         () => undefined,
       )
     return () => {
       active = false
+      if (import.meta.env.DEV && dev.cannonballAudio === box) delete dev.cannonballAudio
       box.voices = null
       box.held = false
       for (const node of started) {
@@ -290,12 +315,13 @@ export function useDriveAudio(enabled: boolean) {
       started.clear()
       out.disconnect()
     }
-  }, [enabled, getContext, getDestination, baseUrl, box])
+  }, [context, destination, baseUrl, box])
 
   const cue = useCallback(
     (name: Cue, strength?: number) => {
       const voices = box.voices
       if (!voices) return
+      wake(voices, box)
       const { ctx, out, started } = voices
       const t0 = ctx.currentTime
       const bus = voices.bus.gain.gain
@@ -607,6 +633,13 @@ export function useDriveAudio(enabled: boolean) {
             g.setTargetAtTime(name === track ? musicLevel : 0, t, 0.5)
           }
       }
+      // The music plays from the countdown to the ending whatever start was lost (a count cue before the graph
+      // existed, a graph built again, a loop stopped from outside); the endings set playing back to false.
+      if (!box.playing && !ended && (view.phase === 'countdown' || view.phase === 'race')) box.playing = true
+      if (box.playing && !box.held) {
+        wake(voices, box)
+        for (const name of ['run', 'final'] as const) startTrack(voices, name, name === box.track ? musicLevel : 0)
+      }
       // Ducking: low clock, result screen; the tunnel muffles the music.
       const duck = ended ? 0.4 : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
       if (duck !== box.duck) {
@@ -626,6 +659,7 @@ export function useDriveAudio(enabled: boolean) {
       const voices = box.voices
       if (!voices || paused === box.held) return
       box.held = paused
+      if (!paused) wake(voices, box)
       const { ctx, out } = voices
       const t = ctx.currentTime
       out.gain.cancelScheduledValues(t)
@@ -667,7 +701,24 @@ function startTrack(voices: Voices, name: Track, level: number, offset = 0) {
   track.gain.gain.cancelScheduledValues(voices.ctx.currentTime)
   track.gain.gain.setTargetAtTime(level, voices.ctx.currentTime, 0.3)
   voices.started.add(source)
+  // Stopped by anything but the pause (which clears the source itself): the next update starts it again.
+  source.onended = () => {
+    if (track.source !== source) return
+    track.source = null
+    voices.started.delete(source)
+  }
   source.start(0, offset)
   track.at = voices.ctx.currentTime - offset
   track.source = source
+}
+
+/** Ask a suspended shared context to run (created before any gesture, or on Safari). Only resume: the shared
+ *  context is never suspended or closed here. At most once every `wakeEvery` seconds. */
+function wake(voices: Voices, box: { woke: number }) {
+  const { ctx } = voices
+  if (ctx.state === 'running' || ctx.state === 'closed') return
+  const now = performance.now()
+  if (now - box.woke < wakeEvery * 1000) return
+  box.woke = now
+  ctx.resume().catch(() => undefined)
 }
