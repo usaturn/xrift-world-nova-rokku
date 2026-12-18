@@ -117,13 +117,13 @@ export const tuning = {
   scan: { ahead: 120, behind: 10, side: 9.5, rate: 0.67, gaze: 2.5, drone: 0.5 },
   gazeCone: (15 * Math.PI) / 180,
   lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
-  combo: { window: 4, late: 3.5, dance: 6, pass: 0.3 },
+  combo: { window: 4, late: 3.5, judgment: 6, pass: 0.3 },
   tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
   nitro: { start: 0.5, tap: 0.3, burn: 1.5, bank: 3, min: 0.15, hold: 0.34, slipstream: 0.08 },
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
   heatHold: 4,
   heatDecay: 0.08,
-  /** Skim gap with the finisher star, or with the dance star while boosting */
+  /** Skim gap in 《神の御言葉》, or in 《天罰》 while boosting */
   wideSkim: 2.4,
   /** Scales every payout. Lower it if the shared bank fills too fast (spec 2.16) */
   payoutScale: 1,
@@ -214,6 +214,10 @@ export const tuning = {
 /** Kept for the renderers: top speeds in m/s */
 export const topSpeed = tuning.full
 export const boostSpeed = tuning.boost
+/** 《脱出》: nitro burns twice as long and adds twice the speed over full throttle, reached in the same time */
+export const nitroSurge = (mode: StarMode) => (mode === 'escape' ? 2 : 1)
+/** m/s: the speed nitro drives toward on an undamaged car */
+export const boostTop = (mode: StarMode) => tuning.full + nitroSurge(mode) * (tuning.boost - tuning.full)
 
 type KindSpec = {
   /** m/s range before the section's pace */
@@ -481,6 +485,10 @@ export function createRun(
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
   const invincible = mode === 'invincible'
+  const surge = nitroSurge(mode)
+  const nitroTop = boostTop(mode)
+  // 《突破》: nitro fired while boxed in jams the pursuers around (breakout), and closed lanes do no harm (roadblock).
+  const breakthrough = mode === 'breakthrough'
   const checkpoints = course.checkpoints
   const garage = course.garage
 
@@ -594,6 +602,7 @@ export function createRun(
   let lootId = 0
   let spawned = 0
   let burst = 0 // seconds of nitro banked from taps
+  let shielded = false // 《突破》: this burn began boxed in, so pursuers' contact does no harm until it ends
   let invulnerable = 0
   let scrapeCue = 0
   let walled = 0 // seconds of continuous wall contact
@@ -715,7 +724,7 @@ export function createRun(
   }
 
   function comboWindow() {
-    if (mode === 'dance') return tuning.combo.dance
+    if (mode === 'judgment') return tuning.combo.judgment
     return view.s >= (course.sections.find((section) => section.id === 'temple')?.start ?? Infinity)
       ? tuning.combo.late
       : tuning.combo.window
@@ -1153,13 +1162,15 @@ export function createRun(
     // Nitro: taps bank burn time; Shift / B burns while held.
     burst = Math.max(0, burst - dt)
     const holding = racing && controls.nitro && view.nitro > 0
-    if (holding) view.nitro = Math.max(0, view.nitro - tuning.nitro.hold * dt)
+    if (holding) view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / surge) * dt)
     const was = view.boosting
     view.boosting = racing && (burst > 0 || holding)
     if (view.boosting && !was && burst <= 0) {
       popup('nitro', 'NITRO')
       emit('nitro')
+      breakout()
     }
+    if (!view.boosting) shielded = false
     const slow = 1 - tuning.damageSlow * view.damage
     run.car.braking = forward < -0.3 || run.ended >= 0
     if (run.ended >= 0) {
@@ -1170,9 +1181,11 @@ export function createRun(
       if (view.phase === 'wrecked' && run.ended < 1.5) run.car.spin += dt * 7 * (1 - run.ended / 1.5)
     } else if (!racing) view.speed = 0
     else if (view.boosting) {
-      const limit = tuning.boost * slow
+      const limit = nitroTop * slow
       view.speed =
-        view.speed > limit ? Math.max(limit, view.speed - tuning.overspeed * dt) : Math.min(limit, view.speed + tuning.boostAccel * dt)
+        view.speed > limit
+          ? Math.max(limit, view.speed - tuning.overspeed * dt)
+          : Math.min(limit, view.speed + tuning.boostAccel * surge * dt)
     } else if (forward < -0.3) view.speed = Math.max(0, view.speed - tuning.brake * dt)
     else {
       const vt = (forward > 0.3 ? tuning.full : tuning.cruise) * slow
@@ -1230,8 +1243,8 @@ export function createRun(
     if (gap < 4) emit('pass', Math.sign(dy) * clamp(1 - gap / 4, 0.1, 1))
     if (car.touched < 1 || gap < -0.05) return
     const boosting = view.boosting
-    const wide = mode === 'finisher' || (mode === 'dance' && boosting)
-    const scanned = car.scan >= 1 || (mode === 'dance' && boosting)
+    const wide = mode === 'oracle' || (mode === 'judgment' && boosting)
+    const scanned = car.scan >= 1 || (mode === 'judgment' && boosting)
     const skim = kinds[car.kind].skim
     if (scanned && car.cash > 0 && skim > 0 && !car.skimmed && gap <= (wide ? tuning.wideSkim : reach.skim) && rel >= 4) {
       const neuro = gap <= reach.neuro
@@ -1239,7 +1252,7 @@ export function createRun(
       car.cash -= take
       car.skimmed = true
       car.hit = 0
-      const paid = payout(take, (neuro ? (mode === 'finisher' ? 3 : 2) : 1) * car.pay, 1)
+      const paid = payout(take, (neuro ? (mode === 'oracle' ? 3 : 2) : 1) * car.pay, 1)
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
@@ -1319,12 +1332,15 @@ export function createRun(
           invulnerable = 0.4
           if (car.tier === 1 && car.role === 'pursuit') {
             view.speed *= 0.85
-            hurt(0.12, true, 'RAM')
-            emit('crash', 20)
+            if (spared(car)) emit('bump')
+            else {
+              hurt(0.12, true, 'RAM')
+              emit('crash', 20)
+            }
           } else {
             view.speed *= 0.93
             view.comboTime = Math.max(0, view.comboTime - 1)
-            hurt(car.role === 'limits' || car.role === 'shinsei' ? 0.02 : 0.04, false)
+            if (!spared(car)) hurt(car.role === 'limits' || car.role === 'shinsei' ? 0.02 : 0.04, false)
             emit('bump')
           }
           if (playerPushed) addHeat(police ? 0.3 : 0.05)
@@ -1358,8 +1374,11 @@ export function createRun(
         if (view.tether) release()
         if (invulnerable <= 0 && racing) {
           invulnerable = 0.6
-          hurt((0.06 + 0.004 * impact) * (view.boosting ? 1.5 : 1), true)
-          emit('crash', impact)
+          if (spared(car)) emit('bump')
+          else {
+            hurt((0.06 + 0.004 * impact) * (view.boosting ? 1.5 : 1), true)
+            emit('crash', impact)
+          }
           addHeat(police ? 0.3 : 0.05)
           if (car.role === 'limits' && pack) pack.pressure += tuning.limits.bump
         }
@@ -1374,7 +1393,7 @@ export function createRun(
         car.speed = Math.min(car.speed, view.speed - 6)
         if (invulnerable <= 0 && racing) {
           invulnerable = 0.4
-          hurt(0.03, false)
+          if (!spared(car)) hurt(0.03, false)
           emit('bump')
         }
       }
@@ -1464,7 +1483,7 @@ export function createRun(
     }
     view.bust = bust
     warnedBox -= dt
-    if (bust > 0.45 && warnedBox <= 0) {
+    if (boxed() && warnedBox <= 0) {
       warnedBox = 3
       popup('warning', 'BOXED IN', '包囲されています')
       emit('warning')
@@ -1532,8 +1551,34 @@ export function createRun(
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
     if (view.phase !== 'race') return 'none'
     if (tetherable()) return 'tether'
-    if (jammable()) return 'jam'
+    // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
+    if (jammable() && !(breakthrough && boxed())) return 'jam'
     return 'nitro'
+  }
+
+  /** The BOXED IN warning's threshold */
+  function boxed() {
+    return view.bust > 0.45
+  }
+
+  /** 《突破》: nitro fired while boxed in jams every pursuer nearby, and spares the car their contact for this burn */
+  function breakout() {
+    if (!breakthrough || !boxed()) return
+    let count = 0
+    for (const car of cars)
+      if (car.active && car.role === 'pursuit' && Math.hypot(car.s - view.s, car.x - view.x) <= 12) {
+        car.threat = 0
+        car.jammed = 3
+        count++
+      }
+    shielded = true
+    popup('bonus', 'BREAKTHROUGH', count ? `追手 ${count} 台を妨害` : '包囲を突破')
+    emit('jam')
+  }
+
+  /** Contact with this car does no harm: a pursuer during a 《突破》 burn */
+  function spared(car: Vehicle) {
+    return shielded && car.role === 'pursuit'
   }
 
   function action() {
@@ -1565,12 +1610,13 @@ export function createRun(
     }
     const use = Math.min(tuning.nitro.tap, view.nitro)
     view.nitro -= use
-    burst = Math.min(tuning.nitro.bank, burst + (tuning.nitro.burn * use) / tuning.nitro.tap)
+    burst = Math.min(tuning.nitro.bank * surge, burst + (tuning.nitro.burn * surge * use) / tuning.nitro.tap)
     if (!view.boosting) {
       popup('nitro', 'NITRO')
       emit('nitro')
       view.boosting = true
     }
+    breakout()
     if (tutorial === 2) tutorial = 3
   }
 
@@ -1661,10 +1707,10 @@ export function createRun(
     const aligned = Math.abs(dx) <= 3
     const neuro = aligned && gap <= reach.neuro
     let rate: number
-    if (car.kind === 'armored') rate = mode === 'finisher' || gap <= 1 ? 8 : 2
+    if (car.kind === 'armored') rate = mode === 'oracle' || gap <= 1 ? 8 : 2
     else rate = kinds[car.kind].drain * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
     if (car.role === 'gold') rate = 8 * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
-    if (neuro) rate *= mode === 'finisher' ? 3 : 2
+    if (neuro) rate *= mode === 'oracle' ? 3 : 2
     tether.neuro = neuro
     if (neuro && !neuroShown) {
       neuroShown = true
@@ -1836,6 +1882,9 @@ export function createRun(
           chain(3)
           popup('jackpot', '検問突破!', `+${paid} C`)
           emit('jackpot')
+        } else if (breakthrough) {
+          popup('bonus', '強行突破', 'バリケードを押し通った')
+          emit('bump')
         } else {
           view.speed = Math.min(view.speed, 10)
           hurt(0.35, true, 'BARRICADE')

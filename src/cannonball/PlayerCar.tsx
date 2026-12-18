@@ -143,10 +143,10 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
         sparks.current.position.set(Math.sign(view.x) * (player.width / 2 + 0.05), 0.35, -1.2 + Math.random() * 0.8)
         sparks.current.scale.setScalar(0.4 + Math.random() * 0.8)
       }
-      // Wind streaks flow past at road speed; they fade in above ~140 km/h.
+      // Wind streaks flow past at road speed; they fade in above ~140 km/h. 《脱出》's nitro goes past boostSpeed.
       const mesh = wind.current
       if (mesh) {
-        const rush = Math.max(0, (view.speed - 38) / (boostSpeed - 38))
+        const rush = Math.min(1, Math.max(0, (view.speed - 38) / (boostSpeed - 38)))
         mesh.visible = rush > 0.02
         ;(mesh.material as T.MeshBasicMaterial).opacity = Math.min(0.55, rush * 0.5 + (view.boosting ? 0.2 : 0))
         for (let i = 0; i < streaks; i++) {

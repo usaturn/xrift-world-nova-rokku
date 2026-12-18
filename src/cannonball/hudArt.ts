@@ -18,6 +18,7 @@ import {
   type RunView,
 } from './types'
 import { drawRouteMap } from './routeMap'
+import { boostTop } from './run'
 
 export type Pen = CanvasRenderingContext2D
 export type Layout = 'pc' | 'landscape' | 'portrait' | 'dash' | 'banner'
@@ -735,7 +736,8 @@ function radio(c: Pen, x: number, y: number, w: number, view: RunView, size = 17
 /** Speed and tachometer arc; nitro (3 cells, aqua while burning) and body arcs on either side */
 function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, t: number, tone: string, side = true) {
   const kmh = Math.max(0, view.speed * 3.6)
-  const top = Math.max(view.maxSpeed, 86) * 3.6
+  // The dial ends at the nitro's top speed (《脱出》 goes further).
+  const top = Math.max(view.maxSpeed, boostTop(view.mode)) * 3.6
   const a0 = Math.PI * 1.13,
     a1 = Math.PI * 1.87
   const back = c.createRadialGradient(cx, cy, R * 0.2, cx, cy, R + 34)

@@ -113,7 +113,7 @@ export function createNight(
     kills: 0,
     bank,
     invincible,
-    guaranteedSpecial: mode === 'invincible' ? undefined : mode,
+    guaranteedSpecial: mode === 'finisher' || mode === 'dance' ? mode : undefined,
     special: null as { kind: Special; time: number; x: number; z: number; yaw: number } | null,
     shield: 0,
     exitHold: 0,

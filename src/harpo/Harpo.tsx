@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
-import { starCount, starMode, type Guard, type StarMode } from '../stars'
+import { cannonballRules, deadSignalRules, starCount, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
@@ -29,6 +29,8 @@ export type Game = {
   guide: readonly GuideSection[]
   /** Whose stars make this game invincible */
   guard: Guard
+  /** The game's other star modes: which stars must be lit, and nothing else */
+  modes: readonly StarRule[]
   art: string
   /** Where the run starts. Omit when the game places the player itself (Cannonball seats them in a car) */
   start?: TeleportDestination
@@ -47,6 +49,7 @@ const games: Game[] = [
     guide: deadSignalGuide,
     // Decided with the owner: all of Amadeus's stars, whatever else is lit.
     guard: { artist: 'アマデウス', only: false, tint: '#ff4a73' },
+    modes: deadSignalRules,
     start: { position: [1, 0.01, harpoZ], yaw: 180 },
     Play: DeadSignal,
   },
@@ -59,6 +62,7 @@ const games: Game[] = [
     guide: cannonballGuide,
     // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.
     guard: { artist: 'ジェニファー・ロックウェル', only: true, tint: '#46c8ff' },
+    modes: cannonballRules,
     away: true,
     Play: Cannonball,
   },
@@ -77,7 +81,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const [selected, select] = useState(firstGame)
   const game = games[selected]
   // Only the stars at the start count. A change during play applies to the next run.
-  const mode = starMode(lit, game.guard)
+  const mode = starMode(lit, game.guard, game.modes)
   const [run, play] = useState<{ mode: StarMode } | null>(null)
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {

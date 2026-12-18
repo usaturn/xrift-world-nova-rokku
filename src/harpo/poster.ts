@@ -1,4 +1,4 @@
-import type { StarMode } from '../stars'
+import type { CannonballMode, StarMode } from '../stars'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
@@ -10,17 +10,26 @@ import { howtoButton, paintSelector, type Picture } from './howto'
 /** Progress towards the selected game's invincible mode: the guard artist and their lit stars */
 export type GuardProgress = { name: string; count: number; total: number }
 
-/** Poster lines while a star mode is active, per game (DEAD SIGNAL keeps its own hints) */
-const cannonballModes: Record<'invincible' | 'finisher' | 'dance', string> = {
-  invincible: 'ジェニファーの加護 ── 大破も確保もされない',
-  finisher: '《とどめの一撃》: ニューロ ×3・輸送車を一気に吸う',
-  dance: '《死の舞踏》: コンボ 6 秒・ニトロ中は広くかすめ取る',
+/** CANNONBALL's star modes on the poster: the name on the band, its colour, and the line under START */
+const cannonballModes: Record<CannonballMode, { title: string; color: string; line: string }> = {
+  oracle: { title: '《神の御言葉》', color: '#ffd76e', line: '《神の御言葉》: ニューロ ×3・輸送車を一気に吸う' },
+  judgment: { title: '《天罰》', color: '#ffa5e2', line: '《天罰》: コンボ 6 秒・ニトロ中は広くかすめ取る' },
+  escape: { title: '《脱出》', color: '#7ff4ff', line: '《脱出》: ニトロの持続と速さが 2 倍' },
+  breakthrough: { title: '《突破》', color: '#ffb36b', line: '《突破》: 包囲をニトロで突破・検問でも傷まない' },
 }
+const isCannonball = (mode: StarMode): mode is CannonballMode => !!mode && mode in cannonballModes
 
 function modeLine(game: Game, mode: StarMode) {
   if (!mode) return game.instructions
-  if (game.id === 'cannonball') return cannonballModes[mode]
-  return mode === 'invincible' ? '攻撃を無効化  /  下を向いて攻撃操作で終了' : specialHint(mode) + ' が発動'
+  if (mode === 'invincible')
+    return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
+  return isCannonball(mode) ? cannonballModes[mode].line : specialHint(mode) + ' が発動'
+}
+
+/** The band's mode name and colour */
+function modeTitle(mode: Exclude<StarMode, 'invincible' | undefined>) {
+  if (isCannonball(mode)) return cannonballModes[mode]
+  return { title: specialTitles[mode], color: mode === 'finisher' ? '#ffd76e' : '#ffa5e2' }
 }
 
 const ivory = '#fff1ce',
@@ -143,7 +152,7 @@ export function paintPoster(
   c.restore()
   paintSelector(c, games, arts, selected, portrait)
   const unlocked = mode === 'invincible'
-  const special = mode === 'invincible' ? undefined : mode
+  const special = mode && mode !== 'invincible' ? modeTitle(mode) : undefined
   const left = portrait ? 500 : 60
   const width = portrait ? 600 : 770
   const howto = howtoButton(portrait)
@@ -162,8 +171,8 @@ export function paintPoster(
   c.restore()
   const space = width - titleW - 24
   plate(c, left + titleW + 24, barY - barH / 2, space, barH, '#180b20ed')
-  const color = mode === 'finisher' ? '#ffd76e' : '#ffa5e2'
-  if (mode) text(c, unlocked ? '∞ 無敵モード' : specialTitles[special!], left + width - space / 2, barY, unlocked ? 46 : 38, color, space - 14, true)
+  const color = special?.color ?? '#ffa5e2'
+  if (mode) text(c, special?.title ?? '∞ 無敵モード', left + width - space / 2, barY, unlocked ? 46 : 38, color, space - 14, true)
   else {
     // The guard's name on top, the lit count below: long names stay legible. Every guard star lit
     // without a mode means the game wants them alone.

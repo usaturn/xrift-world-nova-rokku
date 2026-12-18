@@ -40,21 +40,49 @@ export const artistIndex = (name: Artist) => artists.findIndex((artist) => artis
  */
 export type Guard = { artist: Artist; only: boolean; tint: string }
 
-const blueberryStars = starsOf('ブルーベリー')
-const amadeusStars = starsOf('アマデウス')
-const quincyStars = starsOf('クインシー・ジョーンズ')
+/** DEAD SIGNAL's modes: 《とどめの一撃》 and 《死の舞踏》 */
+export type DeadSignalMode = 'finisher' | 'dance'
+/** CANNONBALL's modes: 《神の御言葉》, 《天罰》, 《脱出》 and 《突破》 */
+export type CannonballMode = 'oracle' | 'judgment' | 'escape' | 'breakthrough'
+export type StarMode = 'invincible' | DeadSignalMode | CannonballMode | undefined
 
-export type StarMode = 'invincible' | 'dance' | 'finisher' | undefined
+/** A mode besides invincibility: exactly this many stars of each listed artist lit, and no other star */
+export type StarRule<M extends DeadSignalMode | CannonballMode = DeadSignalMode | CannonballMode> = {
+  mode: M
+  needs: readonly (readonly [Artist, number])[]
+}
+
+const alone = <M extends CannonballMode>(mode: M, artist: Artist): StarRule<M> => ({ mode, needs: [[artist, starTotal(artist)]] })
+
+// Each game has its own combinations; one game's stars do nothing in the other.
+export const deadSignalRules: readonly StarRule<DeadSignalMode>[] = [
+  { mode: 'finisher', needs: [['ブルーベリー', starTotal('ブルーベリー')]] },
+  {
+    mode: 'dance',
+    needs: [
+      ['アマデウス', 1],
+      ['クインシー・ジョーンズ', 1],
+    ],
+  },
+]
+// Decided with the owner: all of one artist's stars and nothing else. Blueberry's stars give no mode here.
+export const cannonballRules: readonly StarRule<CannonballMode>[] = [
+  alone('oracle', 'アマデウス'),
+  alone('judgment', 'アイリーン・タミヤ'),
+  alone('escape', 'クインシー・ジョーンズ'),
+  alone('breakthrough', '結城あや'),
+]
+
+const matches = (lit: ReadonlySet<number>, { needs }: StarRule) =>
+  needs.every(([artist, count]) => count > 0 && starCount(lit, artist) === count) &&
+  lit.size === needs.reduce((sum, [, count]) => sum + count, 0)
 
 // The game's guard stars decide invincibility. The other modes need exactly their own stars lit.
-export function starMode(lit: ReadonlySet<number>, guard: Guard): StarMode {
+export function starMode(lit: ReadonlySet<number>, guard: Guard, rules: readonly StarRule[]): StarMode {
   const total = starTotal(guard.artist)
   const own = starCount(lit, guard.artist)
   if (total > 0 && own === total && (!guard.only || lit.size === own)) return 'invincible'
-  const blueberry = litIn(lit, blueberryStars)
-  if (blueberry > 0 && blueberry === blueberryStars.length && lit.size === blueberry) return 'finisher'
-  if (litIn(lit, amadeusStars) === 1 && litIn(lit, quincyStars) === 1 && lit.size === 2) return 'dance'
-  return undefined
+  return rules.find((rule) => matches(lit, rule))?.mode
 }
 
 type Feet = { x: number; y: number; z: number }

@@ -13,11 +13,20 @@ import {
   slashTime,
 } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
-import { stars, starCount, starTotal, lightStars, starMode as modeFor, starSize } from '../src/stars.ts'
+import {
+  stars,
+  starCount,
+  starTotal,
+  lightStars,
+  starMode as modeFor,
+  starSize,
+  deadSignalRules,
+  cannonballRules,
+} from '../src/stars.ts'
 
 // DEAD SIGNAL's guard: all of Amadeus's stars, whatever else is lit
 const deadSignalGuard = { artist: 'アマデウス', only: false, tint: '#ff4a73' }
-const starMode = (lit) => modeFor(lit, deadSignalGuard)
+const starMode = (lit) => modeFor(lit, deadSignalGuard, deadSignalRules)
 const guardCount = (lit) => starCount(lit, deadSignalGuard.artist)
 const guardTotal = starTotal(deadSignalGuard.artist)
 import { streets } from '../src/harpo/streets.ts'
@@ -342,6 +351,19 @@ test('only the exact pavement combinations grant a guaranteed weapon effect', ()
   assert.equal(mode(amadeus[0], amadeus[1]), undefined)
   assert.equal(mode(amadeus[0], quincy[0], berries[0]), undefined)
   assert.equal(mode(amadeus[0], quincy[0], quincy[1]), undefined)
+})
+
+test('Cannonball has its own combinations: one artist\'s stars alone, and DEAD SIGNAL\'s do nothing there', () => {
+  const guard = { artist: 'ジェニファー・ロックウェル', only: true, tint: '#46c8ff' }
+  const mode = (...indices) => modeFor(new Set(indices), guard, cannonballRules)
+  assert.equal(mode(...amadeus), 'oracle')
+  assert.equal(mode(...artist('アイリーン・タミヤ')), 'judgment')
+  assert.equal(mode(...quincy), 'escape')
+  assert.equal(mode(...artist('結城あや')), 'breakthrough')
+  assert.equal(mode(...amadeus.slice(1)), undefined)
+  assert.equal(mode(...quincy, amadeus[0]), undefined)
+  assert.equal(mode(...berries), undefined)
+  assert.equal(mode(amadeus[0], quincy[0]), undefined)
 })
 
 test('a valid attack rolls once, with the lower one percent triggering the weapon special', () => {
