@@ -1955,7 +1955,7 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   else if (layout === 'banner') {
     if (!paused) paintBoard(c, B, view, course, memo, t)
   } else paintScreen(c, B, view, course, memo, t)
-  if (paused) pauseScreen(c, B, view, course, t, pauseLines[B.kind], modeOf(view))
+  if (paused) pauseScreen(c, B, view, course, t, pauseLines[B.kind], modeLook(view))
 }
 
 // ---------------------------------------------------------------------------

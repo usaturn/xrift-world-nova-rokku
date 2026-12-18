@@ -39,7 +39,7 @@ import {
 import { drawRouteMap } from './routeMap'
 import { cutSlide, gameName, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
 
-/** The run's star mode as the HUD names it (hudArt's modeOf), or null in a plain run */
+/** The run's star mode as the HUD names it (modeArt's modeLook), or null in a plain run */
 export type PauseMode = { name: string; color: string } | null
 
 type Info = {
@@ -768,7 +768,7 @@ function banner(c: Pen, B: Box, I: Info, view: RunView, course: Course, t: numbe
 
 /**
  * The pause screen over the board `B`: the route map and the run's progress, large, and the two ways on (`lines`,
- * hudArt's pauseLines for this layout). `mode` is the run's star mode as hudArt names it (modeOf), or null.
+ * hudArt's pauseLines for this layout). `mode` is the run's star mode as the HUD names it (modeArt's modeLook), or null.
  */
 export function pauseScreen(c: Pen, B: Box, view: RunView, course: Course, t: number, lines: readonly [string, string], mode: PauseMode) {
   const I = infoOf(view, course, mode)
