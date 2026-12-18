@@ -4,7 +4,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { createDeck } from '../src/stream/deck.ts'
 import { readLyrics, layoutLyrics, lyricPosition, lyricRows, songOverlay } from '../src/stream/lyrics.ts'
 import { drawPanel, width, height } from '../src/stream/panel.ts'
-import { drawNotes } from '../src/stream/notes.ts'
+import { drawBio, drawNotes } from '../src/stream/notes.ts'
 import { createSongFade } from '../src/stream/fade.ts'
 import catalog from '../src/stream/catalog.json' with { type: 'json' }
 
@@ -56,6 +56,25 @@ test('only the selected artist’s tracks appear and selecting one opens its sto
       .press()
   }
   assert.deepEqual(requests, [])
+})
+
+test('artist profiles fit the console without squeezing the text or overlapping lines', () => {
+  const canvas = createCanvas(785, 148)
+  const c = canvas.getContext('2d')
+  for (const bio of Object.values(catalog.artists)) {
+    let rendered = ''
+    let bottom = 0
+    c.fillText = (text, x, y) => {
+      const bounds = c.measureText(text)
+      assert.ok(x + bounds.width <= canvas.width)
+      assert.ok(y - bounds.actualBoundingBoxAscent >= bottom)
+      bottom = y + bounds.actualBoundingBoxDescent
+      rendered += text
+    }
+    drawBio(c, bio, 0, 0, canvas.width, canvas.height)
+    assert.ok(bottom <= canvas.height)
+    assert.equal(rendered.replace(/\s/g, ''), bio.replace(/\s/g, ''))
+  }
 })
 
 test('returning to the artist directory and automatic advance leave the opened profile intact', async () => {

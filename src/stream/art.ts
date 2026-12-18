@@ -20,6 +20,10 @@ export function plate(c: Pen, x: number, y: number, w: number, h: number, fill: 
   c.fill()
 }
 
+export function panelFont(size: number) {
+  return 'bold ' + size + 'px Arial, "Noto Sans JP", "Yu Gothic", "Hiragino Sans", sans-serif'
+}
+
 export function text(
   c: Pen,
   label: string,
@@ -31,7 +35,7 @@ export function text(
   center = false,
 ) {
   c.fillStyle = color
-  c.font = 'bold ' + size + 'px Arial, "Noto Sans JP", "Yu Gothic", "Hiragino Sans", sans-serif'
+  c.font = panelFont(size)
   c.textAlign = center ? 'center' : 'left'
   c.textBaseline = 'middle'
   c.fillText(label, x, y, width)

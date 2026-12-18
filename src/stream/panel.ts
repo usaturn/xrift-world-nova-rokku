@@ -1,6 +1,6 @@
 import { aqua, brand, ice, ink, mist, plate, rose, sleeve, surface, text, type Pen } from './art.ts'
 import type { Deck, Track } from './deck.ts'
-import { drawStory } from './notes.ts'
+import { drawBio, drawStory } from './notes.ts'
 
 export const width = 1440,
   height = 1024
@@ -333,7 +333,7 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     text(c, 'ARTIST   /   ' + count, 735, 309, 30, rose, 620)
     text(c, track.artist, 733, 368, 49, aqua, 621)
     plate(c, 577, 422, 776, 2, '#25354d')
-    track.bio.split('\n').forEach((s, i) => line(s, 457 + i * 45, 34))
+    drawBio(c, track.bio, 577, 428, 785, 148)
   }
   if (chosen) {
     const index = playlist.indexOf(selected)
