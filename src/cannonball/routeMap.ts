@@ -14,7 +14,7 @@ export type MapRect = { x: number; y: number; w: number; h: number }
 /** Crops of the map in map units. 'full' is the whole sheet (storefront); 'route' frames the road for small panels */
 export const mapViews = {
   full: { x: 0, y: 0, w: 2100, h: 1740 },
-  route: { x: 360, y: 300, w: 1290, h: 1260 },
+  route: { x: 200, y: 300, w: 1450, h: 1260 },
 } satisfies Record<string, MapRect>
 const sheet = mapViews.full
 
@@ -263,13 +263,12 @@ const places: Place[] = [
   { section: 'trunk', at: [1085, 820], align: 'left', kind: 'section' },
   { section: 'temple', at: [1058, 939], align: 'left', kind: 'section' },
   { section: 'undersea', at: [839, 1167], align: 'left', kind: 'section' },
-  { section: 'base', at: [540, 1262], align: 'left', kind: 'section' },
+  { section: 'base', name: '館山基地', at: [640, 1088], align: 'right', dy: -2.0, kind: 'section' },
+  { section: 'base', name: '水素プラント', at: [478, 1336], align: 'right', dy: -0.85, kind: 'section' },
   { section: 'airport', at: [470, 1470], align: 'left', kind: 'section' },
   { name: '公国正門', at: [969, 688], align: 'right', kind: 'landmark' },
   { name: 'フェスラー公国', at: [729, 777], align: 'center', kind: 'landmark' },
-  { name: '館山港', at: [563, 1085], align: 'right', kind: 'small' },
-  { name: '日本軍館山基地', at: [515, 1041], align: 'right', kind: 'small' },
-  { name: '水素プラント', at: [226, 1364], align: 'right', kind: 'small' },
+  { name: '館山港', at: [640, 1088], align: 'right', dy: -0.7, kind: 'small' },
   { name: '日本軍房総南駐屯地', at: [704, 1491], align: 'left', kind: 'small' },
   { name: '木更津湖', at: [1425, 256], align: 'center', kind: 'small' },
   { name: 'トーキョーN◎VA', at: [1780, 80], align: 'center', kind: 'minor' },
@@ -590,7 +589,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       if (labels === 'current' && !lit) continue
       if (place.kind === 'minor' && !minor) continue
       if ((place.kind === 'landmark' || place.kind === 'small') && !roomy) continue
-      const name = place.section ? course.sections.find((sec) => sec.id === place.section)?.name : place.name
+      const name = place.name ?? (place.section ? course.sections.find((sec) => sec.id === place.section)?.name : undefined)
       if (!name) continue
       const small = place.kind === 'small' || place.kind === 'minor'
       const fontSize = small ? size * 0.82 : lit ? size * 1.12 : size
@@ -598,13 +597,19 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       c.font = 'bold ' + fontSize + 'px ' + font
       const tw = c.measureText(name).width
       const pad = 4
+      let plainLeft = 0,
+        plainLy = 0
       if (!place.section) {
         // Off the box, or over a name already placed: leave it out (section names are kept in the box instead)
         const ax = sx(place.at[0]),
           ay = sy(place.at[1])
         if (ax < x || ax > x + w || ay < y || ay > y + h) continue
         const left = place.align === 'center' ? ax - tw / 2 : place.align === 'right' ? ax - tw : ax
-        if (!claim(left, ay - fontSize * 0.6, tw, fontSize * 1.2)) continue
+        const ly = ay + (place.dy ?? 0) * fontSize
+        if (left < x + pad || left + tw > x + w - pad || ly < y + fontSize * 0.7 || ly > y + h - fontSize * 0.7) continue
+        if (!claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2)) continue
+        plainLeft = left
+        plainLy = ly
       }
       c.save()
       c.textBaseline = 'middle'
@@ -632,12 +637,16 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
         c.shadowBlur = lit ? 10 * glow : 0
         c.fillText(name, 0, 0)
       } else {
-        let left = sx(place.at[0])
-        if (place.align === 'center') left -= tw / 2
-        else if (place.align === 'right') left -= tw
-        left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
-        const ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + (place.dy ?? 0) * fontSize))
-        if (place.section) claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, true)
+        let left = plainLeft,
+          ly = plainLy
+        if (place.section) {
+          left = sx(place.at[0])
+          if (place.align === 'center') left -= tw / 2
+          else if (place.align === 'right') left -= tw
+          left = Math.max(x + pad, Math.min(x + w - pad - tw, left))
+          ly = Math.max(y + fontSize * 0.7, Math.min(y + h - fontSize * 0.7, sy(place.at[1]) + (place.dy ?? 0) * fontSize))
+          claim(left, ly - fontSize * 0.6, tw, fontSize * 1.2, true)
+        }
         c.textAlign = 'left'
         c.strokeText(name, left, ly)
         c.fillText(name, left, ly)
