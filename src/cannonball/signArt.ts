@@ -2,7 +2,7 @@
 // All text here is original to this world.
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 import { random } from '../build'
-import type { GuideSign } from './types'
+import { gameName, type GuideSign } from './types'
 
 /** Corners in Batch.quad order: (l,b) (r,b) (r,t) (l,t) */
 export type UV = number[]
@@ -454,7 +454,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     c.lineWidth = 3
     c.strokeRect(6, 6, w - 12, h - 12)
     c0(c)
-    neonText(c, 'CANNONBALL MIDNIGHT ─ 操作', w / 2, 40, `900 34px ${JP}`, '#ff2bd6', '#ffe8fa', 8)
+    neonText(c, `${gameName.title} ─ 操作`, w / 2, 40, `900 34px ${JP}`, '#ff2bd6', '#ffe8fa', 8)
     const cols: [string, string[]][] = [
       ['PC', ['W 全開 / S ブレーキ', 'A・D 車線 / Shift ニトロ', 'クリック アクション', 'Space 一時停止', 'Backspace 降りる＝中断']],
       ['スマホ', ['スティック上 全開', 'スティック下 ブレーキ', 'スティック左右 車線', 'インタラクト アクション', 'ジャンプ 降りる＝中断']],

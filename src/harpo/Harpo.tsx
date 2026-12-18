@@ -10,6 +10,7 @@ import { cannonballGuide, deadSignalGuide, type GuideSection } from './guides'
 import { cannonballTheme, deadSignalTheme, type Theme } from './theme'
 import { Marquee } from './Marquee'
 import { course } from '../cannonball/course'
+import { gameName } from '../cannonball/types'
 
 export const harpoZ = shopCenter(5)
 export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 270 }
@@ -66,7 +67,7 @@ const games: Game[] = [
     Play: DeadSignal,
   },
   {
-    title: 'CANNONBALL MIDNIGHT',
+    title: gameName.title,
     id: 'cannonball',
     art: 'harpo/cannonball.webp',
     logo: 'harpo/logo-cannonball.webp',
@@ -76,7 +77,7 @@ const games: Game[] = [
       note: (course.mapLength / 1000).toFixed(1) + ' km',
       stops: course.sections.map((section) => section.name),
     },
-    subtitle: '真夜中の強奪行',
+    subtitle: gameName.subtitle,
     instructions: '横をかすめて奪え  /  並んで TAP でテザー  /  ゲートで送金  /  Space で一時停止',
     guide: cannonballGuide,
     // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.

@@ -11,6 +11,7 @@ import {
   cutFrozen,
   cutSlide,
   cutTiming,
+  gameName,
   type Car,
   type CarKind,
   type Course,
@@ -1439,7 +1440,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, 'CANNONBALL MIDNIGHT  //  RUN REPORT', w / 2, y + 26, 13, steel, 'center')
+  write(c, `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)

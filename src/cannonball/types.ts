@@ -10,6 +10,10 @@ import type { StarMode } from '../stars'
 /** Where course-local (0,0,0) sits inside the world group. Far from Rokku so neither sees the other. */
 export const courseOrigin: Point = [6000, 0, 0]
 
+/** The game's display name. The internal id stays 'cannonball'. No space in the title: the shop tab breaks the title
+ *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
+export const gameName = { title: '疾風（カゼ）になれ', subtitle: '～真夜中の強奪行～' } as const
+
 // ---------------------------------------------------------------------------
 // Constants that the rules (core) and the overlays (hud) must agree on
 // ---------------------------------------------------------------------------
