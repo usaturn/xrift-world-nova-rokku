@@ -633,7 +633,7 @@ const chasers: number[] = []
  */
 function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunView, course: Course, t: number, labels: 'all' | 'current' = 'all', size?: number, follow = 0) {
   if (view.phase === 'countdown') {
-    paintRouteCard(c, { x, y, w, h }, course, clamp01(1 - view.countdown / tuning.countdown), t, size ?? 'small')
+    paintRouteCard(c, { x, y, w, h }, course, clamp01(1 - view.countdown / tuning.countdown), t, size ?? 'small', w < 300 ? 'current' : labels)
     return
   }
   const accent = accentOf(view)
