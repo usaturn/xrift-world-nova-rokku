@@ -7,6 +7,9 @@ import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
 import { Cannonball } from '../cannonball/Cannonball'
 import { cannonballGuide, deadSignalGuide, type GuideSection } from './guides'
+import { cannonballTheme, deadSignalTheme, type Theme } from './theme'
+import { Marquee } from './Marquee'
+import { course } from '../cannonball/course'
 
 export const harpoZ = shopCenter(5)
 export const lobby: TeleportDestination = { position: [2.8, 0.01, harpoZ], yaw: 270 }
@@ -32,6 +35,12 @@ export type Game = {
   /** The game's other star modes: which stars must be lit, and nothing else */
   modes: readonly StarRule[]
   art: string
+  /** Logo image (transparent webp), on its own plane over the poster */
+  logo: string
+  /** Colours, motion, cues and the stage's exhibit */
+  theme: Theme
+  /** The poster's strip: a tag, and a line of text or a chain of stops (first and last named) */
+  strip: { tag: string; note?: string; line?: string; stops?: readonly string[] }
   /** Where the run starts. Omit when the game places the player itself (Cannonball seats them in a car) */
   start?: TeleportDestination
   /** Played far from Rokku: the street's rain is silenced while it runs */
@@ -44,6 +53,9 @@ const games: Game[] = [
     title: 'DEAD SIGNAL',
     id: 'dead-signal',
     art: 'harpo/night.webp',
+    logo: 'harpo/logo-dead-signal.webp',
+    theme: deadSignalTheme,
+    strip: { tag: '封鎖情報', line: '六区 全域封鎖中 ── 群れは夜明けまで止まらない' },
     subtitle: '六区封鎖',
     instructions: '上を向いて攻撃で武器切替  /  紫電で倒すと得点3倍  /  一撃で終了',
     guide: deadSignalGuide,
@@ -57,6 +69,13 @@ const games: Game[] = [
     title: 'CANNONBALL MIDNIGHT',
     id: 'cannonball',
     art: 'harpo/cannonball.webp',
+    logo: 'harpo/logo-cannonball.webp',
+    theme: cannonballTheme,
+    strip: {
+      tag: 'ROUTE',
+      note: (course.length / 1000).toFixed(1) + ' km',
+      stops: course.sections.map((section) => section.name),
+    },
     subtitle: '真夜中の強奪行',
     instructions: '横をかすめて奪え  /  並んで TAP でテザー  /  ゲートで送金  /  ジャンプで降車',
     guide: cannonballGuide,
@@ -113,21 +132,27 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     away: !!run && !!game.away,
     /** The selected game's invincibility stars, for the street's star lights */
     guard: game.guard,
-    arcade: run ? (
-      <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
-    ) : (
-      <Launcher
-        games={games}
-        index={selected}
-        choose={select}
-        guarded={starCount(lit, game.guard.artist)}
-        mode={mode}
-        scores={scores}
-        bank={bank}
-        sound={sound}
-        start={start}
-        z={harpoZ}
-      />
+    // The marquee is the shop's: it stays lit over the street while a game runs.
+    arcade: (
+      <group>
+        <Marquee theme={game.theme} playing={!!run && !game.away} z={harpoZ} />
+        {run ? (
+          <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
+        ) : (
+          <Launcher
+            games={games}
+            index={selected}
+            choose={select}
+            guarded={starCount(lit, game.guard.artist)}
+            mode={mode}
+            scores={scores}
+            bank={bank}
+            sound={sound}
+            start={start}
+            z={harpoZ}
+          />
+        )}
+      </group>
     ),
   }
 }

@@ -1,5 +1,6 @@
 import { plate, surface, text, type Pen } from '../stream/art'
-import type { GuideItem, GuideSection } from './guides'
+import type { Figure, GuideItem, GuideSection } from './guides'
+import type { Theme } from './theme'
 
 // How-to pages share the poster's 1600 x 880 canvas. On phones only the middle strip is in view,
 // so portrait pages use one narrow column there and simply have more pages.
@@ -19,9 +20,43 @@ const ivory = '#fff1ce',
 const face = '"Noto Sans JP", "Yu Gothic", "Hiragino Sans", Arial, sans-serif'
 const font = (size: number) => `bold ${size}px ${face}`
 
+/**
+ * Where the poster's parts sit, in canvas pixels. The painter (poster.ts), the click targets and the shader's
+ * START glow (Launcher.tsx) all read these, so a drawn button and its click target cannot drift apart.
+ * On phones only the strip x 500..1100 is in view.
+ */
+export function posterLayout(portrait: boolean) {
+  return portrait
+    ? {
+        shop: null,
+        logo: { x: 500, y: 122, w: 600, h: 236 },
+        band: { x: 500, y: 366, w: 600, h: 50 },
+        start: { x: 500, y: 428, w: 398, h: 76 },
+        howto: { x: 914, y: 428, w: 186, h: 76 },
+        line: { x: 500, y: 516, w: 600, h: 32 },
+        strip: { x: 500, y: 556, w: 600, h: 58 },
+        history: { x: 500, y: 626, w: 600, h: 178 },
+        wallet: { x: 500, y: 812, w: 600, h: 56 },
+      }
+    : {
+        shop: { x: 50, y: 34, w: 420, h: 52 },
+        logo: { x: 40, y: 84, w: 820, h: 350 },
+        band: { x: 60, y: 452, w: 770, h: 84 },
+        start: { x: 60, y: 632, w: 536, h: 108 },
+        howto: { x: 618, y: 632, w: 212, h: 108 },
+        line: { x: 60, y: 772, w: 770, h: 52 },
+        strip: { x: 900, y: 150, w: 656, h: 64 },
+        history: { x: 1130, y: 560, w: 426, h: 228 },
+        wallet: { x: 60, y: 552, w: 770, h: 56 },
+      }
+}
+
 /** The how-to button, beside START on the poster */
-export const howtoButton = (portrait: boolean): Rect =>
-  portrait ? { x: 914, y: 353, w: 186, h: 76 } : { x: 618, y: 632, w: 212, h: 108 }
+export const howtoButton = (portrait: boolean): Rect => posterLayout(portrait).howto
+/** START: painted, and lit by the shader. The whole poster outside the other buttons starts the game */
+export const startButton = (portrait: boolean): Rect => posterLayout(portrait).start
+/** The game's logo, on its own plane in front of the poster */
+export const logoBox = (portrait: boolean): Rect => posterLayout(portrait).logo
 
 export function guideButtons(portrait: boolean) {
   return portrait
@@ -50,8 +85,11 @@ const sizes = (portrait: boolean): Sizes =>
     : { body: 31, line: 44, heading: 37, head: 58, item: 8, section: 22, indent: 34 }
 
 type Segment = { text: string; color: string; x: number }
-type Placed = { y: number; heading?: string; line?: Segment[]; bullet?: boolean }
+/** One placed row of a column; a `figure` fills its column by itself */
+type Placed = { y: number; heading?: string; line?: Segment[]; bullet?: boolean; figure?: Figure }
 export type GuideLayout = { pages: Placed[][][]; portrait: boolean }
+/** Draws a section's figure into the column it was given */
+export type FigurePainters = Partial<Record<Figure, (c: Pen, box: Rect) => void>>
 
 // Line breaking for Japanese: never start a line with closing marks or small kana, never end one on
 // an opening bracket, and keep Latin words and numbers whole.
@@ -113,9 +151,18 @@ export function layoutGuide(sections: readonly GuideSection[], portrait: boolean
   let column: Placed[] = [],
     y = 0,
     current = ''
+  // A section's figure takes the right-hand column of its page; on phones, a page of its own after the column.
+  let pending: Figure | undefined
+  const push = () => {
+    columns.push(column)
+    if (pending && (perPage === 1 || columns.length % perPage === 1)) {
+      columns.push([{ y: 0, figure: pending }])
+      pending = undefined
+    }
+  }
   // A section that runs on repeats its heading at the top of the next column.
   const breakColumn = () => {
-    columns.push(column)
+    push()
     column = [{ y: 0, heading: current + '（続き）' }]
     y = s.head
   }
@@ -123,11 +170,14 @@ export function layoutGuide(sections: readonly GuideSection[], portrait: boolean
     current = section.heading
     const items = section.items.map((item) => wrap(c, runsOf(item), s.body, width - s.indent))
     const first = Math.min(items[0]?.length ?? 0, 2) * s.line
-    if (y > 0 && y + s.section + s.head + first > height) {
-      columns.push(column)
+    // A figure's section starts in a page's left column, so the right one is free for the figure.
+    const right = perPage > 1 && columns.length % perPage === 1
+    if ((y > 0 && y + s.section + s.head + first > height) || (section.figure && right && column.length)) {
+      push()
       column = []
       y = 0
     }
+    if (section.figure) pending = section.figure
     if (y > 0) y += s.section
     column.push({ y, heading: section.heading })
     y += s.head
@@ -142,8 +192,15 @@ export function layoutGuide(sections: readonly GuideSection[], portrait: boolean
         y += s.line
       })
     })
+    // On phones the figure follows its section straight away.
+    if (pending && perPage === 1) {
+      push()
+      column = []
+      y = 0
+    }
   }
-  if (column.length) columns.push(column)
+  if (column.length) push()
+  if (pending) columns.push([{ y: 0, figure: pending }])
   const pages: Placed[][][] = []
   for (let i = 0; i < columns.length; i += perPage) pages.push(columns.slice(i, i + perPage))
   return { pages, portrait }
@@ -164,7 +221,16 @@ function button(c: Pen, r: Rect, label: string, filled: boolean, enabled = true)
   c.restore()
 }
 
-export function paintGuide(title: string, art: CanvasImageSource, layout: GuideLayout, page: number) {
+export function paintGuide(
+  title: string,
+  art: CanvasImageSource,
+  layout: GuideLayout,
+  page: number,
+  theme?: Theme,
+  figures: FigurePainters = {},
+) {
+  const heading2 = theme?.accent2 ?? mint,
+    mark = theme?.accent ?? red
   const { portrait, pages } = layout
   const c = surface(posterSize.width, posterSize.height)
   c.drawImage(art, 0, 0, posterSize.width, posterSize.height)
@@ -180,7 +246,7 @@ export function paintGuide(title: string, art: CanvasImageSource, layout: GuideL
   c.save()
   c.translate(full.x, tagY)
   c.transform(1, 0, -0.12, 1, 0, 0)
-  plate(c, 0, 0, tagW, tagH, '#c81e20')
+  plate(c, 0, 0, tagW, tagH, theme?.band ?? '#c81e20')
   text(c, '遊び方', tagW / 2 + 4, tagH / 2 + 2, tagH * 0.6, '#ffffff', tagW - 20, true)
   c.restore()
   if (portrait) text(c, title, full.x, 116, 38, ivory, full.w)
@@ -193,15 +259,19 @@ export function paintGuide(title: string, art: CanvasImageSource, layout: GuideL
   // Body.
   for (const [k, column] of (pages[page] ?? []).entries()) {
     const x0 = left + k * (width + gap)
-    for (const { y, heading, line, bullet } of column) {
+    for (const { y, heading, line, bullet, figure } of column) {
       const top0 = top + y
+      if (figure) {
+        figures[figure]?.(c, { x: x0, y: top, w: width, h: spec(portrait).height })
+        continue
+      }
       if (heading) {
-        plate(c, x0, top0 + 8, 8, s.heading, red)
-        text(c, heading, x0 + 22, top0 + 8 + s.heading / 2 + 1, s.heading, mint, width - 22)
+        plate(c, x0, top0 + 8, 8, s.heading, mark)
+        text(c, heading, x0 + 22, top0 + 8 + s.heading / 2 + 1, s.heading, heading2, width - 22)
         continue
       }
       const mid = top0 + s.line / 2
-      if (bullet) plate(c, x0 + 6, mid - 5, 11, 11, mint, 2)
+      if (bullet) plate(c, x0 + 6, mid - 5, 11, 11, heading2, 2)
       c.font = font(s.body)
       c.textAlign = 'left'
       c.textBaseline = 'middle'
@@ -252,12 +322,14 @@ export function selectorLayout(count: number, selected: number, portrait: boolea
   }
 }
 
+const amber = '#ffb347'
+
 function arrow(c: Pen, r: Rect, direction: -1 | 1) {
-  plate(c, r.x + 3, r.y + 3, r.w - 6, r.h - 6, '#d81f3a', 10)
+  plate(c, r.x + 3, r.y + 3, r.w - 6, r.h - 6, amber, 10)
   const cx = r.x + r.w / 2,
     cy = r.y + r.h / 2
   const s = Math.min(r.w * 0.3, r.h * 0.26)
-  c.fillStyle = '#ffffff'
+  c.fillStyle = '#120610'
   c.beginPath()
   c.moveTo(cx + direction * s, cy)
   c.lineTo(cx - direction * s * 0.7, cy - s)
@@ -296,11 +368,13 @@ export function paintSelector(
   arts: readonly (Picture | undefined)[],
   selected: number,
   portrait: boolean,
+  accent2 = mint,
 ) {
+  // The selector is the shop's, in amber; only the selected tab's frame takes the game's colour.
   const layout = selectorLayout(games.length, selected, portrait)
   const { strip, inner } = layout
-  plate(c, strip.x, strip.y, strip.w, strip.h, '#040a16eb', 12)
-  text(c, portrait ? 'HARPO / DRIVE  GAME SELECT' : 'GAME SELECT  ゲームを選ぶ', inner.x + 2, layout.labelY, portrait ? 19 : 24, mint, inner.w * 0.7)
+  plate(c, strip.x, strip.y, strip.w, strip.h, '#120610eb', 12)
+  text(c, portrait ? 'HARPO / DRIVE  GAME SELECT' : 'GAME SELECT  ゲームを選ぶ', inner.x + 2, layout.labelY, portrait ? 19 : 24, amber, inner.w * 0.7)
   c.font = font(portrait ? 21 : 27)
   c.fillStyle = gold
   c.textAlign = 'right'
@@ -323,7 +397,7 @@ export function paintSelector(
     }
     plate(c, r.x, r.y, r.w, r.h, on ? '#03101c55' : '#040b16c8')
     c.restore()
-    c.strokeStyle = on ? mint : '#3d6a8c'
+    c.strokeStyle = on ? accent2 : '#6a4a3c'
     c.lineWidth = on ? 6 : 3
     c.beginPath()
     c.roundRect(r.x + c.lineWidth / 2, r.y + c.lineWidth / 2, r.w - c.lineWidth, r.h - c.lineWidth, 8)
@@ -341,7 +415,7 @@ export function paintSelector(
       caption(c, line, r.x + r.w / 2, y, size, on ? '#ffffff' : '#c9d6e0', room)
       y += size * 1.02
     }
-    if (withSub) caption(c, game.subtitle, r.x + r.w / 2, y + sub * 0.12, sub, on ? mint : '#8fb0c0', room)
+    if (withSub) caption(c, game.subtitle, r.x + r.w / 2, y + sub * 0.12, sub, on ? accent2 : '#c0a890', room)
   }
   if (games.length > 1) {
     arrow(c, layout.prev, -1)

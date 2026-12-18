@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
+import { useXRift } from '@xrift/world-components'
 import { CanvasTexture, LinearFilter, SRGBColorSpace, Vector3 } from 'three'
 import { plate, surface, text, type Pen } from '../stream/art'
 import { drawSpecial } from './specialArt'
@@ -25,6 +26,7 @@ import { Pistol } from './Pistol'
 import { Blade } from './Blade'
 import { Orb } from './Orb'
 import type { Ground } from './streets'
+import { logoImage, ready } from './logos'
 
 const mint = '#6bffdf',
   white = '#fffbeb',
@@ -216,7 +218,61 @@ function clearBanner(c: Pen, state: Night, mid: number, y: number, maxWidth: num
   c.restore()
 }
 
-function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
+// Wave 1's opening: for its first 2 s a band opens across the upper screen with the DEAD SIGNAL logo (glitched as
+// it lands), the wave number and the star mode, then closes. It stays above the crosshair.
+function openingTitle(c: Pen, state: Night, logo: HTMLImageElement, w: number, h: number) {
+  const k = 2 - state.intro
+  const top = h * 0.12,
+    bottom = h * 0.4
+  const cy = (top + bottom) / 2,
+    half = (bottom - top) / 2
+  const open = Math.min(1, k / 0.18)
+  const close = k > 1.25 ? Math.max(0, 1 - (k - 1.25) / 0.75) : 1
+  const bh = half * open * close
+  if (bh < 2) return
+  c.save()
+  c.fillStyle = '#0b0406e8'
+  c.fillRect(0, cy - bh, w, bh * 2)
+  if (k < 0.18) {
+    c.fillStyle = 'rgba(255, 240, 235, ' + 0.55 * (1 - k / 0.18) + ')'
+    c.fillRect(0, cy - bh, w, bh * 2)
+  }
+  c.fillStyle = '#ff2436'
+  c.fillRect(0, cy - bh - 4, w, 4)
+  c.fillStyle = '#3dff8f'
+  c.fillRect(0, cy + bh, w, 4)
+  c.beginPath()
+  c.rect(0, cy - bh, w, bh * 2)
+  c.clip()
+  const mid = w / 2
+  if (ready(logo)) {
+    const aspect = logo.naturalWidth / logo.naturalHeight
+    const lw = Math.min(w * 0.7, 820, half * 2 * 0.72 * aspect)
+    const lh = lw / aspect
+    const lx = mid - lw / 2,
+      ly = cy - half + half * 0.06
+    // Landing glitch: horizontal slices knocked sideways, settling over 0.35 s.
+    const shake = Math.max(0, 1 - k / 0.35)
+    const slices = 9
+    for (let i = 0; i < slices; i++) {
+      const sy = (logo.naturalHeight * i) / slices,
+        sh = logo.naturalHeight / slices
+      const dx = shake ? Math.sin(i * 7.31 + Math.floor(k * 30) * 3.7) * 46 * shake : 0
+      c.drawImage(logo, 0, sy, logo.naturalWidth, sh, lx + dx, ly + (lh * i) / slices, lw, lh / slices)
+    }
+  }
+  const mode = state.invincible ? '∞ 無敵モード' : state.guaranteedSpecial ? specialTitles[state.guaranteedSpecial] : ''
+  const y = cy + half * 0.78
+  const label = 'WAVE ' + String(state.wave).padStart(2, '0')
+  const lw = mode ? Math.min(220, w * 0.34) : Math.min(260, w * 0.5)
+  const x = mode ? mid - lw / 2 - 12 : mid
+  plate(c, x - lw / 2, y - 22, lw, 44, '#ff2436')
+  text(c, label, x, y + 1, 30, white, lw - 20, true)
+  if (mode) text(c, mode, mid + 12, y + 1, 28, state.invincible ? '#ffabd9' : gold, Math.min(260, w * 0.44))
+  c.restore()
+}
+
+function paint(c: Pen, state: Night, player: Ground, look: Vector3, logo: HTMLImageElement) {
   const { width: w, height: h } = c.canvas
   c.clearRect(0, 0, w, h)
   const mid = w / 2
@@ -265,6 +321,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     )
   }
   loadout(c, state, mid, h - (compact ? 195 : 131))
+  const opening = state.wave === 1 && state.intro > 0
+  if (opening) openingTitle(c, state, logo, w, h)
   if (state.paused) {
     plate(c, 0, 0, w, h, '#020812b0')
     plate(c, mid - 228, h / 2 - 109, 456, 218, '#040d20f5', 12)
@@ -286,7 +344,7 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
         ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
         : state.intermission
           ? 'WAVE CLEAR'
-          : state.intro
+          : state.intro && !opening
             ? 'WAVE  ' + state.wave
             : ''
   if (state.special) {
@@ -365,6 +423,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
 // Use the same clip-space layer as STREAM. The radar is sampled independently of movement.
 export function NightHud({ state, player }: { state: Night; player: Ground }) {
   const { width, height } = useThree((root) => root.size)
+  const { baseUrl } = useXRift()
+  const logo = useMemo(() => logoImage(baseUrl + 'harpo/logo-dead-signal.webp'), [baseUrl])
   const hud = useMemo(() => {
     const scale = Math.min(1600 / width, 1320 / height, Math.max(720 / height, 680 / width))
     const pen = surface(Math.round(width * scale), Math.round(height * scale))
@@ -381,7 +441,7 @@ export function NightHud({ state, player }: { state: Night; player: Ground }) {
     hud.paused = state.paused
     hud.last = t
     hud.over = !!state.over
-    paint(hud.pen, state, player, camera.getWorldDirection(hud.look))
+    paint(hud.pen, state, player, camera.getWorldDirection(hud.look), logo)
     hud.map.needsUpdate = true
   })
   return (

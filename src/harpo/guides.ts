@@ -2,7 +2,9 @@ import { starTotal } from '../stars'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
 export type GuideItem = string | readonly [label: string, text: string]
-export type GuideSection = { heading: string; items: readonly GuideItem[] }
+/** A figure drawn beside a section: 'route' is CANNONBALL's map of tonight's run */
+export type Figure = 'route'
+export type GuideSection = { heading: string; items: readonly GuideItem[]; figure?: Figure }
 
 const stars = '通りの舗道の星を踏むたびに点灯と消灯が切り替わる。START を押したときに光っている組み合わせで、その回のモードが決まる。'
 const kept = 'プレイ中に星を踏み替えても、その回のモードはそのまま。'
@@ -63,8 +65,10 @@ export const deadSignalGuide: GuideSection[] = [
 export const cannonballGuide: GuideSection[] = [
   {
     heading: 'ねらい',
+    figure: 'route',
     items: [
-      '木更タタラ街の隠れ家から館山港まで、真夜中の高速道路を制限時間内に駆け抜ける。',
+      '木更タタラ街の隠れ家を出て、市街接続路からミッドナイトロードへ。公国正門の手前で房総幹線道へ折れ、テンプル・フロートの脇を抜け、館山港の小湾は海底トンネルでくぐる。ゴールは房総南国際空港。12.3 km を制限時間内に駆け抜けろ。',
+      '海底トンネルの中は圏外。AR の表示が消えるので、出口の光まで自分の目で走れ。',
       'ロックオンした車からキャッシュを抜き取れ。持ち帰った額がそのまま稼ぎになる。',
     ],
   },
