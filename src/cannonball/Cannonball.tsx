@@ -33,12 +33,13 @@ import { ArTags } from './ArTags'
 import { useDriveAudio } from './audio'
 import { course } from './course'
 import { CourseScene } from './CourseScene'
+import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue } from './run'
 import { Traffic } from './Traffic'
-import { arLayer, cockpit, courseOrigin, roadPoint, type Look, type RoadFrame } from './types'
+import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
 complete(course)
 
@@ -272,11 +273,15 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     const { view } = run
     const { frame, v, w, look } = scratch
     // Sky and fog follow the section (blended at the borders); thinner on nitro, dense in the tunnel.
+    // A cut (added by kaze): the run already stands in the next section, so the sky before it stays while the veil
+    // falls and changes once it is nearly dark.
+    const cut = view.cut
+    const dark = cut ? cutVeil(cut) : 0
     if (view.phase === 'boarding') {
       look.background = course.atmosphere.background
       look.fog = course.atmosphere.fog
       look.density = course.atmosphere.density
-    } else course.lookAt(Math.max(0, view.s), look)
+    } else course.lookAt(Math.max(0, cut && cut.age < cutTiming.out && dark <= 0.9 ? course.cuts[cut.index].s - 0.01 : view.s), look)
     const fortress = course.events.some((e) => e.kind === 'fortress' && view.s >= e.start && view.s <= e.end)
     const density = fortress ? 0.008 : look.density * (view.boosting ? 0.8 : 1)
     if (scene.fog instanceof FogExp2) {
@@ -284,7 +289,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       scene.fog.density = density
     }
     if (scene.background instanceof Color) scene.background.set(look.background)
-    arLayer.value = view.signal
+    arLayer.value = view.signal * (1 - dark)
 
     if (performance.now() - lastInput.current > inputStale) step(delta)
     // The action and the dev hooks may pause or resume too: keep the sound in step.
@@ -383,6 +388,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
             </Interactable>
           )}
           <ArDash view={run.view} course={course} />
+          <CutVeil view={run.view} />
         </PlayerCar>
         <ArTags view={run.view} course={course} />
         {/* Hideout: the terminal back to the arcade (the floor and walls are CourseScene's Hideout) */}

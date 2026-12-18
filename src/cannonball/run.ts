@@ -8,6 +8,8 @@ import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
   carSize,
+  cutFrozen,
+  cutLength,
   reach,
   sideGap,
   type ActionHint,
@@ -616,8 +618,11 @@ export function createRun(
     stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
     limits: null,
     shinsei: null,
+    cut: null,
   }
   let skipped = false
+  /** Added by kaze: index into course.cuts of the next cut ahead (cuts.length once all are behind) */
+  let nextCut = 0
   const run: Run = {
     view,
     cars,
@@ -1757,7 +1762,7 @@ export function createRun(
   function hint(): ActionHint {
     // The result screen: back to the arcade, once the run's last taps can no longer land here.
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
-    if (view.phase !== 'race') return 'none'
+    if (view.phase !== 'race' || cutFrozen(view.cut)) return 'none'
     if (tetherable()) return 'tether'
     // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
     if (jammable() && !(breakthrough && boxed())) return 'jam'
@@ -1799,6 +1804,8 @@ export function createRun(
   function action() {
     // While paused the action only resumes: the same tap must not also fire nitro or miss a tether.
     if (run.paused) return togglePause()
+    // Behind a cut's veil it does nothing: taps held through it must not fire a tether or nitro on resuming.
+    if (cutFrozen(view.cut)) return
     const kind = hint()
     if (kind === 'skip') {
       skipped = true
@@ -3160,6 +3167,9 @@ export function createRun(
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
       view.section = course.sectionAt(from)
+      // The cuts at or before the start are behind the run: a start on a section's first metre shows none there.
+      nextCut = course.cuts.findIndex((c) => c.s > from)
+      if (nextCut < 0) nextCut = course.cuts.length
       for (const event of events) if (event.end < from || (event.kind !== 'roadblock' && event.start < from)) event.state = 9
       fill(from)
     }
@@ -3181,6 +3191,8 @@ export function createRun(
   }
 
   function end(reason: Phase) {
+    // A quit or a stand-up behind a cut's veil: the result comes up at once.
+    view.cut = null
     if (run.ended >= 0) return
     // Quitting from the pause: the result is not paused.
     run.paused = false
@@ -3278,6 +3290,13 @@ export function createRun(
       } else if (level >= 2) chatter('reiHeat')
     } else if (level === 0 && lastLevel > 0 && spoken.has('reiFirst')) chatter('reiLost')
     lastLevel = level
+    // A cut (added by kaze): the run stops here for the blackout. The rest of the frame waits, so the new section's
+    // banner, its sound and its line come on the first frame after it (view.section still holds the old one).
+    if (nextCut < course.cuts.length && view.s >= course.cuts[nextCut].s && run.ended < 0) {
+      view.cut = { index: nextCut, age: 0, length: cutLength(course.cuts[nextCut]) }
+      nextCut++
+      return
+    }
     const section = course.sectionAt(view.s)
     if (section !== view.section) {
       view.section = section
@@ -3445,6 +3464,14 @@ export function createRun(
     // Paused: no time passes, and none is owed on resuming.
     if (run.paused) return
     const dt = clamp(rawDt, 0, 0.05)
+    // Behind a cut's veil (added by kaze) nothing moves, the clock, the popups and the comms log neither; the run
+    // drives on as the veil starts to lift.
+    const cut = view.cut
+    if (cut) {
+      cut.age += dt
+      if (cutFrozen(cut)) return
+      if (cut.age >= cut.length) view.cut = null
+    }
     run.t += dt
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()

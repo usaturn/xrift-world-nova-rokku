@@ -209,6 +209,8 @@ export type RouteMapState = {
   section?: SectionId
   /** Course distances of pursuing police cars */
   chasers?: number[]
+  /** Added by kaze: a place to pulse (course m; drawn at its told distance), e.g. what a cut's caption counts down to */
+  target?: number
 }
 
 export type RouteMapStyle = {
@@ -668,6 +670,36 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
       c.arc(sx(spot.x), sy(spot.y), 3.4, 0, Math.PI * 2)
       c.fill()
     }
+  }
+
+  if (state.target !== undefined) {
+    // Under the player's mark: a dot and two rings spreading from it
+    routeSpot(course, state.target, spot)
+    const qx = sx(spot.x),
+      qy = sy(spot.y)
+    c.save()
+    const alpha = c.globalAlpha
+    c.strokeStyle = accent
+    c.lineWidth = 2
+    for (const lag of [0, 0.5]) {
+      const p = (t * 0.9 + lag) % 1
+      c.globalAlpha = alpha * 0.9 * (1 - p)
+      c.beginPath()
+      c.arc(qx, qy, 5 + p * 18, 0, Math.PI * 2)
+      c.stroke()
+    }
+    c.globalAlpha = alpha
+    c.fillStyle = ink
+    c.beginPath()
+    c.arc(qx, qy, 5.5, 0, Math.PI * 2)
+    c.fill()
+    c.fillStyle = accent
+    c.shadowColor = accent
+    c.shadowBlur = (6 + 6 * pulse(t, 1.8)) * glow
+    c.beginPath()
+    c.arc(qx, qy, 3.6, 0, Math.PI * 2)
+    c.fill()
+    c.restore()
   }
 
   if (s !== undefined || state.d !== undefined) {

@@ -327,6 +327,9 @@ const outline: [number, number][] = Array.from({ length: 124 }, (_, i) => {
   return [scratch.x, scratch.z]
 })
 
+/** Section borders that a cut sits on (lookAt switches the sky there instead of blending over ±150 m) */
+const cutEdges = new Set(cuts.map((c) => c.s).filter((s) => sections.some((section) => section.start === s)))
+
 const mixA = new Color(),
   mixB = new Color()
 const blend = (a: string, b: string, t: number) => '#' + mixA.set(a).lerp(mixB.set(b), t).getHexString()
@@ -359,10 +362,11 @@ export const course: Course = {
     const here = sections[i]
     let other = here,
       t = 0
-    if (i + 1 < sections.length && s > here.end - 150) {
+    // A border with a cut switches there, behind the veil, so the sky after it looks like somewhere else
+    if (i + 1 < sections.length && s > here.end - 150 && !cutEdges.has(here.end)) {
       other = sections[i + 1]
       t = (s - (here.end - 150)) / 300
-    } else if (i > 0 && s < here.start + 150) {
+    } else if (i > 0 && s < here.start + 150 && !cutEdges.has(here.start)) {
       other = sections[i - 1]
       t = (here.start + 150 - s) / 300
     }

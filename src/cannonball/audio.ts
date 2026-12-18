@@ -611,7 +611,8 @@ export function useDriveAudio(enabled: boolean) {
         box.duck = duck
         voices.bus.gain.gain.setTargetAtTime(duck, t, 0.3)
       }
-      voices.bus.filter.frequency.setTargetAtTime(view.signal < 0.5 ? 700 : 20000, t, 0.2)
+      // Muffled in the tunnel, and a little less behind a cut's veil (added by kaze); the music plays on
+      voices.bus.filter.frequency.setTargetAtTime(view.signal < 0.5 ? 700 : view.cut ? 900 : 20000, t, 0.2)
     },
     [box],
   )
