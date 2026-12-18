@@ -82,6 +82,7 @@ export const chats = {
   roadblockArmy: { who: leon, lines: ['基地の検問は装甲車だ。止まるなよ'], cool: 30 },
   roadblockClear: { who: destruct, lines: ['いい抜け方だ。連中の顔が見たいね'], cool: 30 },
   nitroEmpty: { who: tuner, lines: ['ニトロが空だ。溜まるまで我慢しろ'], cool: 25 },
+  nitroFull: { who: tuner, lines: ['ニトロ満タンだ。出し惜しみするな'], cool: 40 },
   damage: { who: tuner, lines: ['フレームが鳴いてる。もう当てるな', '壊すなと言ったろ! 足回りが死ぬ'], cool: 15 },
   lastSeconds: { who: period, lines: ['時間がない。寄り道は捨てろ'], cool: 30 },
   topCombo: { who: destruct, lines: ['いい流れだ。その調子で剥ぎ取れ'], cool: 20 },
