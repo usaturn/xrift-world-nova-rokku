@@ -28,6 +28,7 @@ import {
 import { course as defaultCourse } from './course'
 import { blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
+import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
 import { crewText, paintCrewBanner, paintCrewSign, paintCrewTag, riderColor } from './shinseiArt'
 import { arLayer, carSize, reach, roadPoint, type Car, type Popup, type RoadFrame, type RunView } from './types'
@@ -204,6 +205,8 @@ const pursuer = (car: Car) => car.kind === 'police' && car.role !== 'down'
 /** LIMITS members get a board from behind as well, like pursuers */
 const gangster = (car: Car) => (!!car.gang && car.role === 'limits') || (!!car.crew && car.role === 'shinsei')
 const special = (car: Car) => car.kind === 'armored' || car.role === 'jackpot' || car.role === 'gold' || car.role === 'rival'
+/** Height of the car's wheels above the road: tankers climb the plant link road over it (drawn so by Traffic.tsx) */
+const liftOf = (car: Car) => (car as Vehicle).lift ?? 0
 
 /** Smaller = shown first: locked, pursuers, transports / gold / rivals, high value, then nearest */
 function priority(car: Car, view: RunView) {
@@ -456,7 +459,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       if (locked) lockedCar = car
       const ready = locked && view.action === 'tether'
       const body = carSize[car.kind]
-      const p = roadPoint(course, car.s, car.x, 0, frame, point)
+      const p = roadPoint(course, car.s, car.x, liftOf(car), frame, point)
       const dist = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z)
       const police = car.kind === 'police'
       const fade = layer * Math.min(1, Math.max(0, (dist - 3) / 4))
@@ -729,7 +732,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     if (shown)
       for (const car of view.cars) {
         if (!car.active || !(car.hit >= 0 && car.hit < 1)) continue
-        const from = roadPoint(course, car.s, car.x, carSize[car.kind].height * 0.6, frame, point)
+        const from = roadPoint(course, car.s, car.x, liftOf(car) + carSize[car.kind].height * 0.6, frame, point)
         for (let i = 0; i < coinsPerSnatch && k < maxCoins; i++, k++) {
           const v = (car.hit - i * 0.028) / 0.55
           if (v <= 0 || v >= 1) {

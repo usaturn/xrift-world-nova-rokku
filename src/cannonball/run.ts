@@ -113,6 +113,8 @@ export const tuning = {
   skipAfter: 2,
   popupLife: 2.6,
   radioLife: 4,
+  /** A radio line waits until the one on screen has been up this long, unless it is urgent (see radioGroup) */
+  radioHold: 3,
   capacity: 56,
   spawnAhead: [410, 450] as [number, number],
   despawnBehind: 80,
@@ -314,6 +316,24 @@ function spurCrossing() {
   return { d: end, s: plantSpur[plantSpur.length - 1][0] }
 }
 
+/** Radio lines that cut in at once: the countdown, the no-signal warning before the tunnel and the endings */
+const urgentLines = new Set<RadioKey>(['countdown', 'tunnel', 'goal', 'busted', 'wrecked'])
+const sectionKeys = new Set(Object.values(sectionLines))
+/**
+ * Groups of radio lines: a section's line, LIMITS, 新星狂走會, else the line itself; null for the urgent ones. A line
+ * waits until a line of another group on screen has been up radioHold s, so lines that land close together are both
+ * read: a LIMITS pack catches up just as the undersea tunnel starts, 新星狂走會's parting word comes at a DAK gate.
+ * The no-signal warning stays up over the LIMITS chatter (design 8.7 4). Within a group, lines follow one another
+ * at once as before (an event's quick exchanges), and one line waits per group: a newer one takes its place, so a
+ * stale taunt is not read after the outcome.
+ */
+function radioGroup(key: RadioKey) {
+  if (urgentLines.has(key)) return null
+  if (sectionKeys.has(key)) return 'section'
+  if (key.startsWith('limits')) return 'limits'
+  return key.startsWith('shinsei') ? 'shinsei' : key
+}
+
 export const grades: [Grade, number][] = [
   ['NEURO', 450],
   ['S', 300],
@@ -427,7 +447,7 @@ export type Vehicle = Car & {
   lift?: number
   /**
    * Phase 8: on the plant link road: metres driven along it and the lateral offset left over from the lane it came
-   * from (eased out over the first stretch). Off the lanes: no collisions, snatches or tethers
+   * from (eased out over the first stretch). No snatches or tethers; no collisions once off the lanes (offRoad)
    */
   spur?: { d: number; shift: number }
   /** Payout factor (gold truck 2) and tether limit (s) */
@@ -687,7 +707,9 @@ export function createRun(
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
   const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
   const radioSaid = new Set<RadioKey>()
-  let radioKey: RadioKey | null = null
+  /** The line last put on screen, and lines waiting for it (radioGroup), oldest first, at most one per group */
+  let onAir: RadioKey = 'countdown'
+  const radioQueue: RadioKey[] = []
   // Phase 8: the plant link road's crossing over the road, scratch points on it, and whether the show tanker went
   const crossing = spurCrossing()
   const spurEnd = spurLength(plantSpur)
@@ -705,10 +727,19 @@ export function createRun(
 
   function talk(key: RadioKey, once = true) {
     if (once && radioSaid.has(key)) return
-    // The no-signal warning before the tunnel stays up 2 s over the LIMITS chatter (design 8.7 4)
-    if (key.startsWith('limits') && radioKey === 'tunnel' && view.radio && view.radio.age < 2) return
     radioSaid.add(key)
-    radioKey = key
+    const group = radioGroup(key)
+    if (group && view.radio && view.radio.age < tuning.radioHold && radioGroup(onAir) !== group) {
+      const waiting = radioQueue.findIndex((k) => radioGroup(k) === group)
+      if (waiting >= 0) radioQueue.splice(waiting, 1)
+      radioQueue.push(key)
+      return
+    }
+    say(key)
+  }
+
+  function say(key: RadioKey) {
+    onAir = key
     view.radio = { ...radio[key], age: 0 }
   }
 
@@ -776,9 +807,18 @@ export function createRun(
 
   // --- traffic ------------------------------------------------------------
 
+  /**
+   * A tanker on the plant link road that has left the lanes: out past the carriageway or up over the traffic. Until
+   * then (followSpur eases it out of the leftmost lane over its first 20 m or so) it is still traffic in that lane, so
+   * the player, the cars behind and the pursuers run into it. Every car-to-car check skips a car only by this.
+   */
+  function offRoad(car: Vehicle) {
+    return !!car.spur && ((car.lift ?? 0) > 1.5 || Math.abs(car.x) - car.width / 2 > (course.lanes / 2) * course.laneWidth)
+  }
+
   function free(s: number, x: number, gap: number, except?: Vehicle) {
     for (const car of cars)
-      if (car.active && car !== except && car.role !== 'down' && !car.spur && Math.abs(car.s - s) < gap && Math.abs(car.x - x) < 2.6)
+      if (car.active && car !== except && car.role !== 'down' && !offRoad(car) && Math.abs(car.s - s) < gap && Math.abs(car.x - x) < 2.6)
         return false
     return true
   }
@@ -920,7 +960,7 @@ export function createRun(
     let best: Vehicle | null = null
     let gap = lookahead
     for (const other of cars) {
-      if (!other.active || other === car || other.spur) continue
+      if (!other.active || other === car || offRoad(other)) continue
       const d = other.s - car.s
       if (d <= 0 || d >= gap || Math.abs(other.x - x) > (other.width + car.width) / 2 + 0.3) continue
       gap = d
@@ -1266,7 +1306,7 @@ export function createRun(
     // Slipstream: following a car in the same lane fills the nitro.
     if (racing && !view.boosting) {
       for (const car of cars) {
-        if (!car.active || car.role === 'down' || car.spur) continue
+        if (!car.active || car.role === 'down' || offRoad(car)) continue
         const gap = car.s - view.s - (car.length + player.length) / 2
         if (gap > 4 && gap < 20 && Math.abs(car.x - view.x) < 1.2) {
           gainNitro(tuning.nitro.slipstream * dt)
@@ -1324,7 +1364,7 @@ export function createRun(
     invulnerable -= dt
     const racing = view.phase === 'race'
     for (const car of cars) {
-      if (!car.active || car.role === 'down' || car.spur) continue
+      if (!car.active || car.role === 'down' || offRoad(car)) continue
       const dx = car.s - view.s
       const dy = car.x - view.x
       car.touched += dt
@@ -1445,7 +1485,7 @@ export function createRun(
     for (const cop of cars) {
       if (!cop.active || (cop.role !== 'pursuit' && cop.role !== 'escort')) continue
       for (const other of cars) {
-        if (!other.active || other === cop || other.role === 'down') continue
+        if (!other.active || other === cop || other.role === 'down' || offRoad(other)) continue
         const dx = other.s - cop.s
         if (dx <= 0 || dx >= (other.length + cop.length) / 2) continue
         if (Math.abs(other.x - cop.x) >= (other.width + cop.width) / 2 - 0.2) continue
@@ -1461,7 +1501,7 @@ export function createRun(
     for (const member of cars) {
       if (!member.active || member.role !== 'limits') continue
       for (const other of cars) {
-        if (!other.active || other === member || other.role === 'down' || other.gang) continue
+        if (!other.active || other === member || other.role === 'down' || other.gang || offRoad(other)) continue
         const dx = other.s - member.s
         if (dx <= 0 || dx >= (other.length + member.length) / 2) continue
         if (Math.abs(other.x - member.x) >= (other.width + member.width) / 2 - 0.2) continue
@@ -1485,7 +1525,7 @@ export function createRun(
         continue
       }
       for (const other of cars) {
-        if (!other.active || other === rider || other.role === 'down') continue
+        if (!other.active || other === rider || other.role === 'down' || offRoad(other)) continue
         const ds = other.s - rider.s
         if (Math.abs(ds) >= (other.length + rider.length) / 2) continue
         if (Math.abs(other.x - rider.x) >= (other.width + rider.width) / 2 - 0.15) continue
@@ -1819,7 +1859,8 @@ export function createRun(
           if (tutorial === 2 && view.s > end) tutorial = 3
           const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んで TAP。張り付くほど多く吸える', '何もない所で TAP するとニトロ']
           view.hint = view.s < end ? (hints[tutorial] ?? null) : null
-          if (view.s > 60) talk('tutorial')
+          // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
+          if (view.s > 60 && event.state !== 9) talk('tutorial')
         }
       } else if (kind === 'bikes') {
         if (event.state === 0 && view.s >= start - 330) {
@@ -2017,7 +2058,7 @@ export function createRun(
     let leader: Vehicle | null = null
     let gap = lookahead
     for (const other of cars) {
-      if (!other.active || other === car || other.gang || other.spur) continue
+      if (!other.active || other === car || other.gang || offRoad(other)) continue
       const d = other.s - car.s
       if (d <= 0 || d >= gap || Math.abs(other.x - car.x) > (other.width + car.width) / 2 + 0.3) continue
       gap = d
@@ -2030,7 +2071,7 @@ export function createRun(
   function roomAhead(car: Vehicle, x: number) {
     let room = 200
     for (const other of cars) {
-      if (!other.active || other === car || other.gang || other.role === 'down' || other.spur) continue
+      if (!other.active || other === car || other.gang || other.role === 'down' || offRoad(other)) continue
       if (Math.abs(other.x - x) >= (other.width + car.width) / 2 + 0.3) continue
       const ds = other.s - car.s
       const reach = (other.length + car.length) / 2
@@ -2955,6 +2996,7 @@ export function createRun(
   function end(reason: Phase) {
     if (run.ended >= 0) return
     release()
+    radioQueue.length = 0
     run.ended = 0
     endSpeed = view.speed
     view.phase = reason
@@ -3192,8 +3234,9 @@ export function createRun(
       const dx = car.s - view.s
       const gang = car.role === 'limits' || car.role === 'shinsei'
       const behind = car.role === 'pursuit' || (gang && car.job >= 0) ? 200 : tuning.despawnBehind
-      // The show tanker starts out of sight beyond the usual spawn distance.
-      const ahead = gang && car.job === -2 ? 220 : car.exit ? 900 : tuning.spawnAhead[1] + 80
+      // Tankers for the plant start beyond the usual spawn distance. The show tanker stays wherever it was put: it
+      // goes about 16 s ahead of its moment, which is well past 900 m at full speed or under nitro.
+      const ahead = gang && car.job === -2 ? 220 : car === show ? Infinity : car.exit ? 900 : tuning.spawnAhead[1] + 80
       if (dx < -behind || dx > ahead || car.s > course.length + 40) {
         car.active = false
         car.locked = false
@@ -3210,6 +3253,7 @@ export function createRun(
       view.radio.age += dt
       if (view.radio.age > tuning.radioLife) view.radio = null
     }
+    if (radioQueue.length && view.phase === 'race' && (!view.radio || view.radio.age >= tuning.radioHold)) say(radioQueue.shift()!)
     if (view.phase === 'countdown') {
       const before = Math.ceil(view.countdown)
       view.countdown = Math.max(0, view.countdown - dt)
@@ -3217,6 +3261,9 @@ export function createRun(
       if (view.countdown <= 0) {
         view.phase = 'race'
         popup('section', view.section.name, view.section.caption)
+        // A start inside a section (?cannonball=<section>) hears its line here: progress() only speaks on a change.
+        const line = sectionLines[view.section.id]
+        if (line) talk(line)
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {
