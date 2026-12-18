@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
-import { cannonballRules, deadSignalRules, starCount, starMode, type Guard, type StarMode, type StarRule } from '../stars'
+import { cannonballRules, deadSignalRules, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
@@ -143,7 +143,6 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
             games={games}
             index={selected}
             choose={select}
-            guarded={starCount(lit, game.guard.artist)}
             mode={mode}
             scores={scores}
             bank={bank}

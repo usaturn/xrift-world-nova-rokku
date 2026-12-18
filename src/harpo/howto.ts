@@ -144,7 +144,10 @@ const runsOf = (item: GuideItem) =>
         { text: '　' + item[1], color: ivory },
       ]
 
-/** Flow the sections into columns and pages. A heading stays with the start of its first paragraph */
+/**
+ * Flow the sections into columns and pages. A heading stays with the start of its first paragraph, and a `whole`
+ * section stays in one column
+ */
 export function layoutGuide(sections: readonly GuideSection[], portrait: boolean): GuideLayout {
   const c = surface(8, 8)
   const { width, height, columns: perPage } = spec(portrait)
@@ -162,19 +165,25 @@ export function layoutGuide(sections: readonly GuideSection[], portrait: boolean
       pending = undefined
     }
   }
-  // A section that runs on repeats its heading at the top of the next column.
+  // A section that runs on to the next page repeats its heading there. Within a page it simply flows on into the
+  // next column, so a page never shows a heading twice.
   const breakColumn = () => {
     push()
-    column = [{ y: 0, heading: current + '（続き）' }]
-    y = s.head
+    const fresh = columns.length % perPage === 0
+    column = fresh ? [{ y: 0, heading: current + '（続き）' }] : []
+    y = fresh ? s.head : 0
   }
   for (const section of sections) {
     current = section.heading
     const items = section.items.map((item) => wrap(c, runsOf(item), s.body, width - s.indent))
     const first = Math.min(items[0]?.length ?? 0, 2) * s.line
+    // A whole section needs room for all of it (taller than a column, it starts a fresh one and runs on as usual).
+    const need = section.whole
+      ? items.reduce((sum, lines, i) => sum + (i > 0 ? s.item : 0) + lines.length * s.line, 0)
+      : first
     // A figure's section starts in a page's left column, so the right one is free for the figure.
     const right = perPage > 1 && columns.length % perPage === 1
-    if ((y > 0 && y + s.section + s.head + first > height) || (section.figure && right && column.length)) {
+    if ((y > 0 && y + s.section + s.head + need > height) || (section.figure && right && column.length)) {
       push()
       column = []
       y = 0

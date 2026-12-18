@@ -1,4 +1,4 @@
-import type { CannonballMode, StarMode } from '../stars'
+import { cannonballModeInfo, type CannonballMode, type StarMode } from '../stars'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
@@ -8,28 +8,20 @@ import { coins } from './wallet'
 import { paintSelector, posterLayout, type Picture, type Rect } from './howto'
 import { shop, type Theme } from './theme'
 
-/** Progress towards the selected game's invincible mode: the guard artist and their lit stars */
-export type GuardProgress = { name: string; count: number; total: number }
-
-/** CANNONBALL's star modes on the poster: the name on the band, its colour, and the line under START */
-const cannonballModes: Record<CannonballMode, { title: string; color: string; line: string }> = {
-  oracle: { title: '《神の御言葉》', color: '#ffd76e', line: '《神の御言葉》: ニューロ ×3・輸送車を一気に吸う' },
-  judgment: { title: '《天罰》', color: '#ffa5e2', line: '《天罰》: コンボ 6 秒・ニトロ中は広くかすめ取る' },
-  escape: { title: '《脱出》', color: '#7ff4ff', line: '《脱出》: ニトロの持続と速さが 2 倍' },
-  breakthrough: { title: '《突破》', color: '#ffb36b', line: '《突破》: 包囲をニトロで突破・検問でも傷まない' },
-}
-const isCannonball = (mode: StarMode): mode is CannonballMode => !!mode && mode in cannonballModes
+const isCannonball = (mode: StarMode): mode is CannonballMode => !!mode && mode in cannonballModeInfo
 
 function modeLine(game: Game, mode: StarMode) {
   if (!mode) return game.instructions
   if (mode === 'invincible')
     return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
-  return isCannonball(mode) ? cannonballModes[mode].line : specialHint(mode) + ' が発動'
+  if (isCannonball(mode)) return cannonballModeInfo[mode].name + ': ' + cannonballModeInfo[mode].line
+  return specialHint(mode) + ' が発動'
 }
 
-/** The band's mode name and colour */
-function modeTitle(mode: Exclude<StarMode, 'invincible' | undefined>) {
-  if (isCannonball(mode)) return cannonballModes[mode]
+/** The band's mode name and colour, once the lit stars match a mode */
+function modeTitle(mode: Exclude<StarMode, undefined>) {
+  if (mode === 'invincible') return { title: '∞ 無敵モード', color: '#ffa5e2' }
+  if (isCannonball(mode)) return { title: cannonballModeInfo[mode].name, color: cannonballModeInfo[mode].color }
   return { title: specialTitles[mode], color: mode === 'finisher' ? '#ffd76e' : '#ffa5e2' }
 }
 
@@ -130,7 +122,6 @@ export function paintPoster(
   rows: Score[],
   bank: number,
   portrait: boolean,
-  guard: GuardProgress,
   mode: StarMode,
   games: readonly Game[],
   arts: readonly (Picture | undefined)[],
@@ -175,30 +166,20 @@ export function paintPoster(
   paintSelector(c, games, arts, selected, portrait, theme.accent2)
   strip(c, game, L.strip, theme, portrait)
 
-  // The star band: the guard's lit stars on a slanted tag, then the guard's name or the mode on the run.
-  const unlocked = mode === 'invincible'
-  const special = mode && mode !== 'invincible' ? modeTitle(mode) : undefined
-  const band = L.band
-  const tagW = portrait ? 200 : 250
-  slant(c, { x: band.x, y: band.y, w: tagW, h: band.h }, (w, h) => {
-    plate(c, -w / 2, -h / 2, w, h, theme.band)
-    text(c, '★ ' + guard.count + ' / ' + guard.total, 0, 0, h * 0.5, '#ffffff', w - 20, true)
-  }, -0.1)
-  const space = band.w - tagW - 16
-  const sx = band.x + tagW + 16
-  rimmed(c, { x: sx, y: band.y, w: space, h: band.h }, theme.ink + 'ee', theme.band, 2, 6)
-  const color = special?.color ?? '#ffa5e2'
-  const cx = sx + space / 2,
-    cy = band.y + band.h / 2
-  if (mode) text(c, special?.title ?? '∞ 無敵モード', cx, cy, band.h * (unlocked ? 0.55 : 0.48), color, space - 16, true)
-  else {
-    // Every guard star lit without a mode means the game wants them alone.
-    const alone = guard.total > 0 && guard.count === guard.total
-    if (portrait) text(c, alone ? 'ほかの星を消すと発動' : guard.name + ' の星', cx, cy, band.h * 0.44, alone ? '#ffd76e' : color, space - 16, true)
-    else {
-      text(c, alone ? 'ほかの星を消すと発動' : guard.name, cx, cy - band.h * 0.18, band.h * 0.32, alone ? '#ffd76e' : color, space - 18, true)
-      text(c, alone ? '' : '星を集めると無敵', cx, cy + band.h * 0.22, band.h * 0.24, '#ffd2ef', space - 18, true)
-    }
+  // The star band shows only once the lit stars match a hidden mode: a slanted tag, then the mode's name.
+  // Without a mode it stays empty, so the poster gives no hint of which stars count.
+  if (mode) {
+    const { title, color } = modeTitle(mode)
+    const band = L.band
+    const tagW = portrait ? 200 : 250
+    slant(c, { x: band.x, y: band.y, w: tagW, h: band.h }, (w, h) => {
+      plate(c, -w / 2, -h / 2, w, h, theme.band)
+      text(c, '隠しモード', 0, 0, h * 0.46, '#ffffff', w - 20, true)
+    }, -0.1)
+    const space = band.w - tagW - 16
+    const sx = band.x + tagW + 16
+    rimmed(c, { x: sx, y: band.y, w: space, h: band.h }, theme.ink + 'ee', theme.band, 2, 6)
+    text(c, title, sx + space / 2, band.y + band.h / 2, band.h * (mode === 'invincible' ? 0.55 : 0.5), color, space - 16, true)
   }
 
   const { copper, silver, gold: g, platinum } = coins(bank)

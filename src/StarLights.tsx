@@ -17,7 +17,8 @@ const surface = 0.017
 const sparkles = 18
 const count = Math.max(1, stars.length)
 
-// The selected game's guard stars glow in its colour; a switch fades from the previous guard.
+// Dark stars all look alike, so the street gives no hint of the hidden modes. Once lit, the selected game's guard
+// stars glow in its colour; a switch fades from the previous guard.
 const common = `
 uniform float time;
 uniform vec2 state[COUNT];
@@ -26,7 +27,7 @@ uniform vec3 guardTint,formerTint;
 attribute float star;
 attribute float artist;
 varying vec3 tint;
-varying float level, age, phase, guarded;
+varying float level, age, phase;
 void light(){
  vec2 s=state[int(star+.5)];
  bool on=s.x>s.y;
@@ -35,9 +36,8 @@ void light(){
  phase=star*2.399;
  float fade=smoothstep(guard.z,guard.z+.8,time);
  float now=step(abs(artist-guard.x),.5),before=step(abs(artist-guard.y),.5);
- guarded=mix(before,now,fade);
  vec3 amber=vec3(1.,.7,.26);
- tint=mix(mix(amber,formerTint,before),mix(amber,guardTint,now),fade);
+ tint=mix(amber,mix(mix(amber,formerTint,before),mix(amber,guardTint,now),fade),level);
 }`
 
 const floorVertex = `${common}
@@ -57,7 +57,7 @@ const floorFragment = `
 uniform float time;
 varying vec2 q;
 varying vec3 form,tint;
-varying float level,age,phase,guarded;
+varying float level,age,phase;
 const float PI=3.14159265;
 // Signed distance to the inlay outline, folded into one point of the star.
 float cut(vec2 p,float n,float ratio){
@@ -82,7 +82,6 @@ void main(){
  float breath=.5+.5*sin(time*1.4+phase);
  float run=pow(.5+.5*cos(a-time*.8-phase),28.);
  float idle=edge*(.22+.14*breath+.9*run)+soft*.05+ring*.1*breath+exp(-max(sd,0.)*9.)*step(0.,sd)*.04;
- idle*=1.+.9*guarded;
  // Lit: neon outline, filled cut, glowing ring, halo spilling onto the pavement.
  float L=level;
  float body=step(sd,0.)*outside*(.2+.1*sin(time*2.3+r*9.-phase));
@@ -125,7 +124,7 @@ void main(){
   vec3 drift=position+vec3(cos(spin),0.,-sin(spin))*(.35+.6*seed.y)*tileHalf+vec3(0.,.03+u*1.7,0.);
   float m=level*sin(3.1416*u)*smoothstep(1.,2.2,age);
   if(m>b){p=drift;b=m*.8;size=.035+.03*seed.w;}
- }else if(seed.w<.3+.3*guarded){
+ }else if(seed.w<.3){
   // Idle: a few grains on the inlay catch the light now and then.
   p+=vec3(dir.x,0.,dir.y)*(.15+.65*sqrt(seed.y))*tileHalf+vec3(0.,.025,0.);
   b=.65*pow(max(0.,sin(time*(.7+seed.z)+seed.x*40.)),14.);

@@ -36,15 +36,29 @@ export const artistIndex = (name: Artist) => artists.findIndex((artist) => artis
 
 /**
  * The artist whose stars make a game invincible. `only`: every other star must be dark,
- * otherwise these stars win over the rest. `tint`: their glow on the street while the game is selected.
+ * otherwise these stars win over the rest. `tint`: the colour of these stars on the street once lit, while the game is
+ * selected (dark ones look like every other star, so the street gives no hint).
  */
 export type Guard = { artist: Artist; only: boolean; tint: string }
 
 /** DEAD SIGNAL's modes: 《とどめの一撃》 and 《死の舞踏》 */
 export type DeadSignalMode = 'finisher' | 'dance'
-/** CANNONBALL's modes: 《神の御言葉》, 《天罰》, 《脱出》 and 《突破》 */
+/** CANNONBALL's hidden modes: バキューム, チェイン, ブーストアップ and 強行突破 */
 export type CannonballMode = 'oracle' | 'judgment' | 'escape' | 'breakthrough'
 export type StarMode = 'invincible' | DeadSignalMode | CannonballMode | undefined
+
+/**
+ * CANNONBALL's hidden modes, for the poster and the run: the name, the mark shown when the effect fires,
+ * the colour, and the line under START. The how-to pages leave them out on purpose.
+ */
+export const cannonballModeInfo: Record<CannonballMode, { name: string; flash: string; color: string; line: string }> = {
+  breakthrough: { name: '強行突破', flash: '《突破》', color: '#ffb36b', line: '包囲をニトロで突破・検問でも傷まない' },
+  escape: { name: 'ブーストアップ', flash: '《脱出》', color: '#7ff4ff', line: 'ニトロの持続と速さが 2 倍' },
+  judgment: { name: 'チェイン', flash: '《天罰》', color: '#ffa5e2', line: 'コンボ 6 秒・ニトロ中は広くかすめ取る' },
+  oracle: { name: 'バキューム', flash: '《神の御言葉》', color: '#ffd76e', line: 'ニューロ ×3・輸送車を一気に吸う' },
+}
+/** Invincibility keeps its plain name */
+export const invincibleInfo = { name: '無敵', color: '#46c8ff' }
 
 /** A mode besides invincibility: exactly this many stars of each listed artist lit, and no other star */
 export type StarRule<M extends DeadSignalMode | CannonballMode = DeadSignalMode | CannonballMode> = {
