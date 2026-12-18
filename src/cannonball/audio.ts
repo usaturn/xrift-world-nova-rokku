@@ -431,6 +431,73 @@ export function useDriveAudio(enabled: boolean) {
         horn(0.5, 0.18, 0.6, 1.12)
         horn(0.75, 0.55, 0)
       }
+      // 新星狂走會 (added by shinsei): a rev call (コール), a reedy horn tune, a ram on the flank, the head's transmission.
+      const revAt = (at: number, side: number, from: number, to: number, length: number, level = 0.1) => {
+        const t = t0 + at
+        const pan = ctx.createStereoPanner()
+        pan.pan.value = side
+        const shape = ctx.createBiquadFilter()
+        shape.type = 'lowpass'
+        shape.frequency.setValueAtTime(500, t)
+        shape.frequency.exponentialRampToValueAtTime(2600, t + length * 0.6)
+        const gain = ctx.createGain()
+        gain.gain.setValueAtTime(0, t)
+        gain.gain.linearRampToValueAtTime(level, t + 0.03)
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + length)
+        for (const detune of [0, 5]) {
+          const voice = ctx.createOscillator()
+          voice.type = 'sawtooth'
+          voice.frequency.setValueAtTime(from + detune, t)
+          voice.frequency.exponentialRampToValueAtTime(to + detune, t + length * 0.45)
+          voice.frequency.exponentialRampToValueAtTime(from * 1.2, t + length)
+          play(voice, [gain, shape, pan], t, t + length)
+        }
+      }
+      const call = (side: number, at = 0) => {
+        revAt(at, side, 62, 210, 0.2)
+        revAt(at + 0.24, side, 62, 210, 0.2)
+        revAt(at + 0.5, side, 58, 260, 0.62, 0.12)
+      }
+      const tune = (at: number, side: number) => {
+        // An original six-note run on a reedy horn.
+        const pan = ctx.createStereoPanner()
+        pan.pan.value = side
+        const shape = ctx.createBiquadFilter()
+        shape.type = 'bandpass'
+        shape.frequency.value = 1300
+        shape.Q.value = 0.9
+        ;[784, 988, 1175, 988, 784, 659].forEach((f, i) => {
+          const t = t0 + at + i * 0.13
+          const gain = ctx.createGain()
+          gain.gain.setValueAtTime(0, t)
+          gain.gain.linearRampToValueAtTime(0.06, t + 0.012)
+          gain.gain.setValueAtTime(0.06, t + 0.1)
+          gain.gain.linearRampToValueAtTime(0, t + 0.125)
+          for (const type of ['sawtooth', 'square'] as const) {
+            const voice = ctx.createOscillator()
+            voice.type = type
+            voice.frequency.value = type === 'square' ? f / 2 : f
+            play(voice, [gain, shape, pan], t, t + 0.13)
+          }
+        })
+      }
+      if (name === 'call') call(side)
+      if (name === 'crew') {
+        call(-0.5)
+        tune(0.6, 0.4)
+        call(0.5, 1.5)
+      }
+      if (name === 'slam') {
+        burst('lowpass', 2600, 180, 0.5, 0.32, side)
+        note([95, 38, 0.32, 0.26, 0, 'sine'])
+        note([523, 498, 0.34, 0.045, 0, 'square'])
+        note([787, 760, 0.28, 0.035, 0.01, 'square'])
+      }
+      if (name === 'boss') {
+        burst('bandpass', 3200, 2400, 0.16, 0.05)
+        note([110, 104, 0.55, 0.07, 0.08, 'square'])
+        note([155.6, 146.8, 0.7, 0.05, 0.3, 'square'])
+      }
       if (name === 'toll') {
         note([660, 330, 0.5, 0.06, 0, 'square'])
         note([520, 260, 0.6, 0.05, 0.15, 'square'])
@@ -498,7 +565,8 @@ export function useDriveAudio(enabled: boolean) {
       let gang = 0,
         gangSide = 0
       for (const car of run.cars) {
-        if (!car.active || !car.gang || car.role === 'down') continue
+        // LIMITS and 新星狂走會 (added by shinsei) share the open-exhaust drone.
+        if (!car.active || !(car.gang || car.crew) || car.role === 'down') continue
         const d = Math.hypot(car.s - view.s, car.x - view.x)
         const loud = Math.max(0, 1 - d / 120)
         if (loud > gang) {

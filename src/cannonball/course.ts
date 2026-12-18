@@ -54,7 +54,8 @@ export const events: CourseEvent[] = [
   { kind: 'tutorial', start: 0, end: 1400 },
   { kind: 'bikes', start: 2200, end: 2800 },
   { kind: 'fortress', start: 3650, end: 4150 },
-  { kind: 'limits', start: 4400, end: 5300 },
+  // 新星狂走會 rolls across the road after the tunnel (it replaced the first LIMITS pack)
+  { kind: 'shinsei', start: 4400, end: 5300 },
   { kind: 'convoy', start: 5500, end: 6900 },
   { kind: 'searchlight', start: 5900, end: 6500 },
   { kind: 'roadblock', start: 6000, end: 6700 },

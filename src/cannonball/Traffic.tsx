@@ -41,7 +41,10 @@ const tail = new T.Color('#ff1a2e'),
   xenon = new T.Color('#e4ff9a').multiplyScalar(1.6),
   acid = new T.Color('#a8ff1e').multiplyScalar(1.5),
   eye = new T.Color('#ffc02a').multiplyScalar(2),
-  flame = new T.Color('#ff8a1e').multiplyScalar(1.4)
+  flame = new T.Color('#ff8a1e').multiplyScalar(1.4),
+  // 新星狂走會 (added by shinsei): red and violet lamps on the roof
+  bloodLamp = new T.Color('#ff1a3a').multiplyScalar(2.2),
+  violetLamp = new T.Color('#b45cff').multiplyScalar(2)
 // Instance colors multiply the model's texture.
 const paints = {
   plain: new T.Color(1, 1, 1),
@@ -52,7 +55,17 @@ const paints = {
   armoredUnit: new T.Color('#8a9096'),
   narukami: new T.Color('#7f8f58'),
   limits: new T.Color(1, 1, 1),
+  shinsei: new T.Color(1, 1, 1),
 }
+/** 新星狂走會 (added by shinsei): loud paint over the plain bodies — violet, crimson, pearl white, gold; ハンス crimson, キャサリン pink */
+const crewPaints = [
+  new T.Color('#a46bff').multiplyScalar(1.25),
+  new T.Color('#ff4d6d').multiplyScalar(1.15),
+  new T.Color('#ffffff').multiplyScalar(1.2),
+  new T.Color('#ffcf5a').multiplyScalar(1.2),
+]
+const hansPaint = new T.Color('#d8203e').multiplyScalar(1.2),
+  queenPaint = new T.Color('#ff7ad9').multiplyScalar(1.3)
 
 function Fleet({ kind, meshes }: { kind: Fleet; meshes: MutableRefObject<Partial<Record<Fleet, T.InstancedMesh>>> }) {
   const model = useModel(kind)
@@ -127,8 +140,13 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         matrix.compose(position, quaternion, scale)
         const index = counts[fleet]++
         mesh.setMatrixAt(index, matrix)
-        const paint =
-          car.kind === 'police'
+        const paint = car.crew
+          ? car.crew === 'hans'
+            ? hansPaint
+            : car.crew === 'queen'
+              ? queenPaint
+              : crewPaints[car.id % crewPaints.length]
+          : car.kind === 'police'
             ? car.tier === 1
               ? paints.armoredUnit
               : car.tier === 2
@@ -163,6 +181,16 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
             for (const side of car.kind === 'bike' ? [0.15] : [-0.55, 0.55])
               addLamp(side, 0.42, look.length / 2 + 0.25, 0.45 + Math.random() * 0.5, Math.random() < 0.5 ? flame : acid)
         } else for (const side of sides) addLamp(side * size.width * spot.x, y, z, spot.size * (behind ? 1.3 : 1), tint)
+        if (car.crew && car.role !== 'down') {
+          // 新星狂走會: red and violet lamps flashing on the roof (one on a bike's tail).
+          const flash = Math.floor(t * 5 + car.id) % 2 === 0
+          const top = roofs[car.kind] + 0.1
+          if (car.kind === 'bike') addLamp(0, 1.15, size.length / 2 - 0.2, 0.7, flash ? bloodLamp : violetLamp)
+          else {
+            addLamp(-0.32, top, 0.1, 0.8, flash ? bloodLamp : violetLamp)
+            addLamp(0.32, top, 0.1, 0.8, flash ? violetLamp : bloodLamp)
+          }
+        }
         // Indicators: amber at the corners on the side the car is moving to.
         if (car.blink !== 0 && Math.floor(t * 3) % 2 === 0) {
           const x = car.blink * size.width * 0.5

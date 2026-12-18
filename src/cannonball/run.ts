@@ -2,7 +2,7 @@
 // x lateral, + = right): no three.js, no React, no XRift. One RunView is mutated in place every tick and
 // read by the HUD, the AR tags, the renderers and the sound.
 import type { StarMode } from '../stars'
-import { radio, type RadioKey } from './radio'
+import { bossLines, radio, type BossKey, type RadioKey } from './radio'
 import {
   carSize,
   reach,
@@ -14,6 +14,7 @@ import {
   type Checkpoint,
   type Course,
   type CourseEvent,
+  type CrewView,
   type GangView,
   type Grade,
   type Look,
@@ -60,6 +61,12 @@ export type Cue =
   | 'honk'
   | 'roar'
   | 'toll'
+  // Added by shinsei: 新星狂走會 rolls up (a call and the horn tune), a rev call (side), a ram on the player (side),
+  // and the head's transmission
+  | 'crew'
+  | 'call'
+  | 'slam'
+  | 'boss'
 
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
@@ -159,6 +166,49 @@ export const tuning = {
     /** Heat per second while the pack is on the player (the noise draws Black Hound) */
     heat: 0.03,
   },
+  /** The biker union 新星狂走會 (added by shinsei): slow, rolling across the lanes, out to break the car, not to rob it */
+  shinsei: {
+    /** m ahead of the player where the wall appears, and m/s it rolls at (about 95 km/h) */
+    spawn: 300,
+    pace: 26.5,
+    /** Weave of each wall rider round its lane (m) and its rate (rad/s) */
+    weave: 1.05,
+    weaveRate: 2.1,
+    /** The wall rider nearest the player's line slides across to block when the player is this close behind (m),
+     *  at most `reach` m off its lane, and the wall turns to face the player (rolling) from `engage` m */
+    block: 34,
+    reach: 1.6,
+    engage: 75,
+    /** Top speeds (m/s): raiders (the player's full throttle outruns them, barely), the berserk truck, the queen, leaving */
+    raider: 68,
+    hans: 62,
+    queen: 82,
+    leave: 80,
+    /** Damage per ram (before damageScale): raider, ハンス, キャサリン; side shoves to knock a car over (a bike: 1) */
+    hit: 0.1,
+    hansHit: 0.18,
+    queenHit: 0.12,
+    dents: 2,
+    hansDents: 4,
+    queenDents: 3,
+    /** Body damage the riders may do in all (after damageScale) before they are satisfied and leave; never past 0.9 */
+    harm: 0.4,
+    /** Seconds into the rolling before キャサリン comes up from behind (at once after an early breach), and the least
+     *  seconds she keeps at it after the breach and after she came */
+    queenAt: 3,
+    queenAfter: 6,
+    queenStay: 13,
+    /** A wall rider this far (m) behind the player has been passed; seconds of rolling before they give up */
+    breach: 12,
+    life: 40,
+    /** Copper per rider taken down (plus half its cash, +12 for a named rider), for the breach (+4 per down), all down */
+    down: 4,
+    breachPay: 12,
+    smashPay: 20,
+    /** Seconds the head's line stays on his plate, and least seconds between his lines about hits */
+    bossLife: 4.6,
+    bossHit: 8,
+  },
 }
 
 /** Kept for the renderers: top speeds in m/s */
@@ -246,7 +296,7 @@ const defaults = {
     { kind: 'tutorial', start: 0, end: 1400 },
     { kind: 'bikes', start: 2200, end: 2800 },
     { kind: 'fortress', start: 3650, end: 4150 },
-    { kind: 'limits', start: 4400, end: 5300 },
+    { kind: 'shinsei', start: 4400, end: 5300 },
     { kind: 'convoy', start: 5500, end: 6900 },
     { kind: 'searchlight', start: 5900, end: 6500 },
     { kind: 'roadblock', start: 6000, end: 6700 },
@@ -332,7 +382,7 @@ export function towers(event: CourseEvent) {
 // ---------------------------------------------------------------------------
 
 /** How a car is painted (InstancedMesh color): escorts black, military trucks olive, the gold truck gold */
-export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits'
+export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits' | 'shinsei'
 
 export type Vehicle = Car & {
   length: number
@@ -382,6 +432,11 @@ export type Vehicle = Car & {
   lost: number
   met: boolean
   dents: number
+  /** 新星狂走會: lane it rolls in, its place in the formation (m from the wall's line), weave phase, lunge aim (x) */
+  home: number
+  offset: number
+  weave: number
+  aim: number
 }
 
 export type Loot = { car: number; kind: 'cash' | 'case'; count: number; id: number }
@@ -476,6 +531,10 @@ export function createRun(
     lost: 0,
     met: false,
     dents: 0,
+    home: 0,
+    offset: 0,
+    weave: 0,
+    aim: 0,
   }))
   const view: RunView = {
     phase: 'boarding',
@@ -513,6 +572,7 @@ export function createRun(
     hint: null,
     stats: { skims: 0, tethers: 0, neuro: 0, near: 0, takedowns: 0, jackpots: 0, topSpeed: 0 },
     limits: null,
+    shinsei: null,
   }
   let skipped = false
   const run: Run = {
@@ -573,6 +633,35 @@ export function createRun(
   }
   let pack: Pack | null = null
   let headDown = false
+  // 新星狂走會 (added by shinsei): the union on the road, whether a named rider fell or the wall was breached
+  type Crew = {
+    event: CourseEvent
+    members: Vehicle[]
+    hans: Vehicle | null
+    queen: Vehicle | null
+    phase: CrewView['phase']
+    age: number
+    /** Seconds since the riders first came on the player (rolling), for the queen and the timeout */
+    rolling: number
+    amount: number
+    downs: number
+    harm: number
+    /** The wall's line (s), moving at `pace` */
+    anchor: number
+    pace: number
+    blocker: number
+    /** The wall riders at the start, for the breach */
+    wall: number
+    queenState: CrewView['queen']
+    queenSince: number
+    boss: { text: string; age: number } | null
+    queue: { key: BossKey; at: number }[]
+    hitLine: number
+    said: Set<BossKey>
+  }
+  let crew: Crew | null = null
+  let oniMarked = false
+  let wallBroken = false
   let honkClock = 0
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
   const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
@@ -706,7 +795,11 @@ export function createRun(
     car.pay = 1
     car.limit = kind === 'armored' ? tuning.tether.long : tuning.tether.limit
     car.gang = undefined
+    car.crew = undefined
+    car.hits = car.charge = 0
     car.job = car.stage = car.timer = car.lost = car.dents = 0
+    car.home = lane
+    car.offset = car.weave = car.aim = 0
     car.honk = between([1, 3])
     car.met = false
     // Half the bikes ride the lane line.
@@ -1206,6 +1299,20 @@ export function createRun(
         car.x -= away * (depthX * 0.4 + 0.05)
         run.car.lat = away * 5
         car.lat = -away * 3
+        // Ran into a 族 bike from behind: it goes over.
+        if (racing && car.role === 'shinsei' && car.kind === 'bike' && car.job >= 0 && dx > 0 && view.speed - car.speed > 5) {
+          if (invulnerable <= 0) crewHurt(0.04, false, '')
+          invulnerable = Math.max(invulnerable, 0.3)
+          emit('crash', view.speed - car.speed)
+          crewDown(car, view.boosting ? 'NITRO RAM' : '転倒')
+          continue
+        }
+        // A 新星狂走會 raider lunging across: its ram, unless the player was the one shoving.
+        if (invulnerable <= 0 && racing && car.role === 'shinsei' && car.stage === 3 && car.job >= 0 && !playerPushed) {
+          invulnerable = 0.5
+          crewRam(car, away)
+          continue
+        }
         if (invulnerable <= 0 && racing) {
           invulnerable = 0.4
           if (car.tier === 1 && car.role === 'pursuit') {
@@ -1215,11 +1322,29 @@ export function createRun(
           } else {
             view.speed *= 0.93
             view.comboTime = Math.max(0, view.comboTime - 1)
-            hurt(car.role === 'limits' ? 0.02 : 0.04, false)
+            hurt(car.role === 'limits' || car.role === 'shinsei' ? 0.02 : 0.04, false)
             emit('bump')
           }
           if (playerPushed) addHeat(police ? 0.3 : 0.05)
           if (car.role === 'limits') shoved(car, playerPushed)
+          if (car.role === 'shinsei') crewShoved(car, playerPushed)
+        }
+      } else if (dx > 0 && car.role === 'shinsei' && racing) {
+        // Rear-ended a 新星狂走會 rider: a bike (or a car hit under nitro) goes over, a car holds the player up.
+        const impact = Math.max(0, view.speed - car.speed)
+        view.s = car.s - halfL
+        view.speed = Math.min(view.speed, Math.max(car.speed - 4, 12))
+        if (view.tether) release()
+        if (invulnerable <= 0) {
+          invulnerable = 0.6
+          crewHurt((0.05 + 0.003 * impact) * (view.boosting ? 1.3 : 1), true, 'CRASH')
+          emit('crash', impact)
+          // Under nitro a car goes over (a truck does not), and every ram from behind counts as a shove; bikes are
+          // handled with the side contacts.
+          car.dents++
+          const need = car.crew === 'hans' ? crewTune.hansDents : car.crew === 'queen' ? crewTune.queenDents : crewTune.dents
+          if (car.job >= 0 && ((view.boosting && car.kind !== 'truck') || car.dents >= need)) crewDown(car, view.boosting ? 'NITRO RAM' : 'RAM')
+          else car.speed = Math.max(car.speed, view.speed + 2 + impact * 0.2)
         }
       } else if (dx > 0) {
         // Rear-ended the car ahead.
@@ -1286,6 +1411,34 @@ export function createRun(
         }
         member.speed = Math.min(member.speed, other.speed - 1)
         member.x += Math.sign(member.x - other.x || 1) * 0.08
+      }
+    }
+    // 新星狂走會 riders: a lunge that missed the player and found another car (or the barrier) ends in a wipeout.
+    for (const rider of cars) {
+      if (!rider.active || rider.role !== 'shinsei' || rider.job < 0) continue
+      const lunging = rider.stage === 3 && rider.crew !== 'wall'
+      if (lunging && rider.crew !== 'hans' && Math.abs(rider.x) >= course.edge - 0.02 && Math.abs(rider.lat) > 4) {
+        crewDown(rider, 'WIPEOUT', Math.abs(rider.s - view.s) < 30)
+        continue
+      }
+      for (const other of cars) {
+        if (!other.active || other === rider || other.role === 'down') continue
+        const ds = other.s - rider.s
+        if (Math.abs(ds) >= (other.length + rider.length) / 2) continue
+        if (Math.abs(other.x - rider.x) >= (other.width + rider.width) / 2 - 0.15) continue
+        if (lunging && rider.crew !== 'hans') {
+          other.lat = Math.sign(other.x - rider.x || 1) * 3
+          crewDown(rider, 'WIPEOUT', Math.abs(rider.s - view.s) < 30)
+          break
+        }
+        // Side by side or nose to tail: ease apart. The berserk truck just shoves the other one aside.
+        if (rider.crew === 'hans' && rider.stage > 0) {
+          other.x = clamp(other.x + Math.sign(other.x - rider.x || 1) * 0.14, -course.edge, course.edge)
+          if (ds > 0 && Math.abs(other.x - rider.x) < (other.width + rider.width) / 2 - 0.6) rider.speed = Math.min(rider.speed, other.speed - 0.5)
+          continue
+        }
+        if (ds > 0) rider.speed = Math.min(rider.speed, other.speed - 0.5)
+        rider.x += Math.sign(rider.x - other.x || 1) * 0.06
       }
     }
     threat(dt)
@@ -1434,6 +1587,9 @@ export function createRun(
     if (car.gang) {
       // A LIMITS member does not take it lying down: it rams back.
       car.ram = 1.1
+      emit('honk', Math.sign(car.x - view.x))
+    } else if (car.crew) {
+      // A 新星狂走會 rider answers with its horn; its own ramming does the rest.
       emit('honk', Math.sign(car.x - view.x))
     } else if (car.kind === 'compact') car.react = 2
     else if (car.kind === 'limo' || car.kind === 'bike') car.react = car.limit + 1
@@ -1623,6 +1779,11 @@ export function createRun(
           event.state = 1
           startPack(event)
         } else if (event.state === 0 && view.s > end) event.state = 9
+      } else if (kind === 'shinsei') {
+        if (event.state === 0 && view.phase === 'race' && view.s >= start && !crew && !pack) {
+          event.state = 1
+          startCrew(event)
+        } else if (event.state === 0 && view.s > end) event.state = 9
       } else if (kind === 'roadblock') roadblock(event)
       else if (kind === 'goldTruck') {
         if (event.state === 0 && view.s >= start - 300) {
@@ -1707,8 +1868,9 @@ export function createRun(
   }
 
   function startPack(event: CourseEvent) {
-    // The first LIMITS stretch of the course sends scouts; later ones bring the head.
-    const first = event.start === course.events.find((e) => e.kind === 'limits')?.start
+    // A LIMITS stretch with another one still to come sends scouts; the last one brings the head. (Before shinsei the
+    // course had two and the first sent scouts; now 新星狂走會 took that stretch and the one left brings the head.)
+    const first = course.events.some((e) => e.kind === 'limits' && e.start > event.start)
     // Three scouts the first time; later the head with three cars and a bike.
     const lineup: [CarKind, 'member' | 'head', number][] = first
       ? [
@@ -2140,6 +2302,537 @@ export function createRun(
     shown.amount = p.amount
   }
 
+  // --- the biker union 新星狂走會 (added by shinsei) -----------------------------------
+  // Unlike LIMITS they do not care for speed or cash: ordinary cars and bikes dressed up as 族車 roll across every
+  // lane ahead at about 95 km/h, weaving, and the rider in the player's way slides across to block. Raiders (特攻)
+  // drop back beside the player and ram from the side; ハンス leaves the wall in his truck and runs amok; キャサリン
+  // comes up fast from behind. Get through the wall (breach), knock them over, or take the beating until they are
+  // satisfied. Their head 鬼道真也 speaks on his own plate (view.shinsei.boss).
+
+  const crewTune = tuning.shinsei
+  const crewHints = ['揺れる壁のすき間を抜けろ', '寄ってくる車はフェイントでかわせ', '横から押し返せば転ぶ', 'ニトロなら突っ切れる']
+
+  function inWall(car: Vehicle) {
+    return car.crew === 'wall' || (car.crew === 'hans' && car.stage === 0)
+  }
+
+  /** Queues one of 鬼道真也's lines `delay` seconds from now (each kind once, 'hit' and 'down' again after a while) */
+  function boss(key: BossKey, delay = 0) {
+    const c = crew
+    if (!c) return
+    if (key === 'hit' || key === 'down') {
+      if (run.t - c.hitLine < crewTune.bossHit) return
+      c.hitLine = run.t
+    } else if (c.said.has(key)) return
+    c.said.add(key)
+    c.queue.push({ key, at: run.t + delay })
+    c.queue.sort((a, b) => a.at - b.at)
+  }
+
+  function startCrew(event: CourseEvent) {
+    const line = view.s + crewTune.spawn
+    // Clear the stretch out of sight around the wall so it is not jammed with traffic.
+    for (const car of cars)
+      if (car.active && car.role === 'traffic' && car.s - view.s > 150 && car.s > line - 90 && car.s < line + 140) car.active = false
+    // Four across the lanes (a bike, a car, a bike and ハンス's truck at the right), two raiders a row behind.
+    const lineup: [CarKind, 'wall' | 'raider' | 'hans', number, number][] = [
+      ['bike', 'wall', 0, 0],
+      ['sedan', 'wall', 1, 4],
+      ['bike', 'wall', 2, -2],
+      ['truck', 'hans', 3, 6],
+      ['compact', 'raider', 1, -26],
+      ['bike', 'raider', 2, -34],
+    ]
+    const members: Vehicle[] = []
+    let hans: Vehicle | null = null
+    lineup.forEach(([kind, role, lane, offset], i) => {
+      const car = spawn(kind, line + offset, lane, 'shinsei', crewTune.pace)
+      if (!car) return
+      car.crew = role
+      car.paint = 'shinsei'
+      car.home = lane
+      car.offset = offset
+      car.weave = i * 1.7 + random() * 0.8
+      car.x = course.laneX(lane) + crewTune.weave * Math.sin(run.t * crewTune.weaveRate + car.weave)
+      car.scan = 1
+      car.base = view.speed
+      car.honk = between([0.5, 2.5])
+      car.side = lane < 2 ? -1 : 1
+      car.cash = car.full = kind === 'bike' ? integer([3, 5]) : integer([5, 8])
+      if (role === 'hans') {
+        car.cash = car.full = 16
+        hans = car
+      }
+      members.push(car)
+    })
+    if (!members.length) return
+    crew = {
+      event,
+      members,
+      hans,
+      queen: null,
+      phase: 'approach',
+      age: 0,
+      rolling: 0,
+      amount: 0,
+      downs: 0,
+      harm: 0,
+      anchor: line,
+      pace: crewTune.pace,
+      blocker: -1,
+      wall: members.filter((car) => inWall(car)).length,
+      queenState: null,
+      queenSince: 0,
+      boss: null,
+      queue: [],
+      hitLine: -Infinity,
+      said: new Set(),
+    }
+    emit('crew')
+    talk('shinsei', false)
+    boss('approach', 2.4)
+  }
+
+  function spawnQueen() {
+    const c = crew
+    if (!c) return
+    const lane = laneOf(view.x) === 0 ? 1 : laneOf(view.x) - 1
+    let s = view.s - 95
+    for (let k = 0; k < 4 && !free(s, course.laneX(lane), 14); k++) s -= 10
+    const car = spawn('sedan', s, lane, 'shinsei', Math.min(crewTune.queen, view.speed + 18))
+    c.queenState = 'coming'
+    if (!car) {
+      c.queenState = 'gone'
+      return
+    }
+    car.crew = 'queen'
+    car.paint = 'shinsei'
+    car.stage = 1
+    car.scan = 1
+    car.base = view.speed
+    car.side = -1
+    car.cash = car.full = 28
+    car.pay = 1.5
+    car.limit = tuning.tether.long
+    car.honk = 0.4
+    c.queen = car
+    c.queenSince = run.t
+    c.members.push(car)
+    emit('roar', -0.6)
+    talk('shinseiQueen', false)
+    boss('queen', 1.8)
+  }
+
+  /** Free side of the player for a rider coming alongside, keeping `side` when it still fits */
+  function crewSide(car: Vehicle) {
+    const beside = (car.width + player.width) / 2 + 0.9
+    const left = view.x - beside >= -course.edge,
+      right = view.x + beside <= course.edge
+    if (car.side < 0 ? left : right) return car.side
+    return left ? -1 : right ? 1 : car.side
+  }
+
+  /** Steering for a 新星狂走會 rider (see Car.crew; job -1 dropped back, -2 leaving, -3 out) */
+  function steerCrew(car: Vehicle, dt: number) {
+    const c = crew
+    const dx = car.s - view.s
+    const beside = (car.width + player.width) / 2
+    const contact = (car.length + player.length) / 2
+    car.base += (view.speed - car.base) * Math.min(1, dt / 0.35)
+    const seen = car.base
+    car.timer -= dt
+    car.react = Math.max(0, car.react - dt)
+    const pace = c?.pace ?? crewTune.pace
+    let target = pace
+    let goalX = car.x
+    let steer = car.kind === 'bike' ? 4.5 : car.kind === 'truck' ? 2.2 : 3.4
+    let top = crewTune.raider
+    const rolling = c?.phase === 'rolling'
+    if (car.job === -1) {
+      // Passed or beaten: ease off and fall out of sight.
+      target = Math.max(10, Math.min(pace, view.speed - 16))
+    } else if (car.job === -2) {
+      // Leaving with a roar, round the player.
+      target = crewTune.leave
+      top = crewTune.leave
+      if (Math.abs(car.x - view.x) < beside + 1 && dx > -25 && dx < contact + 4)
+        goalX = clamp(view.x + (car.x >= view.x ? 1 : -1) * (beside + 1.6), -course.edge, course.edge)
+      if (Math.abs(goalX) >= course.edge - 0.01) goalX = view.x - Math.sign(goalX) * (beside + 1.6)
+    } else if (inWall(car) || (car.crew === 'raider' && car.stage === 0)) {
+      // Roll across the lanes in formation, each round its own lane. The wall rider nearest the player's line
+      // slides across to block once the player is close behind; raiders wait a row behind.
+      const lane = course.laneX(car.home)
+      goalX = lane + crewTune.weave * (car.kind === 'truck' ? 0.4 : 1) * Math.sin(run.t * crewTune.weaveRate + car.weave)
+      if (c && rolling && c.blocker === car.id && dx > 0 && dx < crewTune.block) {
+        goalX = clamp(view.x, lane - crewTune.reach, lane + crewTune.reach)
+        steer = car.kind === 'truck' ? 1.6 : 2.4
+      } else steer = car.kind === 'truck' ? 1.2 : 2
+      target = pace + clamp(((c?.anchor ?? car.s) + car.offset - car.s) * 0.8, -5, 5)
+      top = pace + 6
+      if (car.crew === 'raider' && dx < 60 && dx > -20 && rolling) car.stage = 1
+    } else {
+      // Raiders, ハンス run amok and キャサリン: alongside, wind up (blinking toward the player), lunge across, recover.
+      const hans = car.crew === 'hans'
+      const queen = car.crew === 'queen'
+      top = queen ? crewTune.queen : hans ? crewTune.hans : crewTune.raider
+      if (car.stage === 3) {
+        // The lunge: committed to where the player was, at the speed it had.
+        target = car.speed
+        goalX = car.aim
+        steer = hans ? 5.5 : queen ? 9 : 8
+        if (car.timer <= 0) {
+          car.stage = 4
+          car.timer = between([1.4, 2.4])
+        }
+      } else if (car.stage === 2) {
+        target = dx > 3 ? car.speed : seen + clamp(-dx * 1.6, -6, 6)
+        goalX = view.x + car.side * (beside + 1.9)
+        car.blink = -car.side
+        if (car.timer <= 0) {
+          car.stage = 3
+          car.timer = hans ? 0.9 : 0.65
+          car.aim = clamp(view.x - car.side * 1.1, -course.edge, course.edge)
+          car.blink = 0
+          if (view.phase === 'race') emit('roar', clamp((car.x - view.x) / 6, -1, 1))
+        }
+      } else if (car.stage === 4) {
+        target = seen + clamp(-dx * 0.8, -6, 6)
+        goalX = view.x + car.side * (beside + 2.4)
+        car.blink = 0
+        if (car.timer <= 0) {
+          car.stage = 1
+          car.lost = 0
+        }
+      } else {
+        car.side = crewSide(car)
+        target = dx < -20 ? (queen ? top : view.speed + 14) : seen + clamp(-dx * 1.3, -9, 9)
+        goalX = view.x + car.side * (beside + 1.3)
+        const level = Math.abs(dx) < (hans ? 3.5 : 2.6) && Math.abs(car.x - view.x) < beside + 2.6
+        car.lost = level ? car.lost + dt : 0
+        // A player coming up fast from behind is met with a swipe timed for when it draws level.
+        const closing = view.speed - car.speed
+        const meet = dx > 0 && closing > 6 ? (dx - 1) / closing : Infinity
+        const off = Math.abs(car.x - view.x)
+        const ambush = !hans && meet < 0.75 && off > beside * 0.85 && off < beside + 3.4
+        if ((car.lost > (queen ? 0.35 : 0.55) || ambush) && view.phase === 'race') {
+          car.stage = 2
+          car.timer = ambush ? Math.max(0.25, meet - 0.2) : hans ? 0.95 : queen ? 0.5 : 0.7
+          car.lost = 0
+          emit('honk', clamp((car.x - view.x) / 6, -1, 1))
+          // Beside the player (out of the view ahead): a warning in the HUD row, toward the rider's side.
+          if (Math.abs(dx) < 8) popup('warning', car.x > view.x ? '体当たり ▶' : '◀ 体当たり', hans ? '狂戦士ハンス' : queen ? '女王キャサリン' : '狂走會の特攻', car.id)
+        }
+      }
+    }
+    // Other riders side by side: keep clear of them (the berserk truck does not care).
+    if (c && car.job >= 0 && car.crew !== 'hans')
+      for (const other of c.members) {
+        if (other === car || !other.active || other.role !== 'shinsei') continue
+        if (Math.abs(other.s - car.s) > (other.length + car.length) / 2 + 2) continue
+        const min = (other.width + car.width) / 2 + 0.25
+        if (car.x <= other.x) goalX = Math.min(goalX, other.x - min)
+        else goalX = Math.max(goalX, other.x + min)
+      }
+    // Traffic ahead: the wall drives it on (drivers flee a 族); the others take a free lane or brake.
+    if (car.job >= 0 && car.stage !== 3) {
+      const { leader, gap } = trafficAhead(car, 60)
+      if (leader && leader.role === 'traffic' && inWall(car)) leader.desired = Math.max(leader.desired, pace + 7)
+      if (leader && gap < 22) {
+        if (!inWall(car) && car.crew !== 'raider') {
+          for (const x of [car.x - course.laneWidth, car.x + course.laneWidth])
+            if (Math.abs(x) <= course.edge && roomAhead(car, x) > gap + 8) {
+              goalX = x
+              break
+            }
+        }
+        const cap = leader.speed + Math.sqrt(2 * 24 * Math.max(0, gap - 2))
+        if (cap < target) target = cap
+      }
+    }
+    goalX = clamp(goalX, -course.edge, course.edge)
+    target = clamp(target, 0, top)
+    car.desired = target
+    const rate = target > car.speed ? (car.crew === 'queen' || car.crew === 'raider' || car.job === -2 || dx < -15 ? 13 : 7) : 16
+    car.speed = approach(car.speed, target, rate * dt)
+    car.lat = approach(car.lat, clamp((goalX - car.x) * 2.4, -steer, steer), (car.stage === 3 ? 40 : 16) * dt)
+    car.x = clamp(car.x + car.lat * dt, -course.edge, course.edge)
+  }
+
+  /** Damage from the riders: counted in full toward their fill, but never past their limit or 0.9 of the body */
+  function crewHurt(amount: number, crash: boolean, text: string) {
+    const c = crew
+    const scaled = amount * tuning.damageScale
+    const room = Math.min(c ? Math.max(0, crewTune.harm - c.harm) : scaled, Math.max(0, 0.9 - view.damage))
+    if (c) c.harm += scaled
+    hurt(Math.min(scaled, room) / tuning.damageScale, crash, text)
+  }
+
+  /** A rider's lunge landed on the player's flank */
+  function crewRam(car: Vehicle, away: number) {
+    const heavy = car.crew === 'hans'
+    view.x += away * (heavy ? 1.1 : 0.6)
+    run.car.lat = away * (heavy ? 9 : 7)
+    view.speed *= heavy ? 0.86 : 0.93
+    run.car.shake = 1
+    if (view.tether) release()
+    crewHurt(heavy ? crewTune.hansHit : car.crew === 'queen' ? crewTune.queenHit : car.kind === 'bike' ? crewTune.hit * 0.6 : crewTune.hit, true, heavy ? '狂戦士の体当たり' : '体当たり')
+    emit('slam', -away)
+    car.stage = 4
+    car.timer = between([1.6, 2.6])
+    car.lat = -away * 2
+    car.speed = Math.max(0, car.speed - 3)
+    boss('hit', 0.6)
+  }
+
+  /** Side contact with a rider that was not its ram: the player shoving it, or just rubbing */
+  function crewShoved(car: Vehicle, byPlayer: boolean) {
+    if (car.job < 0) return
+    car.react = 0.6
+    if (!byPlayer) {
+      emit('honk', Math.sign(car.x - view.x))
+      return
+    }
+    car.dents++
+    const need = car.kind === 'bike' ? 1 : car.crew === 'hans' ? crewTune.hansDents : car.crew === 'queen' ? crewTune.queenDents : crewTune.dents
+    if (car.kind !== 'truck' && Math.abs(car.x) >= course.edge - 0.35) crewDown(car, 'WALL SLAM')
+    else if (car.dents >= need) crewDown(car, car.kind === 'bike' ? '転倒' : 'KNOCKOUT')
+    else if (car.crew !== 'wall') {
+      car.stage = 4
+      car.timer = between([1, 1.8])
+    }
+  }
+
+  /** A rider is out. It pays when the player brought it down in sight */
+  function crewDown(car: Vehicle, label: string, byPlayer = true) {
+    if (car.role === 'down') return
+    if (view.tether?.car === car.id) release()
+    const c = crew
+    const riding = car.job >= 0
+    const loot = Math.ceil(car.cash * 0.5)
+    car.role = 'down'
+    car.spin = 2
+    car.threat = 0
+    car.locked = false
+    car.blink = 0
+    car.charge = 0
+    car.job = -3
+    if (!c || !c.members.includes(car)) return
+    if (car.crew === 'queen') c.queenState = 'down'
+    if (!riding || !byPlayer || view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
+    c.downs++
+    const named = car.crew === 'hans' || car.crew === 'queen'
+    view.stats.takedowns++
+    const paid = payout(crewTune.down + loot + (named ? 12 : 0))
+    car.cash = 0
+    car.hit = 0
+    chain(2)
+    gainNitro(0.2)
+    addHeat(0.12)
+    popup('takedown', `${label} +${paid} C`, car.crew === 'hans' ? 'ハンス DOWN' : car.crew === 'queen' ? 'キャサリン DOWN' : '狂走會 DOWN', car.id)
+    emit('takedown')
+    fling(car, 'cash', 3)
+    if (named) oniMarked = true
+    if (car.crew === 'hans') boss('hansDown', 0.8)
+    else if (car.crew === 'queen') boss('queenDown', 0.8)
+    else boss('down', 0.8)
+  }
+
+  function finishCrew(c: Crew, phase: CrewView['phase']) {
+    c.phase = phase
+    c.age = 0
+    c.amount = 0
+    view.hint = null
+    // Lines about the fight that have not been spoken yet are dropped; the ending's line follows.
+    c.queue.length = 0
+    // Through the wall before キャサリン came: she comes after the player now.
+    if (phase === 'breach' && c.queenState === null) spawnQueen()
+    if (phase === 'breach') {
+      wallBroken = true
+      const paid = payout(crewTune.breachPay + 4 * c.downs)
+      c.amount = paid
+      chain(3)
+      gainNitro(0.25)
+      popup('jackpot', '突破!', `狂走會の壁を抜けた +${paid} C`)
+      emit('jackpot')
+      talk('shinseiBreach', false)
+      boss('breach', 1.2)
+    } else if (phase === 'smashed') {
+      wallBroken = true
+      oniMarked = true
+      const paid = payout(crewTune.smashPay + 5 * c.members.length)
+      c.amount = paid
+      chain(3)
+      gainNitro(0.3)
+      popup('jackpot', '狂走會 壊滅!', `+${paid} C`)
+      emit('jackpot')
+      talk('shinseiSmashed', false)
+      boss('smashed', 1.2)
+    } else if (phase === 'wrecked') {
+      popup('crash', 'ボコボコにされた', '狂走會が引き上げる')
+      emit('roar', 0)
+      talk('shinseiWrecked', false)
+      boss('wrecked', 0.4)
+    } else {
+      popup('miss', '狂走會 撤収', '群れが去っていく')
+      emit('call', 0)
+      talk('shinseiGone', false)
+      boss('gone', 0.4)
+    }
+    // Passed wall riders drop back; the raiders and ハンス give up; キャサリン keeps at it a little longer after a breach.
+    for (const car of c.members) {
+      if (!car.active || car.role !== 'shinsei' || car.job < 0) continue
+      if (car.crew === 'queen' && phase === 'breach') continue
+      car.blink = 0
+      car.job = phase === 'wrecked' || phase === 'gone' ? -2 : -1
+    }
+  }
+
+  /** The union's flow, the head's lines and the endings; mirrored into view.shinsei */
+  function crewTick(dt: number) {
+    const c = crew
+    if (!c) {
+      view.shinsei = null
+      return
+    }
+    c.age += dt
+    c.anchor += c.pace * dt
+    if (c.boss) {
+      c.boss.age += dt
+      if (c.boss.age > crewTune.bossLife) c.boss = null
+    }
+    if (c.queue.length && run.t >= c.queue[0].at && (!c.boss || c.boss.age > 2.2)) {
+      const { key } = c.queue.shift()!
+      const lines = bossLines[key]
+      c.boss = { text: lines[Math.floor(random() * lines.length)], age: 0 }
+      if (view.phase === 'race') emit('boss')
+    }
+    const live = c.phase === 'approach' || c.phase === 'rolling'
+    let left = 0,
+      ahead = 0,
+      wall = Infinity,
+      blocker: Vehicle | null = null,
+      nearest = Infinity
+    for (const car of c.members) {
+      if (car.job < 0) continue
+      if (!car.active || car.role !== 'shinsei') {
+        car.job = -3
+        continue
+      }
+      const dx = car.s - view.s
+      if (!car.met && Math.abs(dx) < 40) car.met = true
+      left++
+      const need = car.kind === 'bike' ? 1 : car.crew === 'hans' ? crewTune.hansDents : car.crew === 'queen' ? crewTune.queenDents : crewTune.dents
+      car.hits = Math.max(1, need - car.dents)
+      car.charge = inWall(car) ? 0 : car.stage === 2 ? 1 : car.stage === 3 ? 2 : 0
+      if (inWall(car)) {
+        wall = Math.min(wall, dx)
+        if (dx > -crewTune.breach) ahead++
+        const off = Math.abs(course.laneX(car.home) - view.x)
+        if (dx > 0 && dx < crewTune.block && off < nearest) {
+          nearest = off
+          blocker = car
+        }
+      }
+      // Calls and horns while on the player.
+      car.honk -= dt
+      if (Math.abs(dx) < 70 && car.honk <= 0 && honkClock <= 0 && view.phase === 'race') {
+        car.honk = between([2.4, 5])
+        honkClock = 0.8
+        emit(random() < 0.55 ? 'call' : 'honk', clamp((car.x - view.x) / 6, -1, 1))
+      }
+    }
+    c.blocker = blocker?.id ?? -1
+    // キャサリン after a breach: a few more seconds, then off ahead with a parting word.
+    const queen = c.queen
+    if (queen && queen.job >= 0 && !live && c.age > crewTune.queenAfter && run.t - c.queenSince > crewTune.queenStay) {
+      queen.job = -2
+      queen.blink = 0
+      c.queenState = 'gone'
+      talk('shinseiQueenGone', false)
+    }
+    if (live && view.phase === 'race') {
+      if (c.phase === 'approach' && wall < crewTune.engage) {
+        c.phase = 'rolling'
+        c.age = 0
+        emit('call', 0)
+        talk('shinseiCall', false)
+        boss('rolling', 0.3)
+      }
+      if (c.phase === 'rolling') {
+        c.rolling += dt
+        view.hint = crewHints[Math.floor(c.rolling / 4.5) % crewHints.length]
+        // ハンス runs amok once the player is beside the wall's right end or someone went down.
+        const hans = c.hans
+        if (hans && hans.job >= 0 && hans.stage === 0 && (Math.abs(hans.s - view.s) < 16 || (c.downs > 0 && hans.s - view.s < 40))) {
+          hans.stage = 1
+          hans.side = hans.x > view.x ? 1 : -1
+          popup('takedown', '狂戦士 暴走!', 'ハンスが壁を抜けて襲ってくる', hans.id)
+          emit('roar', clamp((hans.x - view.x) / 6, -1, 1))
+          talk('shinseiHans', false)
+          boss('hans', 1.6)
+        }
+        if (c.queenState === null && c.rolling > crewTune.queenAt) spawnQueen()
+      }
+      const wallLeft = c.members.some((car) => inWall(car) && car.job >= 0)
+      if (left === 0) finishCrew(c, c.downs >= c.members.length ? 'smashed' : 'breach')
+      else if (c.phase === 'rolling' && (ahead === 0 || !wallLeft)) finishCrew(c, 'breach')
+      else if (c.harm >= crewTune.harm) finishCrew(c, 'wrecked')
+      else if (c.rolling > crewTune.life || c.age > crewTune.life + 25 || view.s > c.event.end + 400) finishCrew(c, 'gone')
+    } else if (!live) {
+      const riding = c.members.some((car) => car.active && car.role === 'shinsei' && car.job >= 0)
+      if (!riding && c.age > 5 && !c.boss && !c.queue.length) {
+        crew = null
+        view.shinsei = null
+        return
+      }
+    }
+    // Mirror for the HUD.
+    let shownLeft = 0,
+      shownAhead = 0
+    for (const car of c.members)
+      if (car.active && car.role === 'shinsei' && car.job >= 0) {
+        shownLeft++
+        if (inWall(car) && car.s - view.s > -crewTune.breach) shownAhead++
+      }
+    const hansState: CrewView['hans'] = !c.hans
+      ? null
+      : c.hans.role === 'down' || c.hans.job === -3
+        ? 'down'
+        : c.hans.job < 0 || !c.hans.active
+          ? 'gone'
+          : c.hans.stage === 0
+          ? 'wall'
+          : 'berserk'
+    const shown = (view.shinsei ??= {
+      phase: c.phase,
+      distance: 0,
+      left: 0,
+      count: 0,
+      downs: 0,
+      ahead: 0,
+      wall: 0,
+      harm: 0,
+      hans: null,
+      queen: null,
+      age: 0,
+      amount: 0,
+      boss: null,
+    })
+    shown.phase = c.phase
+    shown.distance = Number.isFinite(wall) ? Math.max(0, Math.round(wall)) : 0
+    shown.left = shownLeft
+    shown.count = c.members.length
+    shown.downs = c.downs
+    shown.ahead = shownAhead
+    shown.wall = c.wall
+    shown.harm = clamp(c.harm / crewTune.harm, 0, 1)
+    shown.hans = hansState
+    shown.queen = c.queen && c.queen.role === 'down' ? 'down' : c.queenState === 'coming' && c.queen && c.queen.met ? 'riding' : c.queenState
+    shown.age = c.age
+    shown.amount = c.amount
+    shown.boss = c.boss
+  }
+
   // --- flow -----------------------------------------------------------------------
 
   function begin() {
@@ -2174,6 +2867,7 @@ export function createRun(
     for (const car of cars) car.locked = false
     // The run is over: a LIMITS pack still on the car rides off instead of circling the stopped car.
     if (pack) for (const car of pack.members) if (riding(car)) car.job = -2
+    if (crew) for (const car of crew.members) if (car.active && car.role === 'shinsei' && car.job >= 0) car.job = -2
     const held = view.cash - view.sent
     const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
     const kept = Math.floor(held * rate)
@@ -2184,7 +2878,10 @@ export function createRun(
     let title: string | undefined
     if (earned > 0) {
       if (headDown) title = 'LIMITS BREAKER'
+      // Added by shinsei: took down ハンス or キャサリン, or the whole union: 鬼道真也 will remember the car.
+      else if (oniMarked) title = 'MARKED BY ONI'
       else if (view.stats.takedowns >= 3 || maxHeat >= 5) title = 'HOUND BAITER'
+      else if (wallBroken) title = 'WALL BREAKER'
       else if (view.stats.near >= 30) title = 'NEURO DRIVER'
       else if (bonus >= earned * 0.35) title = 'SPEED STAR'
       else if (view.cash >= earned * 0.7) title = 'CASH HUNTER'
@@ -2295,12 +2992,13 @@ export function createRun(
         continue
       }
       if (car.role === 'limits') steerLimits(car, dt)
+      else if (car.role === 'shinsei') steerCrew(car, dt)
       else if (car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort') steerPolice(car, dt)
       else steerTraffic(car, dt)
       car.s += car.speed * dt
       car.yaw = approach(car.yaw, car.speed > 1 ? Math.atan2(car.lat, car.speed) : 0, 1.2 * dt)
       const dx = car.s - view.s
-      const gang = car.role === 'limits'
+      const gang = car.role === 'limits' || car.role === 'shinsei'
       const behind = car.role === 'pursuit' || (gang && car.job >= 0) ? 200 : tuning.despawnBehind
       const ahead = gang && car.job === -2 ? 220 : tuning.spawnAhead[1] + 80
       if (dx < -behind || dx > ahead || car.s > course.length + 40) {
@@ -2348,6 +3046,7 @@ export function createRun(
     if (tetherable()) lastTetherable = run.t
     drain(dt)
     gang(dt)
+    crewTick(dt)
     progress(dt)
     view.action = hint()
   }

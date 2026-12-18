@@ -25,6 +25,16 @@ export type RadioKey =
   | 'limitsCrushed'
   | 'limitsToll'
   | 'limitsBored'
+  // Added by shinsei: the biker union 新星狂走會
+  | 'shinsei'
+  | 'shinseiCall'
+  | 'shinseiHans'
+  | 'shinseiQueen'
+  | 'shinseiQueenGone'
+  | 'shinseiBreach'
+  | 'shinseiSmashed'
+  | 'shinseiWrecked'
+  | 'shinseiGone'
 
 const period = 'アフター・ピリオド',
   leon = '“バイ=バイ”レオーン',
@@ -33,7 +43,10 @@ const period = 'アフター・ピリオド',
   miroir = '“鉄壁の”ミロワール',
   hound = '交通機動隊の無線',
   gang = 'LIMITS の無線',
-  head = 'LIMITS ヘッド'
+  head = 'LIMITS ヘッド',
+  crew = '狂走會の無線',
+  hans = '“狂戦士”ハンス',
+  queen = '“スピードクィーン”キャサリン'
 
 export const radio: Record<RadioKey, { who: string; text: string }> = {
   countdown: { who: period, text: '館山港で待つ。手ぶらで来るなよ' },
@@ -58,4 +71,48 @@ export const radio: Record<RadioKey, { who: string; text: string }> = {
   limitsCrushed: { who: destruct, text: 'LIMITS を返り討ちか。今夜の噂になるぞ' },
   limitsToll: { who: gang, text: '通行料はもらった。また遊ぼうぜ' },
   limitsBored: { who: gang, text: 'つまんねえ車だ。行くぞ、野郎ども' },
+  shinsei: { who: destruct, text: '前で族が道をふさいでる。新星狂走會だ' },
+  shinseiCall: { who: crew, text: 'どけどけ! 狂走會のお通りだ' },
+  shinseiHans: { who: hans, text: 'ハッハァ! 潰れろ、潰れちまえ!' },
+  shinseiQueen: { who: queen, text: 'のろまね。その車、私が止めてあげる' },
+  shinseiQueenGone: { who: queen, text: 'つまらない。房総の道で待ってるわ' },
+  shinseiBreach: { who: destruct, text: '抜けた! 狂走會の壁を突破だ' },
+  shinseiSmashed: { who: destruct, text: '狂走會を全員転がしたか。今夜は荒れるぞ' },
+  shinseiWrecked: { who: tuner, text: '車がボコボコだ。DAK まで持たせろ' },
+  shinseiGone: { who: destruct, text: '連中、引き上げていく。命拾いしたな' },
+}
+
+/**
+ * Added by shinsei: the union's head 鬼道“鬼の”真也 — few words, cold. Shown on his own plate (the 新星狂走會 sign),
+ * not in the radio bubble. One line is picked from each list.
+ */
+export type BossKey =
+  | 'approach'
+  | 'rolling'
+  | 'hit'
+  | 'down'
+  | 'hans'
+  | 'hansDown'
+  | 'queen'
+  | 'queenDown'
+  | 'breach'
+  | 'smashed'
+  | 'wrecked'
+  | 'gone'
+
+export const boss = { name: '鬼道“鬼の”真也', title: '新星狂走會 総長' }
+
+export const bossLines: Record<BossKey, string[]> = {
+  approach: ['今夜この道は狂走會が貸し切った', '…来たか。道は空けん'],
+  rolling: ['囲め。速さはいらん、壊せ', '一台も通すな'],
+  hit: ['…脆いな', 'もっと削れ', '止まるまで当てろ'],
+  down: ['一台転んだ程度で騒ぐな', '…やるな'],
+  hans: ['ハンス、好きに暴れろ'],
+  hansDown: ['ハンスを止めたか。…覚えておく'],
+  queen: ['キャサリン、遊んでやれ'],
+  queenDown: ['女王を転がしたか。借りは返す'],
+  breach: ['…抜けたか。顔は覚えた', '通したのは今夜だけだ'],
+  smashed: ['…全員か。名前を聞いておこう'],
+  wrecked: ['十分だ。引き上げろ'],
+  gone: ['飽きた。散れ'],
 }

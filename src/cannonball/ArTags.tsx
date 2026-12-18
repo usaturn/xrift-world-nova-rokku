@@ -29,6 +29,7 @@ import { course as defaultCourse } from './course'
 import { blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
+import { crewText, paintCrewBanner, paintCrewSign, paintCrewTag, riderColor } from './shinseiArt'
 import { arLayer, carSize, reach, roadPoint, type Car, type Popup, type RoadFrame, type RunView } from './types'
 
 const boards = 12
@@ -201,7 +202,7 @@ function hide<T extends Mesh | Points>(object: T, order: number) {
 
 const pursuer = (car: Car) => car.kind === 'police' && car.role !== 'down'
 /** LIMITS members get a board from behind as well, like pursuers */
-const gangster = (car: Car) => !!car.gang && car.role === 'limits'
+const gangster = (car: Car) => (!!car.gang && car.role === 'limits') || (!!car.crew && car.role === 'shinsei')
 const special = (car: Car) => car.kind === 'armored' || car.role === 'jackpot' || car.role === 'gold' || car.role === 'rival'
 
 /** Smaller = shown first: locked, pursuers, transports / gold / rivals, high value, then nearest */
@@ -272,6 +273,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     }
     const banner = wide(1024, 200)
     const card = wide(512, 360)
+    // 新星狂走會 (added by shinsei): its own sign in the same places, taller for the head's plate.
+    const crewBanner = wide(1024, 300)
+    const crewCard = wide(512, 560)
 
     const stripMaterial = overlay(
       new ShaderMaterial({
@@ -345,6 +349,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       droneAt: -9,
       banner,
       card,
+      crewBanner,
+      crewCard,
       screen: { width: 0, height: 0, layout: 'pc' as ReturnType<typeof screenLayout>, box: boxFor('pc', 1, 1) },
       up: new Vector3(),
       side: new Vector3(),
@@ -381,7 +387,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       }
       parts.drone.map.dispose()
       parts.droneLabel.material.dispose()
-      for (const b of [parts.banner, parts.card]) {
+      for (const b of [parts.banner, parts.card, parts.crewBanner, parts.crewCard]) {
         b.map.dispose()
         b.mesh.material.dispose()
       }
@@ -470,7 +476,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       u.flash.value = car.hit < 0.5 ? 1 - car.hit / 0.5 : 0
       u.alpha.value = fade
       ;(u.color.value as Color).set(
-        car.gang ? (car.gang === 'head' ? gild : acid) : police || car.role === 'rival' ? red : car.role === 'tutorial' || car.role === 'gold' ? gold : car.scan >= 1 && car.cash > 0 ? gold : cyan,
+        car.crew ? riderColor(car) : car.gang ? (car.gang === 'head' ? gild : acid) : police || car.role === 'rival' ? red : car.role === 'tutorial' || car.role === 'gold' ? gold : car.scan >= 1 && car.cash > 0 ? gold : cyan,
       )
 
       // Width keeps the board at a similar size on screen; it floats 1.6 m above the roof.
@@ -488,6 +494,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       const pressure = car.gang ? (view.limits?.pressure ?? 0) : 0
       const key = [
         car.gang ? Math.floor(pressure * 8) + (pressure > 0.6 && blink(t, 3 + pressure * 5) ? 'p' : 'q') + Math.floor(t / 2.2) : '',
+        car.crew ? (car.charge ?? 0) + ':' + (car.hits ?? 0) + (car.charge && blink(t, 8) ? 'c' : 'd') + Math.floor(t / 2.4) + (car.x < view.x ? 'l' : 'r') : '',
         car.kind,
         car.role,
         car.tier,
@@ -502,7 +509,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       if (key !== board.key && t - board.paintedAt >= 0.1) {
         board.key = key
         board.paintedAt = t
-        if (car.gang) paintGangTag(board.pen, car, popup, t, note, ready, pressure)
+        if (car.crew) paintCrewTag(board.pen, car, popup, t, note, ready, view.x)
+        else if (car.gang) paintGangTag(board.pen, car, popup, t, note, ready, pressure)
         else paintTag(board.pen, car, popup, t, note, ready)
         board.map.needsUpdate = true
       }
@@ -533,6 +541,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // the platform's buttons. Upright phones: the strip over the wheel.
     const gang = racing || view.limits ? view.limits : null
     const signOn = !!gang && !!signText(gang)
+    // 新星狂走會 (added by shinsei): its sign takes the same place (the two never ride at once).
+    const crew = racing || view.shinsei ? view.shinsei : null
+    const crewOn = !!crew && !!crewText(crew)
     const screen = parts.screen
     if (screen.width !== size.width || screen.height !== size.height) {
       const [cw, ch] = canvasSize(Math.max(1, size.width), Math.max(1, size.height))
@@ -548,12 +559,9 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     const halfW = halfH * (size.width / Math.max(1, size.height))
     const up = parts.up.set(0, 1, 0).applyQuaternion(face)
     const side = parts.side.set(1, 0, 0).applyQuaternion(face)
-    const sign = screen.layout === 'pc' ? parts.card : parts.banner
-    const other = sign === parts.card ? parts.banner : parts.card
-    other.mesh.visible = false
-    sign.mesh.visible = signOn
-    if (gang && signOn) {
-      const ratio = sign.pen.canvas.height / sign.pen.canvas.width
+    const pc = screen.layout === 'pc'
+    const place = (board: typeof parts.card) => {
+      const ratio = board.pen.canvas.height / board.pen.canvas.width
       // Left edge, top edge and width in HUD units (the HUD maps its box onto the whole view).
       let x: number, y: number, w: number
       if (screen.layout === 'pc') {
@@ -570,17 +578,27 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         // Over the wheel, below the action hint (as before).
         w = Math.min(B.w * 0.92, ((halfH * 1.7) / halfW) * B.w * 0.5)
         x = (B.w - w) / 2
-        y = B.h * 0.76 - (w * ratio) / 2
+        y = B.h * 0.76 - (w * 0.195) / 2
       }
       const h = w * ratio
-      sign.mesh.position
+      board.mesh.position
         .copy(eye)
         .addScaledVector(ahead, reachD)
         .addScaledVector(side, ((x + w / 2) / B.w) * 2 * halfW - halfW)
         .addScaledVector(up, halfH - ((y + h / 2) / B.h) * 2 * halfH)
-      sign.mesh.quaternion.copy(face)
-      sign.mesh.scale.set((w / B.w) * 2 * halfW, (h / B.h) * 2 * halfH, 1)
-      sign.mesh.material.opacity = Math.max(0.35, layer)
+      board.mesh.quaternion.copy(face)
+      board.mesh.scale.set((w / B.w) * 2 * halfW, (h / B.h) * 2 * halfH, 1)
+      board.mesh.material.opacity = Math.max(0.35, layer)
+    }
+    // LIMITS sign, kept off the road ahead (the middle 26–74% across, 35–65% down). Placed in the HUD's own
+    // units so it lines up with the HUD columns. PC: a card in the right column under the wallet and the
+    // multiplier. Phones held sideways: a strip right of the speedometer, under the rear warnings and left of
+    // the platform's buttons. Upright phones: the strip over the wheel.
+    const sign = pc ? parts.card : parts.banner
+    ;(pc ? parts.banner : parts.card).mesh.visible = false
+    sign.mesh.visible = signOn
+    if (gang && signOn) {
+      place(sign)
       const p = gang.pressure
       const key = [gang.phase, gang.age < 0.5 ? Math.floor(gang.age * 30) : 'o', gang.age < 2.6 && blink(t, 4), blink(t, 3), gang.left, Math.floor(p * 50), p > 0.65 && blink(t, 3 + p * 6)].join('|')
       if (key !== sign.key && t - sign.at >= 0.033) {
@@ -589,6 +607,36 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         if (sign === parts.card) paintSign(sign.pen, gang, t)
         else paintBanner(sign.pen, gang, t)
         sign.map.needsUpdate = true
+      }
+    }
+    // 新星狂走會 sign with the head's plate: the strip keeps its top row where the LIMITS strip sits on a phone.
+    const crewSign = pc ? parts.crewCard : parts.crewBanner
+    ;(pc ? parts.crewBanner : parts.crewCard).mesh.visible = false
+    crewSign.mesh.visible = crewOn
+    if (crew && crewOn) {
+      place(crewSign)
+      const p = crew.harm
+      const b = crew.boss
+      const key = [
+        crew.phase,
+        crew.age < 0.5 ? Math.floor(crew.age * 30) : 'o',
+        crew.age < 2.6 && blink(t, 4),
+        blink(t, 3),
+        crew.distance >> 2,
+        crew.ahead,
+        crew.hans,
+        crew.queen,
+        Math.floor(p * 50),
+        p > 0.65 && blink(t, 3 + p * 6),
+        blink(t, 4),
+        b ? b.text + ':' + Math.min(Math.ceil(b.age * 18), 99) + ':' + (b.age < 0.3 || b.age > 4 ? Math.floor(b.age * 20) : 'o') : '',
+      ].join('|')
+      if (key !== crewSign.key && t - crewSign.at >= 0.033) {
+        crewSign.key = key
+        crewSign.at = t
+        if (crewSign === parts.crewCard) paintCrewSign(crewSign.pen, crew, t)
+        else paintCrewBanner(crewSign.pen, crew, t)
+        crewSign.map.needsUpdate = true
       }
     }
 

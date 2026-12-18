@@ -95,7 +95,8 @@ export type RoadFrame = { x: number; y: number; z: number; yaw: number }
 /** Street DAK gate across all lanes: adds `bonus` seconds, banks the held cash and repairs the car */
 export type Checkpoint = { s: number; bonus: number }
 
-export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchlight' | 'roadblock' | 'rival' | 'goldTruck' | 'limits'
+/** 'shinsei' (added by shinsei): the biker union 新星狂走會 rolls across every lane ahead and rams the player */
+export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchlight' | 'roadblock' | 'rival' | 'goldTruck' | 'limits' | 'shinsei'
 
 /**
  * A scripted stretch of road. core spawns its cars, course builds its structures, hud warns about it.
@@ -157,7 +158,8 @@ export function roadPoint(course: Course, s: number, x: number, up: number, fram
 
 /** What a car is doing. 'down' = taken down and spinning out */
 /** 'limits' (added by limits): a LIMITS gang car harassing the player */
-export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down' | 'limits'
+/** 'shinsei' (added by shinsei): a rider of the biker union 新星狂走會 */
+export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down' | 'limits' | 'shinsei'
 
 export type Car = {
   id: number
@@ -189,6 +191,16 @@ export type Car = {
   skimmed: boolean
   /** Added by limits: the car rides with the street gang LIMITS ('head' = the leader with the gold eye) */
   gang?: 'member' | 'head'
+  /**
+   * Added by shinsei: rides with the biker union 新星狂走會 on an ordinary car or bike dressed up as a 族車.
+   * 'wall' rolls across the lanes ahead, 'raider' rams from the side (特攻), 'hans' is “狂戦士”ハンス・ヴィッカーズ
+   * (a big truck that runs amok), 'queen' is “スピードクィーン”キャサリン・ライズ (a fast car closing in from behind)
+   */
+  crew?: 'wall' | 'raider' | 'hans' | 'queen'
+  /** Added by shinsei: shoves from the player still needed to knock this rider over */
+  hits?: number
+  /** Added by shinsei: 1 while the rider winds up a ram on the player, 2 while it lunges, else 0 */
+  charge?: number
 }
 
 /** Added by limits: the LIMITS gang event, while it runs and for a few seconds after it ends */
@@ -209,6 +221,34 @@ export type GangView = {
   age: number
   /** Copper won (endings 'shaken' / 'crushed') or lost ('toll') */
   amount: number
+}
+
+/** Added by shinsei: the 新星狂走會 event, while it runs and for a few seconds after it ends */
+export type CrewView = {
+  /**
+   * 'approach' the wall rolls ahead and the player closes in, 'rolling' it weaves across the lanes, blocks and rams.
+   * Endings: 'breach' the player got through the wall, 'smashed' every rider down, 'wrecked' the riders broke the car
+   * enough and left, 'gone' they got bored and left
+   */
+  phase: 'approach' | 'rolling' | 'breach' | 'smashed' | 'wrecked' | 'gone'
+  /** Meters to the wall (approach), riders still on the road and how many came, riders the player took down */
+  distance: number
+  left: number
+  count: number
+  downs: number
+  /** Wall riders still ahead of the player, and how many make up the wall */
+  ahead: number
+  wall: number
+  /** 0..1: damage the riders did to the car this time, against the most they will do before leaving */
+  harm: number
+  /** The named riders: ハンス (berserk once he leaves the wall) and キャサリン (once she joins) */
+  hans: 'wall' | 'berserk' | 'down' | 'gone' | null
+  queen: 'coming' | 'riding' | 'down' | 'gone' | null
+  /** Seconds since the phase began, and copper won at the ending */
+  age: number
+  amount: number
+  /** The union's head 鬼道“鬼の”真也 speaking: his line and seconds since it began, or null */
+  boss: { text: string; age: number } | null
 }
 
 export type Phase = 'boarding' | 'countdown' | 'race' | 'goal' | 'wrecked' | 'busted' | 'timeup' | 'quit'
@@ -280,6 +320,8 @@ export type Result = {
   title?: string
   /** Added by core: the next grade up and the copper still needed for it ("あと 23 C で A"); absent at NEURO */
   next?: { grade: Grade; need: number }
+  /** Added by Cannonball.tsx: the STREAM track this goal opened (the visitor's first goal only) */
+  unlocked?: string
 }
 
 export type RunStats = {
@@ -358,4 +400,6 @@ export interface RunView {
   boardLeft?: number
   /** Added by limits: the LIMITS gang event, or null */
   limits?: GangView | null
+  /** Added by shinsei: the 新星狂走會 event, or null */
+  shinsei?: CrewView | null
 }

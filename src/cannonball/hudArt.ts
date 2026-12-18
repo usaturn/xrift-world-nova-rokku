@@ -1111,20 +1111,22 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
   for (const car of view.cars) {
     const ds = car.s - view.s
     const k = car.x < view.x - 0.3 ? 0 : 1
-    if (car.active && car.gang && car.role === 'limits' && ds <= -4) nearest[k] = Math.max(nearest[k], ds)
+    // 新星狂走會 (added by shinsei) groups the same way.
+    if (car.active && ((car.gang && car.role === 'limits') || (car.crew && car.role === 'shinsei')) && ds <= -4) nearest[k] = Math.max(nearest[k], ds)
   }
   for (const car of view.cars) {
     if (!car.active || car.role === 'down') continue
     const ds = car.s - view.s
     if (ds > -4 || ds < -90) continue
     // LIMITS (added by limits): the gang's toxic yellow-green, gold for the head, blinking like police.
-    const gang = car.gang && car.role === 'limits'
+    const crew = !!car.crew && car.role === 'shinsei'
+    const gang = (car.gang && car.role === 'limits') || crew
     if (car.kind !== 'police' && car.kind !== 'bike' && !gang) continue
     if (gang && ds !== nearest[car.x < view.x - 0.3 ? 0 : 1]) continue
     const side = clamp01(Math.abs(car.x - view.x) / (course.lanes * course.laneWidth))
     const x = cx + (car.x < view.x - 0.3 ? -1 : 1) * Math.max(gang ? 64 : 0, clear + side * (spread / 2 - clear))
     const near = 1 - (-ds - 4) / 86
-    const color = gang ? (car.gang === 'head' ? '#ffc83a' : '#b6ff1f') : car.kind === 'police' ? red : amber
+    const color = crew ? (car.crew === 'queen' ? '#ff6ad5' : '#b45cff') : gang ? (car.gang === 'head' ? '#ffc83a' : '#b6ff1f') : car.kind === 'police' ? red : amber
     c.save()
     c.globalAlpha *= 0.4 + 0.6 * near * ((car.kind === 'police' || gang) && blink(t, 3) ? 1 : 0.8)
     c.fillStyle = color
@@ -1140,7 +1142,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.closePath()
       c.fill()
     }
-    write(c, (gang ? 'LIMITS ' : car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
+    write(c, (crew ? '狂走會 ' : gang ? 'LIMITS ' : car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
 }
@@ -1300,6 +1302,18 @@ function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView,
   c.restore()
 }
 
+/** Added by unlock: the hidden STREAM track the first goal opened, in two lines under the ending's caption */
+function unlockNotice(c: Pen, x: number, y: number, w: number, track: string, a: number, t: number) {
+  c.save()
+  c.globalAlpha *= ease((a - 0.5) / 0.4)
+  frame(c, x, y, w, 64, magenta, 10, '#1c0424ec')
+  const lit = a > 3.5 || blink(t, 3)
+  shine(c, 'NEW TRACK UNLOCKED', x + 16, y + 20, 19, lit ? magenta : white, 'left', w * 0.6, 10)
+  write(c, 'STREAM で聴ける', x + w - 16, y + 20, 16, cyan, 'right', w * 0.34)
+  write(c, '♪  ' + track, x + 16, y + 46, 22, white, 'left', w - 32)
+  c.restore()
+}
+
 function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
   const a = t - memo.phaseAt
   const r = view.result
@@ -1345,12 +1359,14 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const count = ease((a - 0.6) / 1.4)
   const col = portrait ? x + 28 : x + 40
   const colW = portrait ? pw - 56 : pw * 0.52
+  // The left column (clear of the route map on wide screens) makes room for the unlock notice.
+  if (r?.unlocked) unlockNotice(c, col, y + 144, colW, r.unlocked, a, t)
   const rows: [string, string, string, string][] = [
     ['送金済み', 'SENT', Math.round(sent * count) + ' C', green],
     ['手持ち', 'HELD ×' + Math.round(rate * 100) + '%', (kept + penalty) + ' → ' + Math.round(kept * count) + ' C', rate < 1 ? amber : white],
     ['ボーナス', 'GOAL 20 / TIME / CLEAN 10', '+' + Math.round(bonus * count) + ' C', gold],
   ]
-  let ry = y + 200
+  let ry = y + (r?.unlocked ? 236 : 200)
   rows.forEach(([jp, en, value, tint], i) => {
     c.save()
     c.globalAlpha *= ease((a - 0.4 - i * 0.12) / 0.3)
@@ -1610,6 +1626,10 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
     write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 270, 34, magenta, 'center')
+    if (r?.unlocked) {
+      shine(c, 'NEW TRACK UNLOCKED', lx, 318, 24, magenta, 'center', w - 380, 10)
+      write(c, '♪ ' + r.unlocked + '  /  STREAM で聴ける', lx, 352, 20, white, 'center', w - 380)
+    }
     if (r?.reason !== 'quit' && t - memo.phaseAt > 0.8) backPrompt(c, lx, 400, 'dash', view, t, 30, w - 380)
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
@@ -1658,7 +1678,8 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     }
     // Title, its caption, and the way back under them
     shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
-    write(c, sub, w / 2, h * 0.59, 26, white, 'center')
+    if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
+    else write(c, sub, w / 2, h * 0.59, 26, white, 'center')
     if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)
     return
   }
