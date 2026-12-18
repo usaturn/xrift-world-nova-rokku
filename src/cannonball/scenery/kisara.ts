@@ -64,7 +64,7 @@ function kisara(b: Builder, art: SignSet) {
   for (const side of [-1, 1]) {
     const setback = side < 0 ? 16.5 : 32
     // Narrow neon shop buildings (GLB) stand in gaps kept in the street front
-    const slots = (side < 0 ? [70, 330, 610, 880, 1180] : [210, 520, 1000]).map((c) => [c - 4, c + 4])
+    const slots = (side < 0 ? [70, 330, 610, 880, 1180, 1450] : [210, 520, 1000, 1300]).map((c) => [c - 4, c + 4])
     for (const [a] of slots) b.prop('shop', a + 4, side * (setback + 3.4), side < 0 ? -Math.PI / 2 : Math.PI / 2)
     let s = from
     while (s < to) {
