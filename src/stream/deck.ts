@@ -25,7 +25,22 @@ export type DeckState = {
   volume: number
 }
 
-export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioElement, notify: () => void) {
+/** Hidden tracks: which ones are still locked, and which were unlocked but not heard yet */
+export type Gate = {
+  /** The unlock condition while the track is locked; undefined once it can play */
+  lock: (index: number) => string | undefined
+  isNew: (index: number) => boolean
+  heard: (index: number) => void
+}
+const open: Gate = { lock: () => undefined, isNew: () => false, heard: () => {} }
+
+export function createDeck(
+  tracks: Track[],
+  baseUrl: string,
+  audio: HTMLAudioElement,
+  notify: () => void,
+  gate: Gate = open,
+) {
   let state: DeckState = {
     selected: 0,
     current: null,
@@ -41,6 +56,8 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
   }
   let attempt = 0
   const all = tracks.map((_, i) => i)
+  // A locked track never starts: not by choice, skip, shuffle, repeat or the playlist.
+  const playable = (index: number) => !gate.lock(index)
   // Use the first available recording as the artist's anchor, never as
   // an implicit playback choice. Playlist order is independent of this index.
   const byArtist = new Map<string, number[]>()
@@ -53,14 +70,25 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
   const artists = [...byArtist.values()].map((songs) => songs[0])
   const history: number[] = []
   let upcoming: number[] = []
+  // Tracks left out of the current cycle because they were locked when it was dealt.
+  let held: number[] = []
 
   function shuffle(previous: number, newCycle: boolean) {
-    const pool = all.filter((i) => i !== previous)
+    const pool = all.filter((i) => i !== previous && playable(i))
+    held = all.filter((i) => !playable(i))
     const order: number[] = []
     while (pool.length) order.push(...pool.splice(Math.floor(Math.random() * pool.length), 1))
     // Reinsert the last track anywhere except the first slot of a new cycle.
-    if (newCycle) order.splice(1 + Math.floor(Math.random() * order.length), 0, previous)
+    if (newCycle && playable(previous)) order.splice(1 + Math.floor(Math.random() * order.length), 0, previous)
     return order
+  }
+  // A track unlocked mid-cycle joins the rest of this cycle at a random place.
+  function admitUnlocked() {
+    held = held.filter((i) => {
+      if (!playable(i)) return true
+      if (upcoming.length) upcoming.splice(Math.floor(Math.random() * (upcoming.length + 1)), 0, i)
+      return false
+    })
   }
   function resetShuffle(first: number | null) {
     history.length = 0
@@ -72,13 +100,27 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     if (step < 0) {
       const previous = history.pop()
       if (previous === undefined) return current
-      upcoming.unshift(current)
+      if (playable(current)) upcoming.unshift(current)
       return previous
     }
-    history.push(current)
-    if (history.length > all.length) history.shift()
+    if (playable(current)) {
+      history.push(current)
+      if (history.length > all.length) history.shift()
+    }
+    admitUnlocked()
+    while (upcoming.length && !playable(upcoming[0])) upcoming.shift()
     if (!upcoming.length) upcoming = shuffle(current, true)
-    return upcoming.shift()!
+    return upcoming.shift() ?? current
+  }
+  // The next playable track along a list, wrapping around. From outside the list, start at its end.
+  function along(list: number[], from: number, step: number) {
+    const n = list.length
+    const i = list.indexOf(from)
+    for (let k = 1; k <= n; k++) {
+      const next = i < 0 ? list[step > 0 ? k - 1 : n - k] : list[(((i + step * k) % n) + n) % n]
+      if (playable(next)) return next
+    }
+    return from
   }
   function update(changes: Partial<DeckState>) {
     state = { ...state, ...changes }
@@ -99,6 +141,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     update({ current: null, manualLine: 0, status: 'error' })
   }
   async function start(index: number, action: 'play' | 'skip' | 'automatic' | 'list') {
+    if (!playable(index)) return
     // A failed/aborted play() may settle after a different song has started.
     const request = ++attempt
     const change = index !== state.current
@@ -117,6 +160,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
       audio.pause()
       audio.src = baseUrl + tracks[index].path
     } else if (restart) audio.currentTime = 0
+    gate.heard(index)
     update({
       current: index,
       // Repeating the same track starts a new display. Resuming keeps it.
@@ -136,6 +180,7 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     }
   }
   function play(index: number) {
+    if (!playable(index)) return
     if (index !== state.current) resetShuffle(index)
     return start(index, 'play')
   }
@@ -152,11 +197,9 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
       if (current === null) resetShuffle(null)
       next = randomTrack(from, step)
     } else if (mode === 'playlist') {
-      const i = playlist.indexOf(from)
-      next =
-        i < 0 ? playlist[step > 0 ? 0 : playlist.length - 1] : playlist[(i + step + playlist.length) % playlist.length]
+      next = along(playlist, from, step)
     } else if (!automatic) {
-      next = (from + step + tracks.length) % tracks.length
+      next = along(all, from, step)
     }
     return start(next, automatic ? 'automatic' : 'skip')
   }
@@ -170,6 +213,8 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     const browsingList = screen === 'playlist'
     const playlist = [...state.playlist]
     const i = playlist.indexOf(selected)
+    // A locked track cannot be added. Removing always works.
+    if (i < 0 && !playable(selected)) return
     if (i < 0) playlist.push(selected)
     else playlist.splice(i, 1)
     const empty = !playlist.length
@@ -212,9 +257,12 @@ export function createDeck(tracks: Track[], baseUrl: string, audio: HTMLAudioEle
     move,
     setMode,
     playList: () => {
-      if (!state.playlist.length) return
-      return start(state.playlist[0], 'list')
+      const first = state.playlist.find(playable)
+      if (first === undefined) return
+      return start(first, 'list')
     },
+    lock: gate.lock,
+    isNew: gate.isNew,
     ended: () => {
       if (state.status === 'playing') return skip(1, true)
     },

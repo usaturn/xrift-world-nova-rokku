@@ -87,6 +87,11 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     if (game.start) move(game.start)
     play({ mode })
   }
+  // Development: window.harpoStart() starts the selected game (pick it with window.harpo.pick first);
+  // window.harpoMove(destination) teleports to a point given in Rokku's own coordinates.
+  useEffect(() => {
+    if (import.meta.env.DEV) Object.assign(window, { harpoStart: start, harpoMove: move })
+  })
   useEffect(() => {
     if (!autoStart()) return
     const timer = setTimeout(() => play((current) => current ?? { mode: undefined }), 1500)

@@ -22,6 +22,7 @@ import {
 } from '@xrift/world-components'
 import { BackSide, Color, FogExp2, Vector3, type Group } from 'three'
 import type { PlayProps } from '../harpo/Harpo'
+import { secrets, unlock } from '../unlocks'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
@@ -107,6 +108,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   const controls = useRef<Controls>({ forward: 0, right: 0, nitro: false, look: null })
   const lastInput = useRef(-Infinity)
   const finished = useRef(false)
+  const arrivedPort = useRef(false)
   const boardingTime = useRef(0)
   const seatedTime = useRef(0)
   const asked = useRef(0)
@@ -152,6 +154,12 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     (dt: number) => {
       if (finished.current) return
       run.tick(dt, controls.current)
+      // Reaching Tateyama port opens the hidden STREAM track. The result announces it on the first goal only.
+      const result = run.view.result
+      if (result?.reason === 'goal' && !arrivedPort.current) {
+        arrivedPort.current = true
+        if (unlock('cannonball')) result.unlocked = secrets.cannonball.title
+      }
       playerSync.current?.()
       trafficSync.current?.()
       audio.update(run)

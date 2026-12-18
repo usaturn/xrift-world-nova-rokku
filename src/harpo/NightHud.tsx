@@ -14,6 +14,8 @@ import {
   blastTime,
   exitDelay,
   grenadeGrade,
+  clearWave,
+  clearTime,
   magazine,
   switchLook,
   type Night,
@@ -183,6 +185,37 @@ function titanHealth(c: Pen, state: Night, player: Ground, mid: number, y: numbe
   return true
 }
 
+// The wave-5 clear: pops in, holds through the longer break, and fades as the next wave comes.
+function clearBanner(c: Pen, state: Night, mid: number, y: number, maxWidth: number) {
+  const age = clearTime - state.clear
+  const opened = !!state.unlocked
+  const width = Math.min(maxWidth, 640)
+  const height = opened ? 244 : 150
+  const left = mid - width / 2
+  c.save()
+  c.globalAlpha = Math.min(1, age / 0.3, state.clear / 0.7)
+  plate(c, left, y, width, height, '#09041cf2', 12)
+  plate(c, left, y, width, 5, gold)
+  plate(c, left, y + height - 5, width, 5, opened ? '#ff5fa8' : gold)
+  c.save()
+  c.translate(mid, y + 64)
+  const pop = 1 + 0.3 * Math.max(0, 1 - age / 0.32)
+  c.scale(pop, pop)
+  c.shadowColor = gold
+  c.shadowBlur = 26
+  text(c, 'WAVE  ' + clearWave + '   CLEAR', 0, 0, 62, gold, width - 40, true)
+  c.restore()
+  if (opened) {
+    plate(c, left + 28, y + 108, width - 56, 2, '#ff5fa866')
+    // Blinks for the first seconds so it is noticed mid-fight.
+    const lit = age > 2.4 || Math.floor(age * 4) % 2 === 0
+    text(c, 'NEW TRACK UNLOCKED', mid, y + 138, 30, lit ? '#ff5fa8' : white, width - 40, true)
+    text(c, '♪  ' + state.unlocked, mid, y + 180, 38, white, width - 40, true)
+    text(c, 'STREAM で聴ける', mid, y + 220, 23, mint, width - 40, true)
+  } else text(c, '六区封鎖を突破  /  夜はまだ続く', mid, y + 118, 25, white, width - 40, true)
+  c.restore()
+}
+
 function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   const { width: w, height: h } = c.canvas
   c.clearRect(0, 0, w, h)
@@ -244,21 +277,25 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
   const top = walletY + (state.invincible || state.guaranteedSpecial ? 122 : 85)
   const hasTitan = titanHealth(c, state, player, Math.max(330, mid), top)
   const grade = 'Lv.' + state.grade
+  // The clear banner speaks for itself; only a danger warning may still cut in.
   const message = danger
     ? '危険 ！'
-    : state.upgraded
-      ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
-      : state.intermission
-        ? 'WAVE CLEAR'
-        : state.intro
-          ? 'WAVE  ' + state.wave
-          : ''
+    : state.clear
+      ? ''
+      : state.upgraded
+        ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
+        : state.intermission
+          ? 'WAVE CLEAR'
+          : state.intro
+            ? 'WAVE  ' + state.wave
+            : ''
   if (state.special) {
     const { kind, time } = state.special
     const y = Math.min(h / 2 - 79, Math.max(top + (hasTitan ? 75 : 46), h * 0.325))
     const width = compact ? Math.min(460, w - 210) : 510
     drawSpecial(c, specialTitles[kind], kind === 'dance', 1 - time / specialTime, compact ? mid + 70 : mid, y, width)
   }
+  if (state.clear) clearBanner(c, state, mid, compact ? h * 0.36 : top + 4, w - 40)
   if (state.exitHold > 0) {
     plate(c, mid - 196, h / 2 - 42, 392, 84, dark, 10)
     text(
@@ -285,6 +322,8 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3) {
     plate(c, mid - 136, messageY - 25, 272, 50, danger ? red : dark, 6)
     text(c, message, mid, messageY, 30, state.upgraded && !danger ? gold : white, 250, true)
   }
+  // No attack lands during the break after the clear: keep the banner free of the crosshair.
+  if (state.clear) return
   c.save()
   c.translate(mid, h / 2)
   if (state.weapon === 'blade') {

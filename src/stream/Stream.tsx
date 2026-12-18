@@ -6,7 +6,8 @@ import { CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from 'three'
 import { KioskBody } from '../Colliders'
 import { kiosks, type Point } from '../layout'
 import { tracks } from './tracks'
-import { createDeck, type Deck } from './deck'
+import { createDeck, type Deck, type Gate } from './deck'
+import { isFresh, lockHint, markHeard, openVisit, useUnlocks } from '../unlocks'
 import { createSongFade } from './fade'
 import { layoutLyrics } from './lyrics'
 import { LyricHud } from './LyricHud'
@@ -116,6 +117,13 @@ function Console({
   )
 }
 
+// Hidden tracks are locked per visitor, from entering the world until leaving it.
+const gate: Gate = {
+  lock: (index) => lockHint(tracks[index].title),
+  isNew: (index) => isFresh(tracks[index].title),
+  heard: (index) => markHeard(tracks[index].title),
+}
+
 function connect(audio: HTMLAudioElement, world: ReturnType<typeof useWorldAudio>) {
   const context = world.getContext()
   const source = context.createMediaElementSource(audio)
@@ -186,7 +194,9 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     media.preload = 'none'
     return media
   }, [baseUrl, localUser?.id])
-  const deck = useMemo(() => createDeck(tracks, baseUrl, audio, refresh), [baseUrl, audio])
+  const deck = useMemo(() => createDeck(tracks, baseUrl, audio, refresh, gate), [baseUrl, audio])
+  const unlocks = useUnlocks()
+  useEffect(openVisit, [])
   const graph = useRef<ReturnType<typeof connect> | null>(null)
   const { status, volume } = deck.state
   const live = enabled && status === 'playing'
@@ -220,7 +230,11 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
         : undefined,
     [showHud, size.width, size.height],
   )
-  const panel = useMemo(() => drawPanel(tracks, deck, enabled, allowed), [deck, deck.state, enabled, allowed])
+  const panel = useMemo(
+    () => drawPanel(tracks, deck, enabled, allowed),
+    // unlocks: redraw the locks and NEW marks when a game opens a track
+    [deck, deck.state, enabled, allowed, unlocks],
+  )
   const map = useMap(panel.canvas)
   const { layers, outgoing } = useSongDisplay(deck, audio, panel.canvas)
   const strip = useMemo(() => surface(meter.w, meter.h), [])
@@ -256,7 +270,29 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
   const hud = layout
     ? layers.map((song, i) => <LyricHud key={i} tracks={tracks} song={song} layout={layout} />)
     : null
-  return { live, face: { map, levels, outgoing, keys: panel.keys, press }, hud }
+  const face = { map, levels, outgoing, keys: panel.keys, press }
+  // Development: window.stream.press('<key id>') presses a panel key, as the browser checks need.
+  const current = useRef(face)
+  current.current = face
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const dev = window as unknown as { stream?: object }
+    dev.stream = {
+      deck,
+      tracks,
+      keys: () => current.current.keys.map((key) => key.id),
+      canvas: () => current.current.map.image as HTMLCanvasElement,
+      press: (id: string) => {
+        const key = current.current.keys.find((key) => key.id === id)
+        if (key) current.current.press(key)
+        return !!key
+      },
+    }
+    return () => {
+      delete dev.stream
+    }
+  }, [deck])
+  return { live, face, hud }
 }
 
 export function Stream({ face }: { face: Face }) {

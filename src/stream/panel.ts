@@ -27,6 +27,29 @@ export type Key = {
 }
 
 const number = (value: number) => String(value).padStart(2, '0')
+const amber = '#ffc35c'
+
+// A padlock centered on (x, y), size pixels tall.
+function padlock(c: Pen, x: number, y: number, size: number, color: string) {
+  const w = size * 0.74
+  c.save()
+  c.strokeStyle = color
+  c.lineWidth = size * 0.13
+  c.beginPath()
+  c.moveTo(x - w * 0.32, y - size * 0.08)
+  c.lineTo(x - w * 0.32, y - size * 0.22)
+  c.arc(x, y - size * 0.22, w * 0.32, Math.PI, 0)
+  c.lineTo(x + w * 0.32, y - size * 0.08)
+  c.stroke()
+  c.restore()
+  plate(c, x - w / 2, y - size * 0.1, w, size * 0.6, color, size * 0.08)
+  plate(c, x - size * 0.06, y + size * 0.05, size * 0.12, size * 0.26, ink, size * 0.04)
+}
+
+function newBadge(c: Pen, x: number, y: number) {
+  plate(c, x, y, 66, 30, rose, 5)
+  text(c, 'NEW', x + 33, y + 16, 22, ice, 58, true)
+}
 const clock = (t: number) => Math.floor(t / 60) + ':' + number(Math.floor(t % 60))
 
 // Keep the clock, seek indicator and spectrum on a small, separately updated texture.
@@ -167,11 +190,17 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
       sleeve(c, 78, y + (h - size) / 2, size, item.id)
       text(c, item.artist, 92 + size, y + h / 2, 33, ice, 330 - size)
       text(c, number(deck.songsBy(id).length) + ' 曲', 433, y + h / 2, 24, aqua, 68)
+      if (deck.songsBy(id).some(deck.isNew)) newBadge(c, 438, y + 6)
       if (active?.artist === item.artist) plate(c, 67, y + 6, 5, h - 12, rose, 2)
       return
     }
+    const hint = deck.lock(id)
     key('track-' + id, item.title + ' の紹介', 66, y, 452, h, () => deck.select(id), '', picked ? aqua : '')
     sleeve(c, 80, y + (h - size) / 2, size, item.id)
+    if (hint) {
+      plate(c, 80, y + (h - size) / 2, size, size, '#050b14c8')
+      padlock(c, 80 + size / 2, y + h / 2, size * 0.48, amber)
+    } else if (deck.isNew(id)) newBadge(c, 80 + size - 58, y + (h - size) / 2 - 4)
     const order = playlist.indexOf(id)
     if (order >= 0) {
       plate(c, 80, y + (h - size) / 2, 44, 32, ink, 3)
@@ -182,6 +211,15 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     const split = browsingList ? -1 : item.title.search(/ (?:- |\()/)
     const title = split < 0 ? item.title : item.title.slice(0, split)
     const detail = split < 0 ? item.artist : item.title.slice(split + 1)
+    if (hint) {
+      // Locked: the title stays readable, dimmed, with the unlock condition under it.
+      // A version subtitle keeps its own line, so the live take stays apart from the studio one.
+      const versioned = split >= 0
+      text(c, title, left, y + h * (versioned ? 0.26 : 0.36), 31, picked ? ink : mist, 500 - left)
+      if (versioned) text(c, detail, left, y + h * 0.52, 22, picked ? ink : '#7d98ae', 500 - left)
+      text(c, hint, left, y + h * (versioned ? 0.78 : 0.7), 19, picked ? ink : amber, 508 - left)
+      return
+    }
     text(c, title, left, y + h * 0.38, 34, picked ? ink : ice, 500 - left)
     text(c, detail, left, y + h * 0.7, 26, picked ? ink : mist, (current === id ? 460 : 500) - left)
     if (current === id) plate(c, 478, y + h * 0.7 - 9, 18, 18, rose, 9)
@@ -272,12 +310,23 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     line('好きな曲をマイリストに追加して、矢印で並べ替え。', 480, 31, aqua)
     line('試聴もリストも自分専用。退場するとリストは消えます。', 536, 29, mist)
   } else if (view === 'about') {
+    const hint = deck.lock(selected)
     sleeve(c, 577, 270, 90, track.id)
+    if (hint) {
+      plate(c, 577, 270, 90, 90, '#050b14c8')
+      padlock(c, 622, 315, 46, amber)
+    }
     text(c, track.artist, 691, 288, 28, rose, 472)
     if (track.credit) text(c, track.credit.year + '年', 1185, 288, 27, '#ffdb92', 180)
-    text(c, track.title, 689, 337, 43, aqua, 670)
+    text(c, track.title, 689, 337, 43, hint ? mist : aqua, 670)
     plate(c, 577, 373, 782, 2, '#36506a')
-    drawStory(c, track.story, 577, 383, 785, 195, 32)
+    if (hint) {
+      // The story stays hidden with the recording.
+      padlock(c, 640, 470, 84, amber)
+      text(c, 'LOCKED   /   隠しトラック', 712, 425, 30, amber, 640)
+      text(c, hint, 712, 478, 33, ice, 640)
+      text(c, '解放すると、ここで試聴できます。', 712, 530, 27, mist, 640)
+    } else drawStory(c, track.story, 577, 383, 785, 195, 32)
   } else {
     const count = number(songs.length) + (songs.length === 1 ? ' TRACK' : ' TRACKS')
     sleeve(c, 579, 274, 130, tracks[songs[0]].id)
@@ -289,7 +338,8 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
   if (chosen) {
     const index = playlist.indexOf(selected)
     const toggle = index < 0 ? '＋ マイリストに追加' : '− マイリストから削除'
-    key('toggle-track', toggle, x, 600, 333, 75, deck.toggleTrack, toggle, '', 30)
+    if (index < 0 && deck.lock(selected)) text(c, '＋ ロック中は追加不可', x + 166, 637, 30, mist, 313, true)
+    else key('toggle-track', toggle, x, 600, 333, 75, deck.toggleTrack, toggle, '', 30)
     if (index > 0) key('up', 'リストで上へ移動', 897, 600, 91, 75, () => deck.move(-1), '↑', '', 43)
     else text(c, '↑', 942, 637, 43, mist, 70, true)
     if (index >= 0 && index < playlist.length - 1)
@@ -314,8 +364,15 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     text(c, display.title, 288, 749, 44, ice, 640)
     text(c, display.artist, 975, 749, 33, mist, 378)
   } else {
-    text(c, 'MUSIC  ARCHIVE', 82, 749, 36, ice, 400)
-    text(c, deck.artists.length + ' ARTISTS    /    ' + tracks.length + ' TRACKS', 535, 749, 32, mist, 820)
+    const fresh = tracks.findIndex((_, i) => deck.isNew(i))
+    if (fresh >= 0) {
+      newBadge(c, 82, 733)
+      text(c, 'TRACK UNLOCKED', 166, 749, 34, rose, 330)
+      text(c, tracks[fresh].title + '  /  ' + tracks[fresh].artist, 520, 749, 34, ice, 840)
+    } else {
+      text(c, 'MUSIC  ARCHIVE', 82, 749, 36, ice, 400)
+      text(c, deck.artists.length + ' ARTISTS    /    ' + tracks.length + ' TRACKS', 535, 749, 32, mist, 820)
+    }
   }
   if (!allowed) {
     text(c, '試聴するにはXRiftにログインしてください。', width / 2, 934, 34, aqua, 1250, true)
@@ -325,17 +382,24 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     key('previous', '前の曲を再生', 54, 887, 123, 95, () => deck.skip(-1), 'I◀')
     const pause = target === current && playing
     const action = pause ? '一時停止' : target === current ? '再開' : '選択曲を再生'
-    key(
-      pause ? 'pause' : 'play',
-      action,
-      189,
-      887,
-      337,
-      95,
-      pause ? deck.pause : () => deck.play(target),
-      (pause ? 'Ⅱ   ' : '▶   ') + action,
-      pause ? rose : aqua,
-    )
+    if (target !== current && deck.lock(target)) {
+      // No play key: a locked track cannot start.
+      plate(c, 189, 893, 337, 95, ink, 11)
+      plate(c, 189, 887, 337, 95, '#2a3444', 10)
+      padlock(c, 252, 934, 44, amber)
+      text(c, 'ロック中', 290, 934, 35, mist, 210)
+    } else
+      key(
+        pause ? 'pause' : 'play',
+        action,
+        189,
+        887,
+        337,
+        95,
+        pause ? deck.pause : () => deck.play(target),
+        (pause ? 'Ⅱ   ' : '▶   ') + action,
+        pause ? rose : aqua,
+      )
     key('stop', '停止', 538, 887, 134, 95, deck.stop, '■')
     key('next', '次の曲を再生', 684, 887, 123, 95, () => deck.skip(1), '▶I')
   } else {

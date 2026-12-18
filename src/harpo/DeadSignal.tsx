@@ -10,6 +10,7 @@ import { Blast } from './Blast'
 import { Horde } from './Horde'
 import { NightHud } from './NightHud'
 import type { PlayProps } from './Harpo'
+import { secrets, unlock } from '../unlocks'
 
 export function DeadSignal({ bank, sound, mode, stock, finish }: PlayProps) {
   const { getLocalMovement } = useUsers()
@@ -21,7 +22,31 @@ export function DeadSignal({ bank, sound, mode, stock, finish }: PlayProps) {
   useEffect(() => {
     playCue.current = cue
   }, [cue])
-  const [game] = useState(() => createNight(bank, (event) => playCue.current(event), Math.random, mode, stock))
+  const [game] = useState(() => {
+    const night = createNight(
+      bank,
+      (event) => {
+        playCue.current(event)
+        // The visitor's first wave-5 clear opens the hidden STREAM track. Later clears only show the clear.
+        if (event === 'clear' && unlock('dead-signal')) {
+          night.state.unlocked = secrets['dead-signal'].title
+          playCue.current('unlock')
+        }
+      },
+      Math.random,
+      mode,
+      stock,
+    )
+    return night
+  })
+  // Development: window.deadSignal is the running game, for browser checks (e.g. reaching the wave-5 clear).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    Object.assign(window, { deadSignal: game })
+    return () => {
+      delete (window as unknown as { deadSignal?: unknown }).deadSignal
+    }
+  }, [game])
   const root = useRef<Group>(null)
   const trigger = useRef<Mesh>(null)
   const player = useMemo(() => new Vector3(), [])

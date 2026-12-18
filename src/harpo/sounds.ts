@@ -73,6 +73,23 @@ const tones: Record<Cue, Note[]> = {
     [1319, 1175, 0.18, 0.03, 0.22],
     [1760, 1976, 0.32, 0.025, 0.31],
   ],
+  // Wave 5 cleared: a rising major arpeggio that lands on a held chord over a low swell.
+  clear: [
+    [523, 523, 0.13, 0.06],
+    [659, 659, 0.13, 0.06, 0.11],
+    [784, 784, 0.13, 0.06, 0.22],
+    [262, 523, 0.9, 0.05, 0.33],
+    [1047, 1047, 0.95, 0.055, 0.33],
+    [1319, 1319, 0.95, 0.04, 0.35],
+    [1568, 1568, 1.0, 0.032, 0.37],
+  ],
+  // A hidden track opens: bright chimes stepping up after the clear fanfare.
+  unlock: [
+    [1568, 1568, 0.22, 0.04, 1.05],
+    [2093, 2093, 0.22, 0.04, 1.17],
+    [2637, 2637, 0.3, 0.035, 1.29],
+    [3136, 3136, 0.6, 0.03, 1.41],
+  ],
   // Finishing blow: a quick rising cut that opens into a ringing golden major chord.
   finisher: [
     [392, 784, 0.08, 0.05],
