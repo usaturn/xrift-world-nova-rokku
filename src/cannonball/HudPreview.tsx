@@ -15,6 +15,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { useTeleport } from '@xrift/world-components'
 import { BoxGeometry, Color, FogExp2, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three'
+import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
@@ -127,7 +128,7 @@ const blankCar = (id: number): Car => ({
   skimmed: false,
 })
 
-function createRun(s0: number, ending: Ending) {
+function createRun(s0: number, ending: Ending, mode: StarMode) {
   const lanes = [0, 2, 3]
   const playerX = course.laneX(1)
   const end = go + (ending === 'busted' ? bustedAt : raceLength)
@@ -155,7 +156,7 @@ function createRun(s0: number, ending: Ending) {
     popups: [],
     section: section0,
     checkpoint: course.length,
-    mode: undefined,
+    mode,
     sent: 0,
     next: 0,
     tether: null,
@@ -396,6 +397,12 @@ function createRun(s0: number, ending: Ending) {
       popup('section', view.section.name, view.section.caption)
     })
     once('nitro', 14, () => popup('nitro', 'NITRO'))
+    // &mode=<id> (added by mode): a hidden mode fires with the nitro at 14 s, and again in the fortress at 32 s
+    if (isCannonballMode(view.mode)) {
+      const { flash } = cannonballModeInfo[view.mode]
+      once('modeFlash', 14.05, () => popup('mode', flash, 'ニトロ ×2'))
+      once('modeTunnel', 32, () => popup('mode', flash, '離れた車からかすめ取った'))
+    }
     if (!view.tether && view.action === 'none' && view.nitro >= 0.3 && !view.boosting) view.action = 'nitro'
     // Roadblock announced at 16, barricade passed at 24.
     view.roadblock = e >= 16 && e < 24 ? { s: s0 + 30 + (24 - e) * 22, lane: 2, width: 3.4 } : null
@@ -565,7 +572,10 @@ export function HudPreview() {
   const pause = query.has('pause')
   const askedEnd = query.get('end') as Ending | null
   const ending: Ending = state === 'busted' ? 'busted' : askedEnd && endings.includes(askedEnd) ? askedEnd : 'goal'
-  const run = useMemo(() => createRun(s0, ending), [s0, ending])
+  // &mode=<id> (added by mode): the run's star mode, breakthrough | escape | judgment | oracle | invincible
+  const askedMode = query.get('mode')
+  const mode: StarMode = askedMode === 'invincible' || isCannonballMode(askedMode) ? askedMode : undefined
+  const run = useMemo(() => createRun(s0, ending, mode), [s0, ending, mode])
   const span = useMemo(() => windowOf(state, run.end), [state, run])
   const { teleport } = useTeleport()
   const scene = useThree((root) => root.scene)
