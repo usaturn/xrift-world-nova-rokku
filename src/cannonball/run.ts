@@ -94,6 +94,10 @@ export const tuning = {
   wallBreaksCombo: 0.5,
   /** Top speed × (1 - damageSlow × damage) */
   damageSlow: 0.15,
+  /** Every hit is scaled by this: the body wore out too fast at 1 */
+  damageScale: 0.5,
+  /** Body repaired at each DAK gate */
+  dakRepair: 0.2,
   countdown: 3,
   resultTime: 5,
   skipAfter: 1.5,
@@ -1031,7 +1035,7 @@ export function createRun(
   // --- the player's car -------------------------------------------------------
 
   function hurt(amount: number, crash: boolean, text?: string) {
-    view.damage = Math.min(invincible ? 0.95 : 1, view.damage + amount)
+    view.damage = Math.min(invincible ? 0.95 : 1, view.damage + amount * tuning.damageScale)
     run.car.shake = Math.max(run.car.shake, crash ? 1 : 0.5)
     if (crash) {
       breakCombo()
@@ -2247,7 +2251,7 @@ export function createRun(
         popup('bonus', `送金 +${held} C`, 'DAK TRANSFER')
         talk('dak', false)
       }
-      view.damage = Math.max(0, view.damage - 0.15)
+      view.damage = Math.max(0, view.damage - tuning.dakRepair)
       gainNitro(0.1)
       emit('checkpoint')
       view.next++
