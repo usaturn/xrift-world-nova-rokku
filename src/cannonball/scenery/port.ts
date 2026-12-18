@@ -53,11 +53,15 @@ function harbour(b: Builder, art: SignSet) {
   b.prop('crane-b', over, 0, 0)
   for (const x of [-4, 6, 16]) b.flat('halo', over, x, 0.06, 14, 18, '#3a2a12')
   beacon(b, over, b.p(over, -14, 45.5), 1.3)
-  // Container ships alongside (GLB, 200 m)
-  for (const s of [a + 80, a + 290]) {
-    b.prop('ship', s, 140, Math.PI / 2, 1, SEA - 4.6)
-    beacon(b, s, b.pa(s + 92, 140, SEA + 38), 1.2)
-    b.card('halo', s, 126, SEA + 14 - b.y(s), 200, 26, '#16202c', undefined, RIGHT)
+  // Container ships (GLB, 200 m long, 30 m wide): one alongside, one at anchor further out. Their hulls must end
+  // before marks.port[1] - 70, where the ground starts rising into the base (road.ts zoneKeys, BLEND)
+  for (const [s, x] of [
+    [a + 80, 140],
+    [a + 160, 176],
+  ]) {
+    b.prop('ship', s, x, Math.PI / 2, 1, SEA - 4.6)
+    beacon(b, s, b.pa(s + 92, x, SEA + 38), 1.2)
+    b.card('halo', s, x - 14, SEA + 14 - b.y(s), 200, 26, '#16202c', undefined, RIGHT)
   }
   for (let s = a + 40; s < c; s += 160) for (const x of [-12.8, 29]) floodlight(b, s, x, 32, '#fff1d6')
   b.card('sign', a + 60, road.left - 1.5, 4.2, 9, 2.25, '#ffffff', art.port)

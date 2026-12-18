@@ -349,7 +349,8 @@ export function buildRoad(b: Builder) {
 
   // Guardrails (outside the tunnels, where walls take over). The left one opens where a link road leaves our
   // leftmost lane, up to just past its gore (phase 8, north)
-  const linkMouths = [marks.gateSpur, marks.plantSpur].map((p) => [p[0][0], p[0][0] + 95] as const)
+  const links = [marks.gateSpur, marks.plantSpur]
+  const linkMouths = links.map((p) => [p[0][0], p[0][0] + 95] as const)
   for (const x of [road.leftRail, road.rightRail]) {
     const spans: [number, number][] = []
     let from = x < 0 ? hideout.front : S0
@@ -365,14 +366,19 @@ export function buildRoad(b: Builder) {
     }
   }
 
-  // Twin-arm lamps on the median, with pools of light on both carriageways
+  // Twin-arm lamps on the median, with pools of light on both carriageways. None under a link road's deck where it
+  // crosses over the median (its arms and heads would stick up through the deck)
+  // The decks cross at a slant, so their edges reach a few metres further along s than the centre line
+  const ARM = 2.9
+  const overLamps = links.map((p) => spurSpan(p, 8.7 - ARM - 1, 8.7 + ARM + 1, 6))
   for (let s = 20; s < S1; s += 40) {
     if (isCovered(s) || inside(s, marks.elevated) || gantries.some((g) => Math.abs(g - s) < 8)) continue
+    if (overLamps.some((r) => r && inside(s, r))) continue
     const lamp = lampColor(s)
     const top = 10.6
     b.rod('solid', s, b.p(s, 8.7, 0.9), b.p(s, 8.7, top), 0.16, '#59606c', 5)
     for (const side of [-1, 1]) {
-      const tip = 8.7 + side * 2.9
+      const tip = 8.7 + side * ARM
       b.rod('solid', s, b.p(s, 8.7, top - 0.2), b.p(s, tip, top), 0.08, '#59606c', 4)
       b.box('glow', s, tip, top - 0.22, 1.1, 0.16, 0.42, lamp)
       b.card('halo', s, tip, top - 0.2, 3.6, 1.6, lamp)
@@ -415,6 +421,8 @@ export type SpurRoad = { s: number; x: number; up: number }
 type Track = { s: number[]; x: number[]; up: number[]; px: number[]; py: number[]; pz: number[]; d: number[] }
 const tracks = new WeakMap<readonly SpurPoint[], Track>()
 const SPUR_STEP = 4
+/** Deck width of a spur unless its style says otherwise (m) */
+const SPUR_WIDTH = 9
 
 /** Samples about every 4 m: Catmull-Rom through the control points in (s, x, up), lifted off the ground */
 function trackOf(points: readonly SpurPoint[]): Track {
@@ -466,6 +474,23 @@ export function spurLength(points: readonly SpurPoint[]) {
   return t.d[t.d.length - 1]
 }
 
+/**
+ * The s range where a spur's deck (at the default width) covers part of the main road between lateral x0 and x1,
+ * widened by `pad` metres at both ends; null where it never does
+ */
+function spurSpan(points: readonly SpurPoint[], x0: number, x1: number, pad: number): readonly [number, number] | null {
+  const t = trackOf(points)
+  const half = SPUR_WIDTH / 2
+  let lo = Infinity,
+    hi = -Infinity
+  for (let i = 0; i < t.s.length; i++)
+    if (t.x[i] + half >= x0 && t.x[i] - half <= x1) {
+      lo = Math.min(lo, t.s[i])
+      hi = Math.max(hi, t.s[i])
+    }
+  return lo <= hi ? [lo - pad, hi + pad] : null
+}
+
 function locate(t: Track, d: number) {
   const n = t.d.length
   if (d <= 0) return { i: 0, f: 0 }
@@ -511,7 +536,7 @@ export function spurRoadAt(points: readonly SpurPoint[], d: number, out: SpurRoa
  */
 export function spur(b: Builder, points: readonly SpurPoint[], style: SpurStyle = {}) {
   const t = trackOf(points)
-  const w = style.width ?? 9,
+  const w = style.width ?? SPUR_WIDTH,
     half = w / 2
   const neonCol = style.neon ?? '#19d6ff'
   const every = style.lampEvery ?? 36
