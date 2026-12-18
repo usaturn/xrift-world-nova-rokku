@@ -5,7 +5,6 @@
 // Layouts: 'pc', 'landscape' (phone held sideways), 'portrait', and the two VR boards 'dash' and 'banner'.
 // Everything is drawn in virtual units (900 tall on wide screens, 760 wide on tall ones); paintHud scales the pen.
 import { coins } from '../harpo/wallet'
-import { cannonballModeInfo, invincibleInfo, isCannonballMode } from '../stars'
 import {
   carSize,
   cutFrozen,
@@ -26,6 +25,7 @@ import {
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
 import { boostTop, goalCaption, grades, tuning } from './run'
+import { drawModeFlash, drawModePanel, drawModeRush, markReach, modeFiring, modeHit, modeLook } from './modeArt'
 
 export type Pen = CanvasRenderingContext2D
 export type Layout = 'pc' | 'landscape' | 'portrait' | 'dash' | 'banner'
@@ -78,7 +78,7 @@ export const popupColors: Record<PopupKind, string> = {
   jackpot: gold,
   miss: steel,
   steal: red,
-  // Drawn in the run's mode colour (modeOf); this is only the fallback
+  // Drawn by modeArt in the run's mode colour; this is only the fallback
   mode: gold,
 }
 
@@ -900,63 +900,42 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   shine(c, label, cx, y, size, color, 'center', undefined, 6)
 }
 
-/** The run's star mode for the HUD: a hidden mode's name and colour, or invincibility's; null in a plain run */
-function modeOf(view: RunView) {
-  if (view.mode === 'invincible') return invincibleInfo
-  return isCannonballMode(view.mode) ? cannonballModeInfo[view.mode] : null
+/**
+ * The run's star mode (modeArt): its panel with the top-left at (x, y), flashing and swelling as the mode fires.
+ * Nothing in a plain run. The layouts draw it outside ar(): it stays in the tunnel.
+ */
+function modePanel(c: Pen, x: number, y: number, w: number, h: number, view: RunView, t: number, size: number) {
+  const look = modeLook(view)
+  if (look) drawModePanel(c, x, y, w, h, look, t, modeHit(view), size)
 }
 
 /**
- * "MODE 強行突破" in the mode's colour, in a small frame starting at x (or centred on it), its middle at cy. Nothing in
- * a plain run. The layouts draw it outside ar(): it stays in the tunnel.
+ * A hidden mode firing (modeArt): its mark (《神の御言葉》 and the rest) slamming up in front, centred on (cx, cy), with
+ * the reason under it. Drawn outside ar(), so it shows in the tunnel too. True while one is up.
  */
-function modeChip(c: Pen, x: number, cy: number, view: RunView, size: number, align: 'left' | 'center' = 'left') {
-  const info = modeOf(view)
-  if (!info) return
-  const small = size * 0.72
-  setFont(c, small)
-  spaced(c, 1.6)
-  const tagW = c.measureText('MODE').width
-  c.letterSpacing = '0px'
-  setFont(c, size)
-  const nameW = c.measureText(info.name).width
-  const pad = size * 0.8
-  const gap = size * 0.55
-  const w = pad + tagW + gap + nameW + pad
-  const h = size * 1.75
-  const left = align === 'center' ? x - w / 2 : x
-  frame(c, left, cy - h / 2, w, h, info.color, Math.round(h * 0.3), '#020f1fd8')
-  setFont(c, small)
-  spaced(c, 1.6)
-  c.textAlign = 'left'
-  c.textBaseline = 'middle'
-  c.fillStyle = info.color
-  c.fillText('MODE', left + pad, cy + 1)
-  c.letterSpacing = '0px'
-  shine(c, info.name, left + pad + tagW + gap, cy, size, info.color, 'left', undefined, 8)
+function modeMark(c: Pen, cx: number, cy: number, view: RunView, maxW: number, size: number) {
+  const mark = modeFiring(view)
+  const look = mark && modeLook(view)
+  if (!mark || !look) return false
+  drawModeFlash(c, look, mark, cx, cy, maxW, size)
+  return true
 }
 
 function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, size = 26) {
-  // The newest mark of a hidden mode keeps the top row while it lasts: the snatches and tethers that fire it come
-  // with popups of their own, which would push it out at once.
-  let pinned: Popup | undefined
-  for (const p of view.popups) if (p.kind === 'mode' && p.age <= 2.6) pinned = p
-  const list: Popup[] = pinned ? [pinned] : []
+  // A hidden mode's mark has a place of its own above the road (modeMark; the banner board in VR), not in this list.
+  const list: Popup[] = []
   for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
     const p = view.popups[i]
-    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.age > 2.6 || p === pinned) continue
+    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.kind === 'mode' || p.age > 2.6) continue
     list.push(p)
   }
   let yy = y
   for (const p of list) {
     const big = p.kind === 'jackpot' || p.kind === 'takedown' || p.kind === 'crash' || p.kind === 'perfect'
-    // A hidden mode's mark (《突破》 and the rest): larger still, in the mode's colour
-    const mark = p.kind === 'mode'
-    const s = (mark ? size * 1.5 : big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
+    const s = (big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
     c.save()
     c.globalAlpha *= 1 - clamp01((p.age - 2) / 0.6)
-    const color = mark ? (modeOf(view)?.color ?? popupColors.mode) : popupColors[p.kind]
-    shine(c, p.text, cx, yy, s, color, 'center', undefined, big || mark ? 18 : 10, true)
+    shine(c, p.text, cx, yy, s, popupColors[p.kind], 'center', undefined, big ? 18 : 10, true)
     if (p.sub) write(c, p.sub, cx, yy + s * 0.72, size * 0.55, '#dff6ffcc', 'center')
     c.restore()
     yy += s * (p.sub ? 1.5 : 1.15)
@@ -1271,6 +1250,8 @@ function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: bool
     c.fillStyle = g
     c.fillRect(0, 0, w, h)
   }
+  // A hidden mode firing: the edge in its colour and streaks rushing in from the sides (modeArt)
+  drawModeRush(c, w, h, view)
   const kmh = view.speed * 3.6
   if (!lines || kmh < 200) return
   const amount = clamp01((kmh - 200) / 110)
@@ -1588,8 +1569,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     clock(c, 16 + third / 2, y + 18, view, t, tone, 34)
     shine(c, String(Math.round(view.speed * 3.6)), 16 + third * 1.5, y + 48, 40, signal < 0.5 ? amber : white, 'center', undefined, 8, true)
     write(c, 'km/h', 16 + third * 1.5, y + 80, 13, tone, 'center')
-    // The run's mode over the speed
-    modeChip(c, 16 + third * 1.5, y + 16, view, 14, 'center')
+    // The run's mode: a tab over the speed, across the frame's top edge
+    modePanel(c, 16 + third - 10, y - 12, third + 20, 40, view, t, 22)
     ar(() => {
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
       for (let i = 0; i < 5; i++) star(c, 16 + third * 2 + 26 + i * 34, y + 36, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
@@ -1597,9 +1578,11 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     })
     y += 108
     // The section strip. The signal notice (the strip is AR, so it is gone in the fortress) or a new section's
-    // banner takes its place for a while, clear of the road.
-    const notice = signalNotice(c, w / 2, y + 22, view, memo, t, 22)
-    if (!notice) ar(() => {
+    // banner takes its place for a while, clear of the road. A hidden mode's mark takes it for its moment (drawn last).
+    const stripY = y
+    const marking = !!modeFiring(view)
+    const notice = !marking && signalNotice(c, w / 2, y + 22, view, memo, t, 22)
+    if (!marking && !notice) ar(() => {
       if (banner(c, w / 2, y + 31, w - 32, view, course, memo, t, 34)) return
       frame(c, 16, y, w - 32, 62, accentOf(view))
       const index = course.sections.findIndex((s) => s.id === view.section.id)
@@ -1632,6 +1615,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     // The popups keep their place whether or not a hint is up.
     ar(() => popupStack(c, w / 2, h / 2 + 94, view, 3, 24))
     rearWarnings(c, w / 2, h * 0.7 - 70, w * 0.6, view, course, t)
+    modeMark(c, w / 2, stripY + 36, view, w - 32, 68)
     countdown(c, slotCx, y + 48, view, memo, t, 62)
     return
   }
@@ -1650,8 +1634,10 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const phoneFeedY = topY + 104 + 8
   const phoneRadarY = phoneFeedY + feedHeight(2, 15, true) + 8
   const phoneRadarH = topY + 104 + 62 + 220 - phoneRadarY
-  // PC: the route map under the nav, ending at least 56 above the radar
-  const mapH = Math.min(420, h - 24 - 250 - 56 - (topY + 116))
+  // PC: the route map under the nav, ending at least 56 above the radar; in a run with a star mode, its panel
+  // (100 tall) goes between them and the map gives up the room
+  const modeH = modeLook(view) ? 100 : 0
+  const mapH = Math.min(420, h - 24 - 250 - (modeH ? modeH + 24 : 56) - (topY + 116))
   ar(() => {
     nav(c, 24, topY, 400, view, course)
     wallet(c, right, rightY, colW, view, memo, t, coinSize)
@@ -1670,13 +1656,16 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const mapRight = phone ? 24 + 200 + 12 + 236 : 24 + 330
   const upperW = Math.min(w * 0.7, 2 * (right - 16 - mid), 2 * (mid - mapRight - 16))
   const bannerUp = bannerAge(view, memo, t) >= 0
+  // A hidden mode's mark takes the band under the warnings for its moment, in place of the banner and the signal
+  // notice (modeMark, drawn last)
+  const marking = !!modeFiring(view)
   let used = 0
   ar(() => {
-    // One line while a banner shares the band.
-    used = warnings(c, mid, upperTop, view, t, phone ? 15 : 16, upperW, bannerUp ? 1 : 2)
+    // One line while a banner or a mark shares the band.
+    used = warnings(c, mid, upperTop, view, t, phone ? 15 : 16, upperW, bannerUp || marking ? 1 : 2)
   })
-  signalNotice(c, mid, upperTop + used + 20, view, memo, t, 22)
-  if (bannerUp) {
+  if (!marking) signalNotice(c, mid, upperTop + used + 20, view, memo, t, 22)
+  if (bannerUp && !marking) {
     const top = upperTop + (used ? used + 4 : 0)
     const size = Math.max(18, Math.min(phone ? 28 : 34, (upperBottom - top) / 2))
     ar(() => banner(c, mid, top + size * 0.95, upperW, view, course, memo, t, size))
@@ -1701,8 +1690,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     })
     speedCluster(c, mid, h - 34, 84, view, t, tone, false)
     quitNote(c, mid, h - 12, kind, 'center')
-    // The run's mode at the foot of the left column, under the radar and the route map
-    modeChip(c, 24, phoneRadarY + phoneRadarH + 23, view, 17)
+    // The run's mode at the foot of the left column, under the radar, above the joystick
+    modePanel(c, 24, phoneRadarY + phoneRadarH + 10, 340, 72, view, t, 26)
   } else {
     // The comms log at the foot of the right column, under the LIMITS and 新星狂走會 cards and clear of the rear chevrons.
     ar(() => {
@@ -1712,9 +1701,16 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     speedCluster(c, mid, h - 56, 124, view, t, tone, true)
     quitNote(c, 24, h - 12, kind)
     // The run's mode in the nav's column, between the route map and the radar
-    modeChip(c, 24, topY + 116 + mapH + 28, view, 18)
+    modePanel(c, 24, topY + 116 + mapH + 10, 330, modeH, view, t, 30)
   }
   rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
+  if (marking) {
+    // The mark from the route band's lower edge (or under the warning's row) down to 35% of the height, as large as fits
+    const markTop = used ? upperTop + used + 4 : topY + 126
+    let size = phone ? 68 : 80
+    while (size > (phone ? 34 : 40) && markReach(size)[0] + markReach(size)[1] > upperBottom - markTop) size -= 2
+    modeMark(c, mid, markTop + markReach(size)[0], view, upperW, size)
+  }
   // In the upper band too, so the cars waiting ahead stay in sight.
   const ring = phone ? 60 : 68
   countdown(c, mid, upperTop + ring * 0.72 + 2, view, memo, t, ring)
@@ -1760,8 +1756,9 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w / 2, 30, view, t, tone, 44)
   speedCluster(c, w / 2, 330, 150, view, t, tone, true)
-  // The run's mode under the speed (the row under the clock carries the time extensions and the popups)
-  modeChip(c, w / 2, 352, view, 15, 'center')
+  // The run's mode under the speed (the row under the clock carries the time extensions and the popups), above the
+  // action hint; its firing's mark goes on the banner board ahead
+  modePanel(c, w / 2 - 170, 338, 340, 46, view, t, 21)
   ar(() => {
     wallet(c, w - 20 - 300, 20, 300, view, memo, t, 26)
     chain(c, w - 20 - 300, 20 + 26 * 2.4 + 46 + 10, 300, view, memo, t)
@@ -1797,6 +1794,8 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     return
   }
   if (countdown(c, w / 2, h / 2, view, memo, t, 150)) return
+  // A hidden mode firing: its mark takes the board for its moment
+  if (modeMark(c, w / 2, h / 2, view, w - 40, 112)) return
   // The board hangs above the cars ahead; the banner and the warnings are see-through so the sky shows.
   if (banner(c, w / 2, h / 2 - 10, w - 40, view, course, memo, t, 72)) return
   if (signalNotice(c, w / 2, h / 2, view, memo, t, 44)) return
@@ -1934,7 +1933,9 @@ export function repaintGap(view: RunView, memo: Memo, t: number) {
     t - memo.phaseAt < 1.2 ||
     t - memo.gainAt < 0.6 ||
     t - memo.damageAt < 0.4 ||
-    view.popups.some((p) => p.age < 0.4)
+    view.popups.some((p) => p.age < 0.4) ||
+    // A hidden mode's mark (and the panel flashing with it), also on the VR banner board
+    !!modeFiring(view)
   return moving ? 1 / 30 : 1 / 15
 }
 
