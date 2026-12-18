@@ -717,9 +717,9 @@ function portrait(c: Pen, B: Box, I: Info, view: RunView, course: Course, t: num
   // From the foot up: the ways on (two rows), the tiles (three across), the strip; the map takes the rest
   const footH = 76
   ways(c, px + pad, py + ph - footH + 24, inner, lines, 26, true, t)
-  const tilesH = 2 * 100 + 8
+  const tilesH = 2 * 106 + 8
   const tilesY = py + ph - footH - 6 - tilesH
-  tiles(c, px + pad, tilesY, inner, tilesH, 3, 2, 8, I, view, t, { head: 14, value: 32, sub: 14 })
+  tiles(c, px + pad, tilesY, inner, tilesH, 3, 2, 8, I, view, t, { head: 15, value: 36, sub: 15 })
   const L: StripLook = { bar: 30, label: 0, marker: 22, you: true }
   const headSize = 22
   const barY = tilesY - 12 - stripBelow(L) - L.bar
