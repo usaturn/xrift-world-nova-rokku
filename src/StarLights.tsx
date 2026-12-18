@@ -17,21 +17,23 @@ const surface = 0.017
 const sparkles = 18
 const count = Math.max(1, stars.length)
 
-// Every star looks alike, dark or lit, in the same amber: the street gives no hint of the hidden modes or of
-// whose stars make a game invincible.
+// Each star glows in its own artist's colour (matching its inlaid tile). Because the tile already shows the
+// artist's name and colour, per-star glow reveals nothing about the hidden modes or invincibility rules.
 const common = `
 uniform float time;
 uniform vec2 state[COUNT];
+uniform vec3 tints[COUNT];
 attribute float star;
 varying vec3 tint;
 varying float level, age, phase;
 void light(){
- vec2 s=state[int(star+.5)];
+ int idx=int(star+.5);
+ vec2 s=state[idx];
  bool on=s.x>s.y;
  age=on?time-s.x:99.;
  level=on?smoothstep(0.,.4,time-s.x):(1.-smoothstep(0.,.9,time-s.y))*smoothstep(0.,.4,s.y-s.x);
  phase=star*2.399;
- tint=vec3(1.,.7,.26);
+ tint=tints[idx];
 }`
 
 const floorVertex = `${common}
@@ -88,8 +90,9 @@ void main(){
  // The name disc only gets a faint warmth, and a short flash when stepped on.
  lit+=(1.-outside)*(.05+.22*burst);
  float glow=mix(idle,lit,L);
- vec3 col=mix(tint,vec3(1.,.96,.88),clamp((edge+ring)*L*.45+burst*L*.25,0.,.7));
- gl_FragColor=vec4(col*glow,1.);
+ float gain=clamp(.62/max(dot(tint,vec3(.2126,.7152,.0722)),.25),.92,1.3);
+ vec3 col=mix(tint,vec3(1.),clamp((edge+ring)*L*.28+burst*L*.18,0.,.42));
+ gl_FragColor=vec4(col*glow*gain,1.);
 }`
 
 const sparkVertex = `${common}
@@ -139,7 +142,7 @@ void main(){
  float core=exp(-dot(p,p)*9.);
  float flare=exp(-abs(p.x)*16.)*exp(-abs(p.y)*2.6)+exp(-abs(p.y)*16.)*exp(-abs(p.x)*2.6);
  float a=(core+flare*.7)*alpha;
- gl_FragColor=vec4(mix(tint,vec3(1.,.97,.9),core*.75)*a,1.);
+ gl_FragColor=vec4(mix(tint,vec3(1.),core*.42)*a,1.);
 }`
 
 const beamVertex = `${common}
@@ -167,7 +170,8 @@ void main(){
  float v=st.y,u=st.x;
  float shaft=exp(-u*u*4.5)*(.11+.06*sin(time*1.7+phase+v*6.))+exp(-u*u*70.)*.18;
  float a=shaft*pow(1.-v,1.7)*level*(1.+3.5*burst);
- gl_FragColor=vec4(mix(tint,vec3(1.),.3)*a,1.);
+ float gain=clamp(.62/max(dot(tint,vec3(.2126,.7152,.0722)),.25),.92,1.25);
+ gl_FragColor=vec4(mix(tint,vec3(1.),.18)*a*gain,1.);
 }`
 
 function attribute(geo: T.BufferGeometry, name: string, data: number[], size: number) {
@@ -227,6 +231,12 @@ function build() {
 
 const ignore = () => {}
 
+// Pass sRGB channel values directly: these additive shaders have no colorspace_fragment conversion.
+function srgb(hex: string) {
+  const n = parseInt(hex.slice(1), 16)
+  return new T.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255)
+}
+
 export function StarLights({ lit }: { lit: ReadonlySet<number> }) {
   const { floor, spark, beam } = useMemo(build, [])
   // One uniform block for all three batches. state[i] = (lit at, unlit at).
@@ -237,6 +247,7 @@ export function StarLights({ lit }: { lit: ReadonlySet<number> }) {
         pixels: { value: 1 },
         tileHalf: { value: half },
         state: { value: Array.from({ length: count }, () => new T.Vector2(-1e4, -1e4)) },
+        tints: { value: Array.from({ length: count }, (_, i) => srgb(stars[i]?.glow ?? '#ffa929')) },
       },
       defines: { COUNT: count },
     }),

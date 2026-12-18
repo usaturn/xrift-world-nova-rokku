@@ -135,7 +135,7 @@ export const tuning = {
   lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
   combo: { window: 4, late: 3.5, judgment: 6, pass: 0.3 },
   tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
-  nitro: { start: 0.5, tap: 0.3, burn: 1.5, bank: 3, min: 0.15, hold: 0.34, slipstream: 0.08 },
+  nitro: { start: 0.5, tap: 0.1, burn: 1.5, bank: 3, min: 0.1, hold: 0.34 / 3, slipstream: 0.08 },
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
   heatHold: 4,
   heatDecay: 0.08,
@@ -227,9 +227,10 @@ export const tuning = {
   },
 }
 
-/** Kept for the renderers: top speeds in m/s */
+/** Kept for the renderers: top speeds in m/s and nitro cell count (1 cell = 1 tap) */
 export const topSpeed = tuning.full
 export const boostSpeed = tuning.boost
+export const nitroCells = Math.round(1 / tuning.nitro.tap)
 /** 《脱出》: nitro burns twice as long and adds twice the speed over full throttle, reached in the same time */
 export const nitroSurge = (mode: StarMode) => (mode === 'escape' ? 2 : 1)
 /** m/s: the speed nitro drives toward on an undamaged car */
@@ -799,7 +800,7 @@ export function createRun(
     let index = Math.floor(random() * lines.length)
     if (lines.length > 1 && index === picked.get(key)) index = (index + 1) % lines.length
     picked.set(key, index)
-    const line: Waiting = { who, text: lines[index], side: chat.who.side, age: 0, low, at: run.t }
+    const line: Waiting = { who, text: lines[index], side: chat.who.side, age: 0, urgent: !!chat.urgent, low, at: run.t }
     if (chat.urgent) air(line)
     else {
       const traffic = feedQueue.findIndex((w) => w.low)
@@ -817,7 +818,7 @@ export function createRun(
 
   /** Puts a line on the air: the newest of view.feed (at most three) and view.radio */
   function air(line: Waiting) {
-    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0 }
+    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0, urgent: line.urgent }
     view.feed.push(shown)
     if (view.feed.length > 3) view.feed.shift()
     view.radio = shown
@@ -905,8 +906,15 @@ export function createRun(
     grace = 0
   }
 
+  let nitroMaxAt = -99
   function gainNitro(amount: number) {
+    const before = view.nitro
     view.nitro = Math.min(1, view.nitro + amount)
+    if (view.phase === 'race' && before < 1 - 1e-6 && view.nitro >= 1 - 1e-6 && run.t - nitroMaxAt >= 12) {
+      nitroMaxAt = run.t
+      popup('nitro', 'NITRO MAX', 'フル充填')
+      chatter('nitroFull')
+    }
   }
 
   function fling(car: Vehicle, kind: Loot['kind'], count: number) {
@@ -1846,13 +1854,15 @@ export function createRun(
       emit('miss')
       return
     }
-    if (view.nitro < tuning.nitro.min) {
+    if (view.nitro < tuning.nitro.min - 1e-6) {
+      popup('miss', 'NITRO EMPTY')
       emit('empty')
       chatter('nitroEmpty')
       return
     }
     const use = Math.min(tuning.nitro.tap, view.nitro)
     view.nitro -= use
+    if (view.nitro < 1e-6) view.nitro = 0
     burst = Math.min(tuning.nitro.bank * surge, burst + (tuning.nitro.burn * surge * use) / tuning.nitro.tap)
     if (!view.boosting) {
       popup('nitro', 'NITRO')

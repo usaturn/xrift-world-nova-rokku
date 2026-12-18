@@ -1,6 +1,6 @@
-// Storefront lettering for HARPO DRIVE: the two game logos (疾風（カゼ）になれ, DEAD SIGNAL) and the marquee's shop name,
+// Storefront lettering for HARPO DRIVE: the two game logos (KAZEになれ, DEAD SIGNAL) and the marquee's shop name,
 // on transparent backgrounds.
-// SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run harpo-art
+// SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run harpo-art [cannonball|dead-signal|marquee]
 import { createCanvas } from '@napi-rs/canvas'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,85 +32,90 @@ function save(canvas, name) {
   console.log('wrote public/harpo/' + name)
 }
 
-// 疾風（カゼ）になれ ～真夜中の強奪行～: chrome 疾風 with a magenta neon rim and its reading カゼ over it, a cyan
-// neon-tube になれ, the subtitle on a slanted plate, speed streaks.
+// KAZEになれ ～真夜中の強奪行～: chrome KAZE with a magenta neon rim across the top, a cyan
+// neon-tube になれ below it on the left, the subtitle on a slanted plate, speed streaks.
 function cannonball() {
   const canvas = createCanvas(1200, 520)
   const c = canvas.getContext('2d')
   c.lineJoin = 'round'
-  // 疾風's ink box before the slant
-  const left = 30,
-    top = 100,
-    height = 250
+  // KAZE's ink box before the slant
+  const left = 36,
+    top = 32,
+    height = 236,
+    maxWidth = 1030,
+    condense = 0.86
   c.save()
   c.transform(1, 0, -0.22, 1, 0, 0)
   for (let i = 0; i < 9; i++) {
-    const g = c.createLinearGradient(0, 0, 520, 0)
+    const sx = 34 + i * 10
+    const sw = 1120 - i * 28
+    const g = c.createLinearGradient(sx, 0, sx + sw, 0)
+    const mid = i % 2 ? '#3ef4ffbb' : '#ff3fd4bb'
     g.addColorStop(0, '#ff3fd400')
-    g.addColorStop(1, i % 2 ? '#3ef4ffaa' : '#ff3fd4aa')
+    g.addColorStop(0.14, mid)
+    g.addColorStop(0.86, mid)
+    g.addColorStop(1, '#3ef4ff00')
     c.fillStyle = g
-    c.fillRect(48 + i * 7, top + 10 + i * 27, 470 - i * 30, 6)
+    c.fillRect(sx, top + 12 + i * 26, sw, 6)
   }
   c.restore()
   c.save()
   c.transform(1, 0, -0.2, 1, 70, 0)
-  // The neon rim goes under a dark keyline: the kanji's counters are narrow, and a rim on top would fill them.
-  const width = line(
+  // The neon rim goes under a dark keyline so the glow frames the chrome face cleanly.
+  line(
     c,
-    '疾風',
+    'KAZE',
     display,
     left,
     top,
     height,
-    0,
+    10,
     (x, y) => {
       c.shadowColor = '#ff2fd0'
       c.shadowBlur = 34
       c.lineWidth = 22
       c.strokeStyle = '#ff3fd4'
-      c.strokeText('疾風', x, y)
+      c.strokeText('KAZE', x, y)
       c.shadowBlur = 0
       c.lineWidth = 8
       c.strokeStyle = '#0a0418'
-      c.strokeText('疾風', x, y)
+      c.strokeText('KAZE', x, y)
       const g = c.createLinearGradient(0, 0, 0, y)
       g.addColorStop(0, '#ffffff')
       g.addColorStop(0.45, '#bff8ff')
       g.addColorStop(0.55, '#4fd8ff')
       g.addColorStop(1, '#8a5bff')
       c.fillStyle = g
-      c.fillText('疾風', x, y)
+      c.fillText('KAZE', x, y)
     },
-    Infinity,
-    0.9,
+    maxWidth,
+    condense,
   )
-  // The reading, 0.28 of the base's height, centred over its width in the same slant. A dry run measures it.
-  const ruby = height * 0.28
-  const rubyWidth = line(c, 'カゼ', display, 0, 0, ruby, 12, () => {})
-  line(c, 'カゼ', display, left + (width - rubyWidth) / 2, top - ruby - 14, ruby, 12, (x, y) => {
-    c.lineWidth = 26
-    c.strokeStyle = '#05030f'
-    c.strokeText('カゼ', x, y)
-    c.shadowColor = '#3ef4ff'
-    c.shadowBlur = 24
-    c.fillStyle = '#c8fbff'
-    c.fillText('カゼ', x, y)
-  })
-  const tube = 116
-  line(c, 'になれ', display, left + width + 30, top + height - tube, tube, 18, (x, y) => {
-    c.lineWidth = 22
-    c.strokeStyle = '#05030f'
-    c.strokeText('になれ', x, y)
-    c.shadowColor = '#3ef4ff'
-    c.shadowBlur = 30
-    c.lineWidth = 7
-    c.strokeStyle = '#7ff9ff'
-    c.strokeText('になれ', x, y)
-    c.strokeText('になれ', x, y)
-  })
+  const tube = 98
+  line(
+    c,
+    'になれ',
+    display,
+    left + 48,
+    top + height + 36,
+    tube,
+    18,
+    (x, y) => {
+      c.lineWidth = 22
+      c.strokeStyle = '#05030f'
+      c.strokeText('になれ', x, y)
+      c.shadowColor = '#3ef4ff'
+      c.shadowBlur = 30
+      c.lineWidth = 7
+      c.strokeStyle = '#7ff9ff'
+      c.strokeText('になれ', x, y)
+      c.strokeText('になれ', x, y)
+    },
+    460,
+  )
   c.restore()
-  // The subtitle on a slanted magenta-rimmed plate under になれ, centred on the plate's middle row.
-  const plate = { x: 500, y: 404, w: 600, h: 92 }
+  // The subtitle on a slanted magenta-rimmed plate at the bottom right, centred on the plate's middle row.
+  const plate = { x: 540, y: 414, w: 590, h: 86 }
   c.save()
   c.transform(1, 0, -0.2, 1, 0, 0)
   c.fillStyle = '#ff2fa8'
@@ -245,6 +250,8 @@ function marquee() {
   save(canvas, 'marquee.webp')
 }
 
-cannonball()
-deadSignal()
-marquee()
+const only = new Set(process.argv.slice(2))
+const want = (name) => !only.size || only.has(name)
+if (want('cannonball')) cannonball()
+if (want('dead-signal')) deadSignal()
+if (want('marquee')) marquee()

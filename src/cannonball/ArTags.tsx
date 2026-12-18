@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, red, screenLayout, tagH, tagW } from './hudArt'
+import { blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, pcCardTop, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
@@ -568,10 +568,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       // Left edge, top edge and width in HUD units (the HUD maps its box onto the whole view).
       let x: number, y: number, w: number
       if (screen.layout === 'pc') {
-        // hudArt paintScreen (pc): right column 400 wide from y 76; wallet 34 * 2.4 + 46 tall, then 12, chain 122.
+        // hudArt paintScreen (pc): right column 400 wide under the comms log, wallet and multiplier (pcCardTop).
         w = 400
         x = B.w - 24 - w
-        y = 76 + 34 * 2.4 + 46 + 12 + 122 + 16
+        y = pcCardTop()
       } else if (screen.layout === 'landscape') {
         // Speedometer (and the quit note) around the middle, the platform's interact and jump buttons at the right edge.
         x = B.w / 2 + 120

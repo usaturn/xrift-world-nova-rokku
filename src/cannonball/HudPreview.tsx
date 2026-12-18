@@ -22,6 +22,7 @@ import { ArTags } from './ArTags'
 import { CourseScene } from './CourseScene'
 import { course } from './course'
 import { CutVeil } from './CutVeil'
+import { tuning } from './run'
 import {
   arLayer,
   carSize,
@@ -259,8 +260,8 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.popups.push({ id: ids++, kind, text, sub, age: 0, car })
   }
   /** Like run.ts chatter, without its queue: a line on the comms log (the newest of three) */
-  function say(who: string, text: string, side: Side = 'crew') {
-    const line = { who, text, side, age: 0 }
+  function say(who: string, text: string, side: Side = 'crew', urgent = false) {
+    const line = { who, text, side, age: 0, ...(urgent ? { urgent: true } : {}) }
     view.feed.push(line)
     if (view.feed.length > 3) view.feed.shift()
     view.radio = line
@@ -340,7 +341,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.boosting = e >= 14 && e < 18
     view.speed = 58 + 6 * Math.sin(e * 0.4) + (view.boosting ? 22 : 0)
     view.stats.topSpeed = Math.max(view.stats.topSpeed, view.speed)
-    view.nitro = Math.min(1, Math.max(0, view.nitro + dt * (view.boosting ? -0.2 : 0.04)))
+    view.nitro = Math.min(1, Math.max(0, view.nitro + dt * (view.boosting ? -tuning.nitro.hold : 0.04)))
     travel += view.speed * dt
     view.clock = Math.max(0, view.clock - dt)
     view.heat = Math.min(5, e < 21 ? 0.3 + e * 0.05 : 1.3 + (e - 21) * 0.2)
@@ -403,7 +404,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       once('modeFlash', 14.05, () => popup('mode', flash, 'ニトロ ×2'))
       once('modeTunnel', 32, () => popup('mode', flash, '離れた車からかすめ取った'))
     }
-    if (!view.tether && view.action === 'none' && view.nitro >= 0.3 && !view.boosting) view.action = 'nitro'
+    if (!view.tether && view.action === 'none' && view.nitro >= tuning.nitro.min - 1e-6 && !view.boosting) view.action = 'nitro'
     // Roadblock announced at 16, barricade passed at 24.
     view.roadblock = e >= 16 && e < 24 ? { s: s0 + 30 + (24 - e) * 22, lane: 2, width: 3.4 } : null
     once('roadblock', 16, () => popup('warning', '検問', 'ROADBLOCK AHEAD'))
@@ -420,6 +421,9 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       say('ナビ', '黒い犬が二匹。左右から挟む気だ')
     })
     once('rei', 22.4, () => say('“暴走課長”レイ', 'その走り、キャノンボールだな!', 'hound'))
+    once('limitsComms', 24.5, () => say('LIMITS ヘッド', 'いい車だな。この道の主に挨拶しな', 'limits'))
+    once('shinseiComms', 26, () => say('“スピードクィーン”キャサリン', 'のろまね。その車、私が止めてあげる', 'shinsei'))
+    once('otherComms', 27.5, () => say('“鉄壁の”ミロワール', '正門は閉じている。幹線道へ回りなさい', 'other'))
     if (e >= 21) {
       const police = view.cars.filter((c) => c.kind === 'police')
       const close = ending === 'busted' ? Math.min(1, (e - 21) / 9) : Math.max(0, Math.min(1, (e - 21) / 5) - Math.max(0, (e - 27) / 4))
@@ -575,6 +579,8 @@ export function HudPreview() {
   // &mode=<id> (added by mode): the run's star mode, breakthrough | escape | judgment | oracle | invincible
   const askedMode = query.get('mode')
   const mode: StarMode = askedMode === 'invincible' || isCannonballMode(askedMode) ? askedMode : undefined
+  const fixedNitro = query.has('nitro') ? Number(query.get('nitro')) : undefined
+  const forcedBoost = query.has('boost')
   const run = useMemo(() => createRun(s0, ending, mode), [s0, ending, mode])
   const span = useMemo(() => windowOf(state, run.end), [state, run])
   const { teleport } = useTeleport()
@@ -615,6 +621,8 @@ export function HudPreview() {
       view.cut = { index: cutIndex, age: cutAge ?? clock.elapsedTime % (length + 0.8), length }
       arLayer.value = view.signal * (1 - cutVeil(view.cut))
     } else run.advance(from + (freeze ?? clock.elapsedTime % (to - from)))
+    if (fixedNitro !== undefined && Number.isFinite(fixedNitro)) run.view.nitro = Math.min(1, Math.max(0, fixedNitro))
+    if (forcedBoost) run.view.boosting = true
     run.view.paused = pause && (run.view.phase === 'countdown' || run.view.phase === 'race')
     const t = clock.elapsedTime
     const tries = placed.current

@@ -12,7 +12,7 @@ export const courseOrigin: Point = [6000, 0, 0]
 
 /** The game's display name. The internal id stays 'cannonball'. No space in the title: the shop tab breaks the title
  *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
-export const gameName = { title: '疾風（カゼ）になれ', subtitle: '～真夜中の強奪行～' } as const
+export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
 
 // ---------------------------------------------------------------------------
 // Constants that the rules (core) and the overlays (hud) must agree on
@@ -391,7 +391,7 @@ export type Radio = { who: string; text: string; age: number }
 export type Side = 'crew' | 'hound' | 'limits' | 'shinsei' | 'civilian' | 'other'
 
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
-export type FeedLine = { who: string; text: string; side: Side; age: number }
+export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
 
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 

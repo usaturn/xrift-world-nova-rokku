@@ -25,6 +25,7 @@ import {
   heatNames,
   ink,
   magenta,
+  nitroLook,
   pair,
   rankColors,
   red,
@@ -36,6 +37,7 @@ import {
   type Box,
   type Pen,
 } from './hudArt'
+import { nitroCells } from './run'
 import { drawRouteMap } from './routeMap'
 import { cutSlide, gameName, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
 
@@ -604,9 +606,28 @@ function tiles(c: Pen, x: number, y: number, w: number, h: number, cols: number,
     write(c, Math.round(body * 100) + '%', tx + tw - pad, headY(ty), S.head * 1.15, color, 'right')
     const ch = S.value * 0.42
     cells(c, tx + pad, valueY(ty) - ch / 2, tw - pad * 2, ch, body, 10, body < 0.25 && blink(t, 3) ? white : color, '#9fd8ff1c')
-    const nw = textWidth(c, 'ニトロ', S.sub)
-    write(c, 'ニトロ', tx + pad, subY(ty), S.sub, view.boosting ? cyan : magenta)
-    cells(c, tx + pad + nw + 10, subY(ty) - S.sub * 0.36, tw - pad * 2 - nw - 10, S.sub * 0.72, view.nitro, 3, view.boosting ? cyan : magenta, '#ff3ff024')
+    const look = nitroLook(view, t)
+    const stateInk = look.state === 'EMPTY' && !blink(t, 3) ? '#ff315644' : look.color
+    const compact = tw - pad * 2 < 260
+    const labelSize = compact ? S.sub * 0.86 : S.sub
+    const tagSize = compact ? S.sub * 0.8 : S.sub * 0.92
+    const nw = textWidth(c, 'ニトロ', labelSize)
+    const tag = '×' + look.shots + ' ' + look.state
+    const rw = textWidth(c, tag, tagSize)
+    const gapN = compact ? 6 : 10
+    write(c, 'ニトロ', tx + pad, subY(ty), labelSize, look.color)
+    cells(
+      c,
+      tx + pad + nw + gapN,
+      subY(ty) - S.sub * 0.36,
+      Math.max(40, tw - pad * 2 - nw - rw - gapN * 2),
+      S.sub * 0.72,
+      clamp01(view.nitro),
+      nitroCells,
+      look.fill,
+      look.state === 'EMPTY' ? '#ff315620' : '#ff3ff024',
+    )
+    write(c, tag, tx + tw - pad, subY(ty), tagSize, stateInk, 'right')
   }
 }
 

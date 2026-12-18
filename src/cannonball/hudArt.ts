@@ -25,7 +25,7 @@ import {
 import { pauseScreen } from './pauseArt'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
-import { boostTop, goalCaption, grades, tuning } from './run'
+import { boostTop, goalCaption, grades, nitroCells, tuning } from './run'
 import { drawModeFlash, drawModePanel, drawModeRush, markReach, modeFiring, modeHit, modeLook } from './modeArt'
 
 export type Pen = CanvasRenderingContext2D
@@ -330,6 +330,9 @@ export type Memo = {
   sectionAt: number
   damage: number
   damageAt: number
+  nitro: number
+  nitroAt: number
+  nitroGain: number
   comboTop: number
   phase: Phase
   phaseAt: number
@@ -356,6 +359,9 @@ export function createMemo(): Memo {
     sectionAt: -9,
     damage: 0,
     damageAt: -9,
+    nitro: -1,
+    nitroAt: -9,
+    nitroGain: 0,
     comboTop: 1,
     phase: 'boarding',
     phaseAt: 0,
@@ -394,6 +400,19 @@ function remember(view: RunView, memo: Memo, t: number) {
   }
   if (view.damage > memo.damage + 0.004) memo.damageAt = t
   memo.damage = view.damage
+  const nitro = clamp01(view.nitro)
+  if (memo.nitro < 0 || view.phase === 'boarding' || view.phase === 'countdown') {
+    memo.nitro = nitro
+    memo.nitroGain = 0
+  } else {
+    const gained = nitro - memo.nitro
+    if (gained > 0.004) {
+      const cellsGained = gained / tuning.nitro.tap
+      memo.nitroGain = t - memo.nitroAt < 0.8 ? memo.nitroGain + cellsGained : cellsGained
+      memo.nitroAt = t
+    }
+    memo.nitro = nitro
+  }
   if (view.comboTime > memo.comboTop || view.combo === 0) memo.comboTop = Math.max(1, view.comboTime)
   const signal = view.signal ?? 1
   if (signal >= 0.99 && memo.signal < 0.5) memo.restoredAt = t
@@ -743,56 +762,650 @@ const sideColors: Record<Exclude<Side, 'crew'>, string> = {
   other: '#9fe0d0',
 }
 
-/** Height of a comms log panel of `rows` lines (see feed) */
-function feedHeight(rows: number, size: number, stacked: boolean) {
-  return rows * (stacked ? size * 2.45 : size * 1.5) + size * 0.9
+/** Faction tag shown beside the speaker chip so similar accent and side colors stay distinct */
+const sideTags: Record<Side, string> = {
+  crew: 'CANNONBALL',
+  hound: 'BLACK HOUND',
+  limits: 'LIMITS',
+  shinsei: 'SHINSEI',
+  civilian: 'TRAFFIC',
+  other: 'OPEN CH',
+}
+
+export type CommsSpec = {
+  text: number
+  chip: number
+  history: number
+  rows: number
+  stacked: boolean
+}
+
+const commsSpecs: Record<'pc' | 'landscape' | 'portrait' | 'dash', CommsSpec> = {
+  pc: { text: 24, chip: 15, history: 15, rows: 2, stacked: true },
+  landscape: { text: 21, chip: 14, history: 14, rows: 1, stacked: true },
+  portrait: { text: 18, chip: 13, history: 13, rows: 1, stacked: false },
+  dash: { text: 20, chip: 15, history: 15, rows: 1, stacked: false },
+}
+
+const heroHeight = (s: CommsSpec) =>
+  s.stacked ? 8 + s.chip * 1.7 + 6 + 2 * s.text * 1.22 + 10 : Math.max(s.chip * 1.7, s.text * 1.5) + 10
+
+/** Total height reserved for the comms log (hero card + history rows) in a given layout */
+export const commsHeight = (s: CommsSpec) => heroHeight(s) + s.rows * s.history * 1.5 + 4
+
+const pcRightY = 76
+const pcWalletH = 34 * 2.4 + 46
+
+/** Top edge (virtual HUD units) of the LIMITS / 新星狂走會 card in the PC right column */
+export function pcCardTop() {
+  return pcRightY + commsHeight(commsSpecs.pc) + 12 + pcWalletH + 12 + 122 + 16
+}
+
+/** Two hex digits of alpha to append to a '#rrggbb' colour */
+const alphaHex = (a: number) =>
+  Math.round(clamp01(a) * 255)
+    .toString(16)
+    .padStart(2, '0')
+
+/** Slanted panel with a forward-leaning left edge and a clipped top-right corner */
+function slab(c: Pen, x: number, y: number, w: number, h: number, slant = 14, cut = 12) {
+  c.beginPath()
+  c.moveTo(x + slant, y)
+  c.lineTo(x + w - cut, y)
+  c.lineTo(x + w, y + cut)
+  c.lineTo(x + w, y + h)
+  c.lineTo(x, y + h)
+  c.closePath()
+}
+
+/** White (or tinted) text with a heavy dark rim and a faction-colored neon bloom */
+function neon(
+  c: Pen,
+  label: string,
+  x: number,
+  y: number,
+  size: number,
+  fill: string,
+  glowColor: string,
+  align: CanvasTextAlign = 'left',
+  max?: number,
+  glow = 14,
+) {
+  setFont(c, size)
+  c.textAlign = align
+  c.textBaseline = 'middle'
+  c.lineJoin = 'round'
+  c.strokeStyle = '#01060ee6'
+  c.lineWidth = Math.max(3, size * 0.18)
+  if (max) c.strokeText(label, x, y, max)
+  else c.strokeText(label, x, y)
+  c.save()
+  if (glow > 0) {
+    c.shadowColor = glowColor
+    c.shadowBlur = glow * unit
+  }
+  c.fillStyle = fill
+  if (max) c.fillText(label, x, y, max)
+  else c.fillText(label, x, y)
+  c.restore()
+}
+
+/** Compact diagonal hazard stripes for LIMITS comms header (duplicated here to avoid importing limitsArt) */
+function commsHazard(c: Pen, x0: number, y0: number, w: number, h: number, color: string, step = 10) {
+  c.save()
+  c.beginPath()
+  c.rect(x0, y0, w, h)
+  c.clip()
+  c.fillStyle = '#07080a99'
+  c.fillRect(x0, y0, w, h)
+  c.fillStyle = color
+  for (let px = x0 - h; px < x0 + w + h; px += step * 2) {
+    c.beginPath()
+    c.moveTo(px, y0 + h)
+    c.lineTo(px + step, y0 + h)
+    c.lineTo(px + step + h, y0)
+    c.lineTo(px + h, y0)
+    c.closePath()
+    c.fill()
+  }
+  c.restore()
+}
+
+const commsNoHead = new Set(['、', '。', '！', '？', '!', '?', '」', '』', '）', ')', '…', '・', 'ー'])
+const commsBreakAfter = new Set(['。', '、', '！', '？', '!', '?', ' ', '　', '…'])
+
+/**
+ * Splits a full dialogue line into at most `maxLines` lines BEFORE typewriter slicing, so characters never jump lines
+ * mid-typing. `maxLines === 1` (inline layouts) always returns a single line and relies on `fillText` maxWidth.
+ */
+function wrapComms(c: Pen, text: string, maxW: number, size: number, maxLines: number): string[] {
+  if (maxLines <= 1) return [text]
+  setFont(c, size)
+  if (c.measureText(text).width <= maxW) return [text]
+  const chars = Array.from(text)
+  if (chars.length <= 1) return [text]
+  const half = chars.length / 2
+  // Prefer a punctuation or space break closest to the middle where both halves fit.
+  let bestPunc = -1
+  let bestPuncDist = Infinity
+  for (let k = 1; k < chars.length; k++) {
+    if (!commsBreakAfter.has(chars[k - 1]) || commsNoHead.has(chars[k])) continue
+    const a = chars.slice(0, k).join('').trimEnd()
+    const b = chars.slice(k).join('').trimStart()
+    if (!a || !b) continue
+    if (c.measureText(a).width <= maxW && c.measureText(b).width <= maxW) {
+      const dist = Math.abs(k - half)
+      if (dist < bestPuncDist) {
+        bestPuncDist = dist
+        bestPunc = k
+      }
+    }
+  }
+  if (bestPunc > 0) return [chars.slice(0, bestPunc).join('').trimEnd(), chars.slice(bestPunc).join('').trimStart()]
+  // Otherwise split by character, avoiding prohibited line-start punctuation and minimizing the wider line.
+  let bestK = Math.ceil(half)
+  let bestScore = Infinity
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 1; k < chars.length; k++) {
+      if (pass === 0 && commsNoHead.has(chars[k])) continue
+      const a = chars.slice(0, k).join('').trimEnd()
+      const b = chars.slice(k).join('').trimStart()
+      if (!a || !b) continue
+      const wa = c.measureText(a).width
+      const wb = c.measureText(b).width
+      const overflow = Math.max(0, wa - maxW) + Math.max(0, wb - maxW)
+      const score = overflow * 100 + Math.max(wa, wb) + Math.abs(k - half) * 0.5
+      if (score < bestScore) {
+        bestScore = score
+        bestK = k
+      }
+    }
+    if (bestScore < Infinity) break
+  }
+  return [chars.slice(0, bestK).join('').trimEnd(), chars.slice(bestK).join('').trimStart()]
+}
+
+/** Faint standby strip shown when no comms lines are on the air, anchoring the reserved top-right slot */
+function drawCommsStandby(c: Pen, x: number, y: number, w: number, spec: CommsSpec, accent: string, t: number, alpha: number) {
+  if (alpha <= 0.01) return
+  const bandH = spec.stacked ? 32 : Math.min(30, heroHeight(spec))
+  const slant = spec.stacked ? 10 : 8
+  const cut = spec.stacked ? 9 : 7
+  const cy = y + bandH / 2
+  const pulse = 0.55 + 0.45 * Math.sin(t * 2)
+  c.save()
+  c.globalAlpha *= alpha * 0.6
+  slab(c, x, y, w, bandH, slant, cut)
+  c.fillStyle = '#020f1f88'
+  c.fill()
+  c.strokeStyle = accent + '55'
+  c.lineWidth = 1.2
+  c.stroke()
+  // Quiet left accent tick
+  c.fillStyle = accent + '88'
+  c.beginPath()
+  c.moveTo(x + slant, y)
+  c.lineTo(x + slant + 4, y)
+  c.lineTo(x + 4, y + bandH)
+  c.lineTo(x, y + bandH)
+  c.closePath()
+  c.fill()
+  // Soft pulsing dot + standby label
+  const dotX = x + slant + 14
+  c.fillStyle = accent + alphaHex(0.35 + 0.45 * pulse)
+  c.beginPath()
+  c.arc(dotX, cy, 3.2, 0, Math.PI * 2)
+  c.fill()
+  const fontSize = Math.max(11, spec.chip - 2)
+  setFont(c, fontSize)
+  spaced(c, 1.4)
+  c.textAlign = 'left'
+  c.textBaseline = 'middle'
+  c.fillStyle = '#bfe4ffbb'
+  c.fillText('COMMS ── 待機中', dotX + 10, cy + 0.5, w - slant - cut - 64)
+  c.letterSpacing = '0px'
+  // Flat idle signal bars on the right
+  const barBaseX = x + w - cut - 24
+  for (let i = 0; i < 4; i++) {
+    const bh = 3 + i * 1.4
+    c.fillStyle = accent + (i < 2 ? '66' : '33')
+    c.fillRect(barBaseX + i * 5, cy + 5 - bh, 3, bh)
+  }
+  c.restore()
 }
 
 /**
- * The comms log (view.feed): its newest `rows` lines in a panel of fixed size with its top-left at (x, y), the newest
- * at the bottom and the older ones dimmed; the newest types itself out. `stacked`: the speaker above the line (narrow
- * panels), else before it on the same row. Nothing while the log is empty.
+ * The comms log (view.feed): the newest line rendered large and vivid in a slanted neon hero card, with older lines
+ * stacked underneath as compact history strips (PC: 2, others: 1). While empty, a faint standby strip keeps the
+ * column anchored without shifting the wallet below.
  */
-function feed(c: Pen, x: number, y: number, w: number, rows: number, view: RunView, size: number, stacked: boolean) {
-  const shown = (view.feed ?? []).slice(-rows)
-  if (!shown.length) return
+function comms(c: Pen, x: number, y: number, w: number, view: RunView, spec: CommsSpec, t: number) {
   const life = tuning.feed.life
-  const fade = (age: number) => clamp01(age / 0.2) * (1 - clamp01((age - (life - 0.6)) / 0.6))
-  const panel = Math.max(...shown.map((line) => fade(line.age)))
-  if (panel <= 0) return
+  const fade = (age: number) => (age >= life ? 0 : (0.18 + 0.82 * clamp01(age / 0.12)) * (1 - clamp01((age - (life - 0.6)) / 0.6)))
   const accent = accentOf(view)
-  const rowH = stacked ? size * 2.45 : size * 1.5
-  const pad = size * 0.45
-  c.save()
-  c.globalAlpha *= panel
-  frame(c, x, y, w, feedHeight(rows, size, stacked), accent, 8, '#020f1fb0')
-  c.restore()
-  shown.forEach((line, i) => {
-    const top = y + pad + (rows - shown.length + i) * rowH
-    const newest = i === shown.length - 1
-    const color = line.side === 'crew' ? accent : sideColors[line.side]
-    const chars = Array.from(line.text)
-    const typed = Math.ceil(line.age * 28)
-    const body = typed < chars.length ? chars.slice(0, typed).join('') + '▌' : line.text
+  const shown = (view.feed ?? []).filter((l) => fade(l.age) > 0.01)
+  if (!shown.length) {
+    drawCommsStandby(c, x, y, w, spec, accent, t, 1)
+    return
+  }
+  const hero = shown[shown.length - 1]
+  const heroFade = fade(hero.age)
+  const panelFade = Math.max(...shown.map((l) => fade(l.age)))
+  if (panelFade < 1) drawCommsStandby(c, x, y, w, spec, accent, t, 1 - panelFade)
+
+  const heroH = heroHeight(spec)
+  const color = hero.side === 'crew' ? accent : sideColors[hero.side]
+  const urgent = !!hero.urgent
+  const loud = hero.side === 'civilian' ? 0.48 : 1
+  const a = hero.age
+  const hitSpan = urgent ? 0.8 : 0.45
+  const hit = clamp01((1 - clamp01(a / hitSpan)) * (urgent ? 1.15 : loud))
+  const breath = 0.5 + 0.5 * Math.sin(t * 3)
+  const slant = spec.stacked ? 14 : 9
+  const cut = spec.stacked ? 12 : 8
+  const stripeW = hero.side === 'shinsei' ? (spec.stacked ? 9 : 6) : spec.stacked ? 6 : 4
+  const slideX = (1 - ease(a / 0.22)) * w * 0.28
+
+  const drawHero = () => {
+    // 1. Panel body with faction gradient and breathing outer glow
     c.save()
-    c.globalAlpha *= fade(line.age) * (newest ? 1 : 0.55)
-    c.fillStyle = color
-    c.fillRect(x + 8, top + rowH * 0.16, 3, rowH * 0.68)
-    if (stacked) {
-      write(c, line.who, x + 18, top + size * 0.62, size * 0.74, color, 'left', w - 30)
-      write(c, body, x + 18, top + size * 1.7, size, white, 'left', w - 30)
-    } else {
-      setFont(c, size * 0.8)
-      const ww = Math.min(c.measureText(line.who).width, w * 0.34)
-      write(c, line.who, x + 18, top + rowH / 2, size * 0.8, color, 'left', ww)
-      write(c, body, x + 28 + ww, top + rowH / 2, size, white, 'left', w - ww - 40)
+    slab(c, x, y, w, heroH, slant, cut)
+    const back = c.createLinearGradient(x, 0, x + w, 0)
+    back.addColorStop(0, color + alphaHex((0.34 + 0.08 * breath) * loud + 0.36 * hit))
+    back.addColorStop(0.48, '#071428eb')
+    back.addColorStop(1, '#020f1fe2')
+    c.fillStyle = back
+    c.shadowColor = urgent && blink(t, 6) ? gold : color
+    c.shadowBlur = ((14 + 8 * breath) * loud + 32 * hit) * unit
+    c.fill()
+    c.restore()
+
+    // 2. Interior decorations clipped to the slab: faction header, left stripe, sheen, flash wash
+    c.save()
+    slab(c, x, y, w, heroH, slant, cut)
+    c.clip()
+
+    if (spec.stacked) {
+      const headerBandH = 6 + spec.chip * 1.7 + 4
+      if (hero.side === 'limits') {
+        commsHazard(c, x, y, w, headerBandH, '#b6ff1f38', 10)
+      } else if (hero.side === 'shinsei') {
+        c.fillStyle = '#ff2e5528'
+        c.fillRect(x, y, w, headerBandH)
+        c.fillStyle = '#ff2e55cc'
+        c.fillRect(x, y, w, 3)
+      } else {
+        const hg = c.createLinearGradient(x, 0, x + w, 0)
+        hg.addColorStop(0, color + alphaHex(0.2 * loud))
+        hg.addColorStop(0.7, '#04132644')
+        hg.addColorStop(1, '#020f1f00')
+        c.fillStyle = hg
+        c.fillRect(x, y, w, headerBandH)
+      }
+      // Subtle divider under the header
+      c.fillStyle = color + alphaHex(0.32 * loud)
+      c.fillRect(x, y + headerBandH - 1, w, 1)
     }
+
+    // Left slanted faction stripe
+    if (hero.side === 'hound') {
+      const swap = blink(t, 3)
+      const topC = swap ? red : blue
+      const botC = swap ? blue : red
+      const midY = y + heroH / 2
+      const midSlant = slant / 2
+      c.fillStyle = topC
+      c.beginPath()
+      c.moveTo(x + slant, y)
+      c.lineTo(x + slant + stripeW, y)
+      c.lineTo(x + midSlant + stripeW, midY)
+      c.lineTo(x + midSlant, midY)
+      c.closePath()
+      c.fill()
+      c.fillStyle = botC
+      c.beginPath()
+      c.moveTo(x + midSlant, midY)
+      c.lineTo(x + midSlant + stripeW, midY)
+      c.lineTo(x + stripeW, y + heroH)
+      c.lineTo(x, y + heroH)
+      c.closePath()
+      c.fill()
+      // Subtle patrol wash across left edge
+      const wash = c.createLinearGradient(x, y, x + w * 0.35, y)
+      wash.addColorStop(0, (swap ? red : blue) + '2e')
+      wash.addColorStop(1, '#00000000')
+      c.fillStyle = wash
+      c.fillRect(x, y, w * 0.35, heroH)
+    } else {
+      c.fillStyle = urgent && blink(t, 6) ? gold : color + alphaHex(0.65 + 0.35 * loud)
+      c.beginPath()
+      c.moveTo(x + slant, y)
+      c.lineTo(x + slant + stripeW, y)
+      c.lineTo(x + stripeW, y + heroH)
+      c.lineTo(x, y + heroH)
+      c.closePath()
+      c.fill()
+      if (hero.side === 'shinsei') {
+        c.fillStyle = '#ffffffbb'
+        c.beginPath()
+        c.moveTo(x + slant + stripeW - 2.5, y)
+        c.lineTo(x + slant + stripeW - 1, y)
+        c.lineTo(x + stripeW - 1, y + heroH)
+        c.lineTo(x + stripeW - 2.5, y + heroH)
+        c.closePath()
+        c.fill()
+      }
+    }
+
+    // Diagonal light sheen on entry and every 2.6 s thereafter
+    const entrySweep = a < 0.72 ? a / 0.72 : -1
+    const loopSweep = loud >= 0.8 && a >= 0.72 ? ((a - 0.72) % 2.6) / 0.95 : -1
+    const sweep = entrySweep >= 0 ? entrySweep : loopSweep < 1 ? loopSweep : -1
+    if (sweep >= 0 && sweep < 1) {
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      const sx = x - heroH + (w + 2 * heroH) * sweep
+      c.translate(sx, y)
+      c.transform(1, 0, -0.6, 1, 0, 0)
+      const sheen = c.createLinearGradient(-heroH * 0.4, 0, heroH * 0.4, 0)
+      const peak = entrySweep >= 0 ? alphaHex(0.38 * loud) : alphaHex(0.22 * loud)
+      sheen.addColorStop(0, '#ffffff00')
+      sheen.addColorStop(0.5, '#ffffff' + peak)
+      sheen.addColorStop(1, '#ffffff00')
+      c.fillStyle = sheen
+      c.fillRect(-heroH * 0.4, 0, heroH * 0.8, heroH)
+      c.restore()
+    }
+
+    // White arrival flash wash
+    if (hit > 0.01) {
+      c.fillStyle = '#ffffff' + alphaHex(0.42 * hit * hit)
+      c.fillRect(x, y, w, heroH)
+    }
+    c.restore()
+
+    // 3. Double neon border + corner highlights
+    slab(c, x, y, w, heroH, slant, cut)
+    c.lineJoin = 'miter'
+    c.strokeStyle = color + alphaHex(0.32 * loud + 0.28 * hit)
+    c.lineWidth = 6
+    c.stroke()
+    c.save()
+    c.shadowColor = color
+    c.shadowBlur = (8 + 8 * breath) * loud * unit
+    c.strokeStyle = hit > 0.45 ? white : color
+    c.lineWidth = (2.4 + 1.8 * hit) * (0.72 + 0.28 * loud)
+    c.stroke()
+    c.restore()
+    // Inner crisp hairline
+    slab(c, x + 4, y + 3.5, w - 8, heroH - 7, Math.max(4, slant - 1), Math.max(4, cut - 2))
+    c.strokeStyle = '#ffffff48'
+    c.lineWidth = 1
+    c.stroke()
+    // Top-right and bottom-right corner accent bars
+    c.fillStyle = color
+    c.fillRect(x + w - cut - 26, y - 1.5, 24, 3)
+    c.fillRect(x + w - 26, y + heroH - 1.5, 26, 3)
+
+    // 4. Header / speaker chip + body text
+    const padL = x + slant + stripeW + (spec.stacked ? 8 : 6)
+    const padR = x + w - 12
+
+    let bodyX = padL
+    let bodyMaxW = padR - padL
+    let bodyTop = y + 6
+    let bodyH = heroH - 12
+
+    if (spec.stacked) {
+      const chipH = spec.chip * 1.7
+      const hy = y + 6
+      const hcy = hy + chipH / 2
+      // Right cluster: blinking ● COMMS + 4 animated signal bars
+      const barsW = 20
+      const barsX = x + w - cut - 4 - barsW
+      const maxBarH = spec.chip * 0.85
+      for (let i = 0; i < 4; i++) {
+        const amp = loud < 0.8 ? 0.35 + 0.25 * hash(i + 3, Math.floor(t * 4)) : 0.28 + 0.72 * hash(i + 1, Math.floor(t * 8))
+        const bh = Math.max(3, maxBarH * amp)
+        c.fillStyle = i === 3 && urgent ? gold : color + alphaHex(0.55 + 0.45 * loud)
+        c.fillRect(barsX + i * 5, hcy + maxBarH / 2 - bh, 3, bh)
+      }
+      const commsSize = spec.chip * 0.68
+      setFont(c, commsSize)
+      spaced(c, 1.2)
+      const commsW = c.measureText('COMMS').width
+      const commsRight = barsX - 5
+      c.textAlign = 'right'
+      c.textBaseline = 'middle'
+      c.fillStyle = '#dff6ffcc'
+      c.fillText('COMMS', commsRight, hcy + 0.5)
+      c.letterSpacing = '0px'
+      const dotX = commsRight - commsW - 7
+      const dotOn = blink(t, urgent ? 6 : 2.5)
+      c.save()
+      if (dotOn) {
+        c.shadowColor = red
+        c.shadowBlur = 7 * unit
+      }
+      c.fillStyle = dotOn ? red : '#ff315644'
+      c.beginPath()
+      c.arc(dotX, hcy, 3.4, 0, Math.PI * 2)
+      c.fill()
+      c.restore()
+
+      const rightClusterLeft = dotX - 10
+      let curX = padL
+
+      // Optional urgent '!!' badge
+      if (urgent) {
+        const uw = 24
+        const sk = 5
+        c.save()
+        c.fillStyle = blink(t, 6) ? gold : red
+        c.beginPath()
+        c.moveTo(curX + sk, hy)
+        c.lineTo(curX + uw + sk, hy)
+        c.lineTo(curX + uw, hy + chipH)
+        c.lineTo(curX, hy + chipH)
+        c.closePath()
+        c.fill()
+        write(c, '!!', curX + uw / 2 + sk / 2, hcy + 0.5, spec.chip * 0.92, ink, 'center')
+        c.restore()
+        curX += uw + 6
+      }
+
+      // Parallelogram speaker chip with arrival pop
+      setFont(c, spec.chip)
+      const maxWhoW = Math.max(40, Math.min(w * (w < 380 ? 0.46 : 0.53), rightClusterLeft - curX - 24))
+      const whoW = Math.min(c.measureText(hero.who).width, maxWhoW)
+      const chipW = whoW + 16
+      const sk = 6
+      const pop = 1 + 0.24 * (1 - ease(a / 0.18)) * loud
+      c.save()
+      c.translate(curX + chipW / 2, hcy)
+      c.scale(pop, pop)
+      c.translate(-(curX + chipW / 2), -hcy)
+      c.save()
+      c.shadowColor = color
+      c.shadowBlur = 10 * loud * unit
+      c.fillStyle = color
+      c.beginPath()
+      c.moveTo(curX + sk, hy)
+      c.lineTo(curX + chipW + sk, hy)
+      c.lineTo(curX + chipW, hy + chipH)
+      c.lineTo(curX, hy + chipH)
+      c.closePath()
+      c.fill()
+      c.restore()
+      write(c, hero.who, curX + sk / 2 + 8, hcy + 0.5, spec.chip, ink, 'left', whoW)
+      c.restore()
+
+      // Faction tag right of the chip
+      const tagX = curX + chipW + sk + 6
+      const tagAvail = rightClusterLeft - tagX
+      if (tagAvail >= 32) {
+        setFont(c, spec.chip * 0.72)
+        spaced(c, w < 380 ? 0.9 : 1.3)
+        c.textAlign = 'left'
+        c.textBaseline = 'middle'
+        c.fillStyle = color
+        c.fillText(sideTags[hero.side], tagX, hcy + 1, tagAvail)
+        c.letterSpacing = '0px'
+      }
+
+      bodyTop = hy + chipH + 6
+      bodyH = heroH - (bodyTop - y) - 8
+    } else {
+      // Inline layout (portrait & VR dash): speaker chip on the left, single-line body on the right
+      const cy = y + heroH / 2
+      const chipH = spec.chip * 1.65
+      const hy = cy - chipH / 2
+      let curX = padL
+      if (urgent) {
+        const uw = 20
+        const sk = 4
+        c.fillStyle = blink(t, 6) ? gold : red
+        c.beginPath()
+        c.moveTo(curX + sk, hy)
+        c.lineTo(curX + uw + sk, hy)
+        c.lineTo(curX + uw, hy + chipH)
+        c.lineTo(curX, hy + chipH)
+        c.closePath()
+        c.fill()
+        write(c, '!!', curX + uw / 2 + sk / 2, cy + 0.5, spec.chip * 0.9, ink, 'center')
+        curX += uw + 5
+      }
+      setFont(c, spec.chip)
+      const maxWhoW = Math.max(40, w * 0.32)
+      const whoW = Math.min(c.measureText(hero.who).width, maxWhoW)
+      const chipW = whoW + 14
+      const sk = 5
+      const pop = 1 + 0.2 * (1 - ease(a / 0.18)) * loud
+      c.save()
+      c.translate(curX + chipW / 2, cy)
+      c.scale(pop, pop)
+      c.translate(-(curX + chipW / 2), -cy)
+      c.save()
+      c.shadowColor = color
+      c.shadowBlur = 8 * loud * unit
+      c.fillStyle = color
+      c.beginPath()
+      c.moveTo(curX + sk, hy)
+      c.lineTo(curX + chipW + sk, hy)
+      c.lineTo(curX + chipW, hy + chipH)
+      c.lineTo(curX, hy + chipH)
+      c.closePath()
+      c.fill()
+      c.restore()
+      write(c, hero.who, curX + sk / 2 + 7, cy + 0.5, spec.chip, ink, 'left', whoW)
+      c.restore()
+
+      bodyX = curX + chipW + sk + 8
+      bodyMaxW = Math.max(40, padR - bodyX)
+      bodyTop = y + 4
+      bodyH = heroH - 8
+    }
+
+    // 5. Pre-wrapped body text with 30 chars/sec typewriter, blinking cursor, and finish underline
+    const lines = wrapComms(c, hero.text, bodyMaxW, spec.text, spec.stacked ? 2 : 1)
+    const totalChars = lines.reduce((sum, l) => sum + Array.from(l).length, 0)
+    const typed = Math.max(1, Math.ceil(a * 30))
+    const typing = typed < totalChars
+    let rem = typed
+    let cursorLine = -1
+    const vis: string[] = []
+    for (let i = 0; i < lines.length; i++) {
+      const chs = Array.from(lines[i])
+      if (rem <= 0) {
+        vis.push('')
+      } else if (rem < chs.length) {
+        vis.push(chs.slice(0, rem).join(''))
+        cursorLine = i
+        rem = 0
+      } else {
+        vis.push(lines[i])
+        rem -= chs.length
+      }
+    }
+    const lineH = spec.text * 1.22
+    const midY = bodyTop + bodyH / 2
+    const lineYs = lines.length === 1 ? [midY] : [midY - lineH / 2, midY + lineH / 2]
+    const glowAmt = (14 + 6 * hit) * loud
+
+    for (let i = 0; i < vis.length; i++) {
+      if (!vis[i]) continue
+      neon(c, vis[i], bodyX, lineYs[i], spec.text, white, color, 'left', bodyMaxW, glowAmt)
+    }
+
+    if (typing && cursorLine >= 0 && blink(t, 8)) {
+      setFont(c, spec.text)
+      const measured = Math.min(bodyMaxW - spec.text * 0.5, c.measureText(vis[cursorLine]).width)
+      neon(c, '▌', bodyX + measured + 2, lineYs[cursorLine], spec.text, color, color, 'left', undefined, 10)
+    } else if (!typing) {
+      const doneAge = a - totalChars / 30
+      if (doneAge >= 0 && doneAge < 0.55) {
+        const lastIdx = lines.length - 1
+        setFont(c, spec.text)
+        const lastW = Math.min(bodyMaxW, c.measureText(lines[lastIdx]).width)
+        const sweepK = ease(doneAge / 0.32)
+        const fadeOut = 1 - clamp01((doneAge - 0.32) / 0.23)
+        c.save()
+        c.globalAlpha *= fadeOut * loud
+        lineGlow(c, bodyX, bodyX + lastW * sweepK, lineYs[lastIdx] + spec.text * 0.58, color, 2.5)
+        c.restore()
+      }
+    }
+  }
+
+  // Draw the hero card with slide-in and brief horizontal strip glitch on arrival
+  c.save()
+  c.globalAlpha *= heroFade
+  c.translate(slideX, 0)
+  if (a < 0.12 && loud >= 0.8) {
+    const strips = 4
+    const sh = (heroH + 24) / strips
+    for (let i = 0; i < strips; i++) {
+      c.save()
+      c.beginPath()
+      c.rect(x - 40, y - 12 + i * sh, w + 80, sh + 1)
+      c.clip()
+      c.translate((hash(i, Math.floor(a * 40)) - 0.5) * 20 * (1 - a / 0.12), 0)
+      drawHero()
+      c.restore()
+    }
+  } else drawHero()
+  c.restore()
+
+  // History rows below the hero (newest-first, unaffected by hero slide-in)
+  const older = shown.slice(0, -1).reverse().slice(0, spec.rows)
+  const rowH = spec.history * 1.5
+  const histY0 = y + heroH + 4
+  older.forEach((line, i) => {
+    const lf = fade(line.age)
+    if (lf <= 0.01) return
+    const ry = histY0 + i * rowH
+    const rcy = ry + rowH / 2
+    const lColor = line.side === 'crew' ? accent : sideColors[line.side]
+    c.save()
+    c.globalAlpha *= lf * 0.72
+    c.fillStyle = '#020f1fa8'
+    c.fillRect(x, ry, w, rowH - 2)
+    c.strokeStyle = lColor + '40'
+    c.lineWidth = 1
+    c.strokeRect(x + 0.5, ry + 0.5, w - 1, rowH - 3)
+    c.fillStyle = lColor
+    c.fillRect(x, ry, 3, rowH - 2)
+    const whoSize = spec.history * 0.88
+    setFont(c, whoSize)
+    const ww = Math.min(c.measureText(line.who).width, w * 0.34)
+    write(c, line.who, x + 10, rcy - 0.5, whoSize, lColor, 'left', ww)
+    write(c, line.text, x + 18 + ww, rcy - 0.5, spec.history, '#dff6ffdd', 'left', w - ww - 26)
     c.restore()
   })
 }
 
-/** Speed and tachometer arc; nitro (3 cells, aqua while burning) and body arcs on either side */
-function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, t: number, tone: string, side = true) {
+/** Speed and tachometer arc; nitro (10 cells with count & state badge) and body arcs on either side */
+function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, t: number, tone: string, side = true, memo?: Memo) {
   const kmh = Math.max(0, view.speed * 3.6)
   // The dial ends at the nitro's top speed (《脱出》 goes further).
   const top = Math.max(view.maxSpeed, boostTop(view.mode)) * 3.6
@@ -837,26 +1450,46 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
   shine(c, String(Math.round(kmh)), cx, cy - R * 0.36, R * 0.5, tone === amber ? amber : white, 'center', undefined, 10, true)
   write(c, 'km/h', cx, cy - R * 0.02, Math.max(12, R * 0.12), tone, 'center')
   if (!side) return
-  // Nitro: three cells on the left arc. Body: ten cells on the right.
+  // Nitro: ten cells on the left arc (1 cell = 1 tap). Body: ten cells on the right.
   const r2 = R + 18
-  const nitroArc = (from: number, to: number, fill: number, color: string) => {
-    c.strokeStyle = '#9fd8ff22'
-    c.lineWidth = 8
+  const nitroArc = (from: number, to: number, fill: number, color: string, width = 8, backStyle = '#9fd8ff22', glow = 0, glowColor = color) => {
+    c.strokeStyle = backStyle
+    c.lineWidth = width
     c.beginPath()
     c.arc(cx, cy, r2, from, to)
     c.stroke()
     if (fill <= 0) return
+    c.save()
+    if (glow > 0) {
+      c.shadowColor = glowColor
+      c.shadowBlur = glow * unit
+    }
     c.strokeStyle = color
+    c.lineWidth = width
     c.beginPath()
     c.arc(cx, cy, r2, from, from + (to - from) * clamp01(fill))
     c.stroke()
+    c.restore()
   }
   const span = (a1 - a0) * 0.44
-  for (let i = 0; i < 3; i++) {
-    const from = a0 + (span / 3) * i + 0.015,
-      to = a0 + (span / 3) * (i + 1) - 0.015
-    nitroArc(from, to, view.nitro * 3 - i, view.boosting ? (blink(t, 8) ? white : cyan) : view.nitro >= 0.3 ? magenta : '#ff3ff088')
+  const look = nitroLook(view, t)
+  const n = clamp01(view.nitro)
+  const pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 4)
+  const cellGlow = look.state === 'BOOST' ? 14 : look.state === 'MAX' ? 10 + 8 * pulse : look.state === 'EMPTY' ? 0 : 10
+  const cellBack = look.state === 'EMPTY' ? '#ff315628' : '#9fd8ff22'
+  for (let i = 0; i < nitroCells; i++) {
+    const from = a0 + (span / nitroCells) * i + 0.009,
+      to = a0 + (span / nitroCells) * (i + 1) - 0.009
+    nitroArc(from, to, n * nitroCells - i, look.fill, 13, cellBack, cellGlow, look.color)
   }
+  // Halfway tick (5 cells) on the outer rim of the nitro arc
+  const midA = a0 + span / 2
+  c.strokeStyle = look.color + 'aa'
+  c.lineWidth = 2
+  c.beginPath()
+  c.moveTo(cx + Math.cos(midA) * (r2 + 8), cy + Math.sin(midA) * (r2 + 8))
+  c.lineTo(cx + Math.cos(midA) * (r2 + 13), cy + Math.sin(midA) * (r2 + 13))
+  c.stroke()
   const body = clamp01(1 - view.damage)
   const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
   for (let i = 0; i < 10; i++) {
@@ -866,25 +1499,74 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
   }
   const lx = cx + Math.cos(a0) * r2,
     ly = cy + Math.sin(a0) * r2
-  pair(c, 'ニトロ', view.boosting ? 'BOOST' : 'NITRO', lx - 6, ly + 20, view.boosting ? cyan : magenta, 'center', 13)
+  const stateInk = look.state === 'EMPTY' && !blink(t, 3) ? '#ff315644' : look.color
+  const bx = lx - 16
+  const bw = Math.max(108, R * 0.78)
+  const bh = R * 0.5
+  const by = ly - bh * 0.56
+  chamfer(c, bx - bw, by, bw, bh, 8)
+  c.fillStyle = '#020f1fc0'
+  c.fill()
+  c.strokeStyle = look.color + (look.state === 'MAX' ? (pulse > 0.5 ? 'e0' : '90') : '70')
+  c.lineWidth = look.state === 'MAX' ? 1.8 : 1.2
+  c.stroke()
+  c.fillStyle = stateInk
+  c.fillRect(bx - 3, by + 4, 3, bh - 8)
+  const tx = bx - 9
+  shine(c, '×' + look.shots, tx, by + bh * 0.37, R * 0.29, look.color, 'right', bw - 14, look.state === 'MAX' ? 12 + 8 * pulse : 10, true)
+  pair(c, 'ニトロ', look.state, tx, by + bh * 0.78, stateInk, 'right', Math.max(11.5, R * 0.095))
+  if (memo && t - memo.nitroAt < 0.8 && memo.nitroGain >= 0.45) {
+    const p = clamp01((t - memo.nitroAt) / 0.8)
+    const steps = Math.round(memo.nitroGain * 2) / 2
+    const label = '+' + (Number.isInteger(steps) ? String(steps) : steps.toFixed(1))
+    c.save()
+    c.globalAlpha *= p < 0.65 ? 1 : 1 - (p - 0.65) / 0.35
+    shine(c, label, tx, by - 8 - ease(p) * 24, Math.max(18, R * 0.17), green, 'right', undefined, 10, true)
+    c.restore()
+  }
   const rx = cx + Math.cos(a1) * r2
   pair(c, '車体', 'BODY ' + Math.round(body * 100) + '%', rx + 6, ly + 20, bodyColor, 'center', 13)
 }
 
 /** Horizontal nitro and body bars for the phone layouts */
 function bars(c: Pen, x: number, y: number, w: number, view: RunView, t: number, stacked: boolean) {
+  const look = nitroLook(view, t)
+  const stateInk = look.state === 'EMPTY' && !blink(t, 3) ? '#ff315644' : look.color
   const body = clamp01(1 - view.damage)
   const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
   const bw = stacked ? w : (w - 12) / 2
   const by = stacked ? y + 52 : y
-  frame(c, x, y, bw, 46, view.boosting ? cyan : magenta, 8)
-  pair(c, 'ニトロ', view.boosting ? 'BOOST' : 'NITRO', x + 12, y + 14, view.boosting ? cyan : magenta, 'left', 13)
-  cells(c, x + 12, y + 26, bw - 24, 12, view.nitro, 3, view.boosting ? (blink(t, 8) ? white : cyan) : magenta, '#ff3ff024')
+  frame(c, x, y, bw, 46, look.color, 8)
+  pair(c, 'ニトロ', look.state, x + 10, y + 13, stateInk, 'left', 12)
+  shine(c, '×' + look.shots, x + bw - 10, y + 13, 18, look.color, 'right', 56, look.state === 'MAX' ? 10 : 6, true)
+  cells(c, x + 10, y + 25, bw - 20, 13, clamp01(view.nitro), nitroCells, look.fill, look.state === 'EMPTY' ? '#ff315620' : '#ff3ff024')
   const bx = stacked ? x : x + bw + 12
   frame(c, bx, by, bw, 46, bodyColor, 8)
   pair(c, '車体', 'BODY', bx + 12, by + 14, bodyColor, 'left', 13)
   write(c, Math.round(body * 100) + '%', bx + bw - 12, by + 14, 14, bodyColor, 'right')
   cells(c, bx + 12, by + 26, bw - 24, 12, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
+}
+
+export type NitroState = 'BOOST' | 'MAX' | 'READY' | 'LOW' | 'EMPTY'
+
+/** Shared nitro count, state word and colours across PC, phone, VR dash and pause screens */
+export function nitroLook(view: RunView, t: number): { shots: number; state: NitroState; color: string; fill: string } {
+  const n = clamp01(view.nitro)
+  const shots = Math.min(nitroCells, Math.floor((n + 1e-6) / tuning.nitro.tap))
+  if (view.boosting) {
+    return { shots, state: 'BOOST', color: cyan, fill: blink(t, 8) ? white : cyan }
+  }
+  if (shots >= nitroCells) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 4)
+    return { shots: nitroCells, state: 'MAX', color: gold, fill: pulse > 0.55 ? '#fff2b0' : gold }
+  }
+  if (shots >= 1) {
+    return { shots, state: 'READY', color: magenta, fill: magenta }
+  }
+  if (n >= 1e-6) {
+    return { shots: 0, state: 'LOW', color: amber, fill: amber }
+  }
+  return { shots: 0, state: 'EMPTY', color: red, fill: '#ff315655' }
 }
 
 const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '' } as const
@@ -896,8 +1578,9 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   // click never fires nitro (Cannonball.tsx's pcClick), so it must still read SHIFT / CLICK.
   const mouse = kind !== 'dash' && kind !== 'banner' && !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
   const verb = mouse ? (action === 'nitro' ? 'SHIFT' : 'CLICK') : kind === 'dash' ? 'TRIGGER' : 'TAP'
-  const label = verb + ': ' + actionText[action]
-  const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : view.nitro >= 0.15 ? cyan : steel
+  const suffix = action === 'nitro' ? ' ×' + nitroLook(view, t).shots : ''
+  const label = verb + ': ' + actionText[action] + suffix
+  const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : view.nitro >= tuning.nitro.min - 1e-6 ? cyan : steel
   setFont(c, size)
   const width = c.measureText(label).width + 34
   const pulse = action === 'tether' && blink(t, 4)
@@ -1611,8 +2294,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const slotX = 16 + (mapW ? mapW + 10 : 0)
     const slotW = w - 16 - slotX
     const slotCx = slotX + slotW / 2
-    ar(() => feed(c, slotX, y + 16, slotW, 2, view, 16, false))
-    y += 16 + feedHeight(2, 16, false) + 6
+    ar(() => comms(c, slotX, y + 16, slotW, view, commsSpecs.portrait, t))
+    y += 16 + commsHeight(commsSpecs.portrait) + 6
     ar(() => warnings(c, slotCx, y, view, t, 16, slotW, mapW ? 2 : 1))
     crosshair(c, w / 2, h / 2, view)
     bustRing(c, w / 2, h / 2, 58, view, t)
@@ -1628,17 +2311,21 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
 
   const phone = kind === 'landscape'
   // XRift puts its VR and menu buttons in the top-right corner (taller on phones): the right column starts below them.
-  const topY = phone ? 40 : 76
-  const rightY = phone ? 124 : 76
+  const topY = phone ? 40 : pcRightY
+  const rightY = phone ? 124 : pcRightY
   const colW = phone ? 360 : 400
   const coinSize = phone ? 28 : 34
-  const walletH = coinSize * 2.4 + 46
+  const walletH = phone ? coinSize * 2.4 + 46 : pcWalletH
+  const commsSpec = phone ? commsSpecs.landscape : commsSpecs.pc
+  const commsH = commsHeight(commsSpec)
+  const walletY = rightY + commsH + (phone ? 8 : 12)
+  const chainY = walletY + walletH + 12
   const right = w - 24 - colW
   const mid = w / 2
   const bandW = Math.min(720, w - 900)
-  // Phones: the comms log under the nav, left of the route band; the radar and the route map below it end where they did.
-  const phoneFeedY = topY + 104 + 8
-  const phoneRadarY = phoneFeedY + feedHeight(2, 15, true) + 8
+  // Phones: the multiplier sits under the nav (left of the route band), and the radar and route map below it end where they did.
+  const phoneChainY = topY + 104 + 8
+  const phoneRadarY = phoneChainY + 122 + 8
   const phoneRadarH = topY + 104 + 62 + 220 - phoneRadarY
   // PC: the route map under the nav, ending at least 56 above the radar; in a run with a star mode, its panel
   // (100 tall) goes between them and the map gives up the room
@@ -1646,9 +2333,11 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const mapH = Math.min(420, h - 24 - 250 - (modeH ? modeH + 24 : 56) - (topY + 116))
   ar(() => {
     nav(c, 24, topY, 400, view, course)
-    wallet(c, right, rightY, colW, view, memo, t, coinSize)
-    chain(c, right, rightY + walletH + 12, colW, view, memo, t)
-    // PC: the route map under the nav. Phone: beside the radar, under the comms log.
+    comms(c, right, rightY, colW, view, commsSpec, t)
+    wallet(c, right, walletY, colW, view, memo, t, coinSize)
+    if (phone) chain(c, 24, phoneChainY, 400, view, memo, t)
+    else chain(c, right, chainY, colW, view, memo, t)
+    // PC: the route map under the nav. Phone: beside the radar, under the multiplier.
     if (phone) mapPanel(c, 24 + 200 + 12, phoneRadarY, 236, phoneRadarH, view, course, t, 'all', 12)
     else mapPanel(c, 24, topY + 116, 330, mapH, view, course, t, 'all', 14)
   })
@@ -1682,29 +2371,22 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   // the popups do not move when a hint comes or goes.
   const hintY = phone ? h / 2 + 82 : h / 2 + 120
   if (phone) {
-    // Nitro and body bars in the right middle, the action hint right above the interact button.
-    const barsY = rightY + walletH + 12 + 122 + 10
+    // Nitro and body bars in the right middle (under comms + wallet), the action hint right above the interact button.
+    const barsY = walletY + walletH + 10
     bars(c, right, barsY, colW, view, t, false)
     actionHint(c, w - 24 - 110, barsY + 46 + 36, view, kind, t, 24)
   } else actionHint(c, mid, h / 2 + 90, view, kind, t, 20)
   if (view.hint) shine(c, view.hint, mid, hintY, 18, gold, 'center', w * 0.5, 6)
   ar(() => popupStack(c, mid, hintY + (phone ? 38 : 32), view, phone ? 3 : 2, 28))
   if (phone) {
-    ar(() => {
-      feed(c, 24, phoneFeedY, Math.min(420, mid - bandW / 2 - 36), 2, view, 15, true)
-      radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t)
-    })
+    ar(() => radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t))
     speedCluster(c, mid, h - 34, 84, view, t, tone, false)
     quitNote(c, mid, h - 12, kind, 'center')
     // The run's mode at the foot of the left column, under the radar, above the joystick
     modePanel(c, 24, phoneRadarY + phoneRadarH + 10, 340, 72, view, t, 26)
   } else {
-    // The comms log at the foot of the right column, under the LIMITS and 新星狂走會 cards and clear of the rear chevrons.
-    ar(() => {
-      radar(c, 24, h - 24 - 250, 220, 250, view, course, t)
-      feed(c, right, h - 64 - feedHeight(3, 18, true), colW, 3, view, 18, true)
-    })
-    speedCluster(c, mid, h - 56, 124, view, t, tone, true)
+    ar(() => radar(c, 24, h - 24 - 250, 220, 250, view, course, t))
+    speedCluster(c, mid, h - 56, 124, view, t, tone, true, memo)
     quitNote(c, 24, h - 12, kind)
     // The run's mode in the nav's column, between the route map and the radar
     modePanel(c, 24, topY + 116 + mapH + 10, 330, modeH, view, t, 30)
@@ -1761,7 +2443,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   }
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w / 2, 30, view, t, tone, 44)
-  speedCluster(c, w / 2, 330, 150, view, t, tone, true)
+  speedCluster(c, w / 2, 330, 150, view, t, tone, true, memo)
   // The run's mode under the speed (the row under the clock carries the time extensions and the popups), above the
   // action hint; its firing's mark goes on the banner board ahead
   modePanel(c, w / 2 - 170, 338, 340, 46, view, t, 21)
@@ -1774,8 +2456,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   bustRing(c, w / 2, 250, 60, view, t)
   ar(() => popupStack(c, w / 2, 128, view, 2, 28))
   actionHint(c, w / 2, 412, view, 'dash', t, 30)
-  // The bottom row: the comms log, two lines
-  ar(() => feed(c, 20, h - 8 - feedHeight(2, 17, false), w - 40, 2, view, 17, false))
+  // The bottom row: the comms log (hero + 1 history row)
+  ar(() => comms(c, 20, h - 8 - commsHeight(commsSpecs.dash), w - 40, view, commsSpecs.dash, t))
   signalNotice(c, 120, 360, view, memo, t, 20)
 }
 
@@ -1915,9 +2597,12 @@ export function repaintGap(view: RunView, memo: Memo, t: number) {
     t - memo.phaseAt < 1.2 ||
     t - memo.gainAt < 0.6 ||
     t - memo.damageAt < 0.4 ||
+    view.boosting || t - memo.nitroAt < 0.8 || view.nitro >= 1 - 1e-6 ||
     view.popups.some((p) => p.age < 0.4) ||
     // A hidden mode's mark (and the panel flashing with it), also on the VR banner board
-    !!modeFiring(view)
+    !!modeFiring(view) ||
+    // A fresh comms line sliding in, flashing and typing out
+    (view.feed ?? []).some((l) => l.age < 1.5)
   return moving ? 1 / 30 : 1 / 15
 }
 
