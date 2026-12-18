@@ -391,7 +391,7 @@ export type Radio = { who: string; text: string; age: number }
 export type Side = 'crew' | 'hound' | 'limits' | 'shinsei' | 'civilian' | 'other'
 
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
-export type FeedLine = { who: string; text: string; side: Side; age: number }
+export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
 
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 

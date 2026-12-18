@@ -799,7 +799,7 @@ export function createRun(
     let index = Math.floor(random() * lines.length)
     if (lines.length > 1 && index === picked.get(key)) index = (index + 1) % lines.length
     picked.set(key, index)
-    const line: Waiting = { who, text: lines[index], side: chat.who.side, age: 0, low, at: run.t }
+    const line: Waiting = { who, text: lines[index], side: chat.who.side, age: 0, urgent: !!chat.urgent, low, at: run.t }
     if (chat.urgent) air(line)
     else {
       const traffic = feedQueue.findIndex((w) => w.low)
@@ -817,7 +817,7 @@ export function createRun(
 
   /** Puts a line on the air: the newest of view.feed (at most three) and view.radio */
   function air(line: Waiting) {
-    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0 }
+    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0, urgent: line.urgent }
     view.feed.push(shown)
     if (view.feed.length > 3) view.feed.shift()
     view.radio = shown

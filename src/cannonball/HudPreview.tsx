@@ -259,8 +259,8 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.popups.push({ id: ids++, kind, text, sub, age: 0, car })
   }
   /** Like run.ts chatter, without its queue: a line on the comms log (the newest of three) */
-  function say(who: string, text: string, side: Side = 'crew') {
-    const line = { who, text, side, age: 0 }
+  function say(who: string, text: string, side: Side = 'crew', urgent = false) {
+    const line = { who, text, side, age: 0, ...(urgent ? { urgent: true } : {}) }
     view.feed.push(line)
     if (view.feed.length > 3) view.feed.shift()
     view.radio = line
@@ -420,6 +420,9 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       say('ナビ', '黒い犬が二匹。左右から挟む気だ')
     })
     once('rei', 22.4, () => say('“暴走課長”レイ', 'その走り、キャノンボールだな!', 'hound'))
+    once('limitsComms', 24.5, () => say('LIMITS ヘッド', 'いい車だな。この道の主に挨拶しな', 'limits'))
+    once('shinseiComms', 26, () => say('“スピードクィーン”キャサリン', 'のろまね。その車、私が止めてあげる', 'shinsei'))
+    once('otherComms', 27.5, () => say('“鉄壁の”ミロワール', '正門は閉じている。幹線道へ回りなさい', 'other'))
     if (e >= 21) {
       const police = view.cars.filter((c) => c.kind === 'police')
       const close = ending === 'busted' ? Math.min(1, (e - 21) / 9) : Math.max(0, Math.min(1, (e - 21) / 5) - Math.max(0, (e - 27) / 4))
