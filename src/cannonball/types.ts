@@ -124,6 +124,19 @@ export type EventKind = 'tutorial' | 'bikes' | 'fortress' | 'convoy' | 'searchli
  */
 export type CourseEvent = { kind: EventKind; start: number; end: number }
 
+/** A cut: where the told distance jumps over the map between two stretches of the course */
+export type Cut = {
+  /** Course distance (m) where the run stops for the cut */
+  s: number
+  /** The place the caption counts down to, in Japanese and English, and its course distance (m) */
+  place: string
+  en: string
+  at: number
+  /** Told distance (m) just before and just after the cut */
+  from: number
+  to: number
+}
+
 export interface Course {
   /** Total centerline length (m), from the start line (s = 0) to the goal at the airport */
   length: number
@@ -160,6 +173,16 @@ export interface Course {
   garage: { s: number; x: number }
   /** Blended look at s, written into `out` and returned */
   lookAt(s: number, out: Look): Look
+  /**
+   * Told distance (m on the wide-area map's scale, about 106 km in all) at course distance s, clamped to
+   * [0, length]: what the signs, the nav and the results show. Runs at the course's pace inside the stretches, jumps
+   * at the cuts and never decreases
+   */
+  mapDistance(s: number): number
+  /** Told distance of the goal: the drawn road's whole length (m) */
+  mapLength: number
+  /** Where the told distance jumps, in order of s */
+  cuts: Cut[]
 }
 
 /** Course-local position of (s, lateral x) plus height above the road surface. Works on [-pre, length + post] */

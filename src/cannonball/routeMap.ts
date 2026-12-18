@@ -5,7 +5,7 @@
 // pins is placed linearly along the drawn line. The course follows the map in proportion, so the two stay close.
 // Pure canvas 2D drawing with no dependency on the HUD, so the storefront and posters can use it too.
 import { marks } from './course'
-import { areas, novaCentre, pins, routeLines, spurLines } from './routeGeo'
+import { areas, novaCentre, pins, roadArcs, routeLines, spurLines } from './routeGeo'
 import type { Course, SectionId } from './types'
 
 export type MapPen = CanvasRenderingContext2D
@@ -46,9 +46,9 @@ function polyline(points: readonly number[], close: boolean) {
   return p
 }
 
-/** Arc lengths of the road and its pins: no canvas needed */
+/** The road and its pins (routeGeo.ts roadArcs) with the legend's kinds of road: no canvas needed */
 function roadGeometry() {
-  const road: number[] = []
+  const { road, arcs, lineEnd, pinArc } = roadArcs()
   const kinds: Geo['kinds'] = []
   const legend: Record<keyof typeof routeLines, [string, boolean]> = {
     link: ['#ff80bb', true],
@@ -58,23 +58,11 @@ function roadGeometry() {
     afterTunnel: ['#49f4c9', false],
     toAirport: ['#49f4c9', false],
   }
-  const arcs: number[] = []
-  for (const [name, points] of Object.entries(routeLines) as [keyof typeof routeLines, readonly number[]][]) {
-    for (let i = road.length ? 2 : 0; i < points.length; i += 2) {
-      const n = road.length
-      arcs.push(n ? arcs[n / 2 - 1] + Math.hypot(points[i] - road[n - 2], points[i + 1] - road[n - 1]) : 0)
-      road.push(points[i], points[i + 1])
-    }
+  for (const name of Object.keys(routeLines) as (keyof typeof routeLines)[]) {
     const [color, dash] = legend[name]
     const last = kinds[kinds.length - 1]
-    if (last && last.color === color && last.dash === dash) last.end = arcs[arcs.length - 1]
-    else kinds.push({ end: arcs[arcs.length - 1], color, dash })
-  }
-  const pinArc = {} as Record<PinKey, number>
-  for (const [key, [px, py]] of Object.entries(pins) as [PinKey, readonly [number, number]][]) {
-    let found = -1
-    for (let i = 0; i < road.length && found < 0; i += 2) if (road[i] === px && road[i + 1] === py) found = i / 2
-    pinArc[key] = found >= 0 ? arcs[found] : NaN
+    if (last && last.color === color && last.dash === dash) last.end = lineEnd[name]
+    else kinds.push({ end: lineEnd[name], color, dash })
   }
   return { road, arcs, kinds, pinArc }
 }
