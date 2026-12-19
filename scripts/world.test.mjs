@@ -632,7 +632,26 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       for (const mesh of surroundings) mesh.material.dispose()
     })
-    const { Vector3 } = await import('three')
+    const { Vector2, Vector3 } = await import('three')
+    await t.test('the pillar and low wall preserve the proportions and handedness of the graffiti', async () => {
+      const { position, ink } = batches.rain.attributes
+      const sheet = await loadImage('dist/graffiti.webp')
+      const size = new Vector2(sheet.width, sheet.height)
+      const pixel = (i) => new Vector2().fromBufferAttribute(ink, i).multiply(size)
+      const point = (i) => new Vector3().fromBufferAttribute(position, i)
+      const shapes = []
+      for (let i = 0; i < position.count; i += 4) {
+        if (ink.getX(i) < 0) continue
+        const right = pixel(i + 1).sub(pixel(i))
+        const up = pixel(i + 3).sub(pixel(i))
+        const aspect = point(i + 1).distanceTo(point(i)) / point(i + 3).distanceTo(point(i))
+        assert.ok(right.cross(up) > 0, 'mirrored lettering')
+        assert.ok(Math.abs(right.length() / up.length() / aspect - 1) < 0.01, 'stretched lettering')
+        shapes.push(aspect)
+      }
+      assert.ok(shapes.some((ratio) => ratio < 1), 'missing vertical graffiti')
+      assert.ok(shapes.some((ratio) => ratio > 1), 'missing horizontal graffiti')
+    })
     await t.test('both DAK screens and their sponsor plates face the street and clear the trim', async () => {
       const { Mesh, Raycaster, DoubleSide, MeshBasicMaterial } = await import('three')
       const plate = await loadImage('public/dak-plate.webp')
@@ -1114,6 +1133,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
         'position',
         'color',
         'uv',
+        ...(name === 'rain' ? ['ink'] : []),
         ...(name === 'boutique' || fixtureKeys.includes(name) ? ['finishId'] : []),
         ...(display ? ['second', 'third', 'schedule'] : []),
       ]) {

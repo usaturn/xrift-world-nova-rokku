@@ -35,7 +35,7 @@ npm run dev
 
 歩いている人や路上ライブの演奏者、観客に照準を合わせて話しかけると、1人につき2つの噂を交互に聞けます。ほかの人と話した後でも、同じ相手にもう一度話しかけると別の噂を聞けます。歩行者は会話中だけ立ち止まります。
 
-ハーポ・ドライブの筐体の側面と地下連絡口の電脳広告端末の裏には、誰かが落書きを残しています。店やSTREAMの客席で聞ける会話は自動で進み、同じ相手や機器をもう一度操作すると先に進めます。音を切っていても全文を読めます。
+ハーポ・ドライブに向かって右の柱と、地下連絡口の通りに面した腰壁に、誰かが落書きを残しています。店やSTREAMの客席で聞ける会話は自動で進み、同じ相手や機器をもう一度操作すると先に進めます。音を切っていても全文を読めます。
 
 どの吹き出しも、歩く、視線を変える、キーを押す、マウスを動かす、ホイールを回す、画面をスワイプするとすぐに閉じます。クリックやタップではそのまま会話を続けられます。
 
@@ -221,6 +221,7 @@ npm run dev
 - 飲食店の絵柄は `public/dining.webp`、配置は `src/dining.json` に収録しています。再生成する場合は看板と同じフォント環境で `node scripts/dining.mjs <原画ディレクトリ>` を実行します。制作時の原画3枚（厨房4区画の `kitchens.png`、料理と素材9区画の `food.png`、屋台の奥壁の `stall.png`）は別管理です。通常のビルドには配布用の絵柄と配置だけを使います。
 - サイバーアイの奥壁、視力表、調整画面、店内表示は `public/optics.webp` と `src/optics.json` に収録しています。再生成する場合は、別管理の奥壁の原画 `workshop.png` を用意し、看板と同じフォント環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets node scripts/optics.mjs <原画ディレクトリ>` を実行します。
 - 電脳服飾のモデルとテクスチャは `public/outfits.glb` に収録しています。`src/boutique.ts` の `collections` で、モデルのノード名と銘板の画像キーを対応付け、陳列順を指定します。背景と銘板の `public/boutique.webp` と `src/boutique.json` は、看板と同じフォント環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets node scripts/boutique.mjs` を実行すると再生成できます。
+- 柱と腰壁の落書きは `node scripts/graffiti.mjs` で `public/graffiti.webp` に描き出します。手描きの文字と絵を既存の金属面に重ねています。
 - 自販機の形状とガラスの表現は `src/VendingMachine.tsx` にあります。缶や筐体の絵柄は `scripts/vending.mjs` で作画し、看板と同じ環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run vending` を実行すると `public/vending.webp` と `src/vending.json` を再生成できます。
 - ロックの各パートは `src/music.ts` で作曲・音声合成し、書き出した音源を `public/band/` に収録しています。再生成する場合は Node.js 24 と libmp3lame を使える FFmpeg を用意し、`npm run rock` を実行します。実行ファイルの場所は環境変数 `FFMPEG` で指定できます。
 - 街頭 DAK の記事と掲載順は `src/dak/articles.json`、表示時間と本文の折り返しは `src/dak/programme.ts`、紙面は `src/dak/art.ts`、拡大表示は `src/dak/Reader.tsx`、外枠と上下の広告は `src/dak/tower.ts` で変更できます。

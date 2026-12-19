@@ -4,6 +4,54 @@ import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { ghostSeats } from './layout'
 
+export function RainPanels({ map, ink }: { map: T.Texture; ink: T.Texture }) {
+  const uniforms = useMemo(
+    () => ({ ...T.UniformsUtils.clone(T.UniformsLib.fog), wall: { value: map }, paint: { value: ink } }),
+    [map, ink],
+  )
+  return (
+    <shaderMaterial
+      uniforms={uniforms}
+      fog
+      side={T.DoubleSide}
+      vertexColors
+      toneMapped={false}
+      vertexShader={`
+        #include <fog_pars_vertex>
+        attribute vec2 ink;
+        varying vec2 wallUV, inkUV;
+        varying vec3 tint;
+        void main(){
+          wallUV=uv;
+          inkUV=ink;
+          tint=color;
+          vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+          gl_Position=projectionMatrix*mvPosition;
+          #include <fog_vertex>
+        }`}
+      fragmentShader={`
+        #include <fog_pars_fragment>
+        uniform sampler2D wall, paint;
+        varying vec2 wallUV, inkUV;
+        varying vec3 tint;
+        void main(){
+          vec4 base=texture2D(wall,wallUV);
+          base.rgb*=tint;
+          if(inkUV.x>=0.){
+            vec4 mark=texture2D(paint,inkUV);
+            // Scratches and water stains show through the pigment.
+            float grain=smoothstep(.005,.16,dot(base.rgb,vec3(.21,.72,.07)));
+            vec3 dye=mark.rgb*mix(vec3(1.),tint,.28);
+            base.rgb=mix(base.rgb,dye,mark.a*(.65+.31*grain));
+          }
+          gl_FragColor=base;
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }`}
+    />
+  )
+}
+
 // Shade in local metres so the mirrored copy sees the same light sources.
 // The receiver is kept separate from signage, which emits its own light.
 const vertex = `

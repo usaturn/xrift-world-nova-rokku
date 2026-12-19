@@ -179,6 +179,7 @@ export function subway(c: City) {
         s * side,
         '#99bdd9',
       )
+      if (s === 1 && j === 0) r.graffiti('station')
       b.box(x + s * 0.108, 0.498, 1.03 + j * 1.265, 0.063, 0.95, 0.055, steel)
     }
     for (const z of [1.1, 5.95]) {

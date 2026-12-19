@@ -26,7 +26,7 @@ import { StreetProps } from './Valley'
 import { Passersby } from './StreetCast'
 import { FixtureSurfaces } from './FixtureSurfaces'
 import { CyberEye } from './CyberEye'
-import { StreetGraffiti, StreetRumors } from './rumors/StreetRumors'
+import { StreetRumors } from './rumors/StreetRumors'
 import { SpeechInput } from './rumors/Speech'
 import { firstVisit, stories, talk } from './rumors/dialogue'
 import { isPerson } from './rumors/people'
@@ -34,7 +34,7 @@ import { BoutiqueSurface } from './BoutiqueSurface'
 import { Outfits } from './Outfits'
 import { Instruments } from './Instruments'
 import { DiningSurface } from './DiningSurface'
-import { Contact, Lightbox, Surface, Vapour } from './Surfaces'
+import { Contact, Lightbox, RainPanels, Surface, Vapour } from './Surfaces'
 import { Sound } from './Sound'
 import { WalkCursor } from './WalkCursor'
 import { CoursePreview } from './cannonball/CoursePreview'
@@ -155,12 +155,13 @@ export function StreetTerminals({ atlas, online, sound, toggleAds, toggleSound }
 function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
   const outfits = useLoader(GLTFLoader, baseUrl + 'outfits.glb')
-  const [atlas, poster, textures, plants, rain, asphalt, dining, frontage, optics, boutique, labels] = useLoader(T.TextureLoader, [
+  const [atlas, poster, textures, plants, rain, ink, asphalt, dining, frontage, optics, boutique, labels] = useLoader(T.TextureLoader, [
     baseUrl + 'signs.webp',
     baseUrl + (media.poster || 'reverb.png'),
     baseUrl + 'market.webp',
     baseUrl + 'plants.webp',
     baseUrl + 'rain.webp',
+    baseUrl + 'graffiti.webp',
     baseUrl + 'valley/asphalt.webp',
     baseUrl + 'dining.webp',
     baseUrl + 'frontage.webp',
@@ -170,7 +171,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   ])
   asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
   asphalt.anisotropy = 4
-  for (const texture of [atlas, poster, textures, plants, rain, dining, frontage, optics, boutique, labels]) {
+  for (const texture of [atlas, poster, textures, plants, rain, ink, dining, frontage, optics, boutique, labels]) {
     if (!texture) continue
     texture.colorSpace = T.SRGBColorSpace
     if (texture !== poster && texture !== plants) texture.anisotropy = 4
@@ -259,7 +260,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
           <meshBasicMaterial {...material} map={textures} />
         </mesh>
         <mesh geometry={city.rain} renderOrder={-2}>
-          <meshBasicMaterial {...material} map={rain} />
+          <RainPanels map={rain} ink={ink} />
         </mesh>
         <mesh geometry={city.signs}>
           <Lightbox map={atlas} />
@@ -310,7 +311,6 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       </group>
       <StarLights lit={lit} />
       <CyberEye enabled={!playing} onFinish={() => dispatch('examined')} />
-      <StreetGraffiti />
       <StreetRumors visit={visit} dispatch={dispatch} online={online} sound={sound} playing={playing} />
       <Contact geometry={city.contact} />
       <mesh geometry={city.air}>
