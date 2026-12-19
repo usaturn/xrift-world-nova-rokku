@@ -38,7 +38,12 @@ function balloon(page: Page) {
   }
   text(c, speaker, 104, 55, 36, accent)
   const total = stories[story].length
-  for (let i = 0; i < total; i++) plate(c, 936 - (total - i) * 28, 49, 20, 8, i <= index ? accent : '#47506a', 4)
+  if (isPerson(story)) {
+    text(c, 'もう一度話すと別の噂', 514, 55, 28, '#c3d1e5', 290)
+    text(c, `${index + 1} / ${total}`, 840, 55, 32, accent, 82)
+  } else {
+    for (let i = 0; i < total; i++) plate(c, 936 - (total - i) * 28, 49, 20, 8, i <= index ? accent : '#47506a', 4)
+  }
   plate(c, 40, 91, 878, 2, '#56607a')
   c.translate(42, 104)
   c.scale(1.2, 1.2)

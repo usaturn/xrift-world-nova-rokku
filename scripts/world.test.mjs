@@ -7,6 +7,26 @@ import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
 import { currentLine, firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
+import { people } from '../src/rumors/people.ts'
+
+test('each passerby alternates independently on contact, never on a speech timeout', () => {
+  let visit = firstVisit
+  const openings = new Map()
+  for (const person of Object.keys(people)) {
+    visit = talk(visit, person)
+    openings.set(person, currentLine(visit.page)[1])
+    visit = talk(visit, 'next')
+    assert.equal(visit.page, null)
+  }
+  for (const [person, first] of openings) {
+    visit = talk(visit, person)
+    assert.notEqual(currentLine(visit.page)[1], first)
+    assert.equal(currentLine(talk(firstVisit, person).page)[1], first)
+    visit = talk(visit, person)
+    assert.equal(currentLine(visit.page)[1], first)
+    visit = talk(visit, 'close')
+  }
+})
 
 test('street conversations unlock for one visit, replay and leave the ordering cycle available', () => {
   let visit = firstVisit
@@ -273,9 +293,8 @@ test('street and STREAM buttons are reachable past their own housing but not thr
       const opening = currentLine(visit.page)
       assert.ok(!voices.has(opening[0]), person)
       voices.add(opening[0])
-      const automatic = talk(visit, 'next')
       assert.ok(speak())
-      assert.deepEqual(visit, automatic)
+      assert.equal(currentLine(visit.page)[0], opening[0])
       assert.notEqual(currentLine(visit.page)[1], opening[1])
     }
 

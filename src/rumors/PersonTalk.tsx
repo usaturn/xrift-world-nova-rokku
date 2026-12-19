@@ -13,10 +13,7 @@ type Props = Conversation & { person: Person; position?: Point; height?: number;
 // Attach to the speaker's feet so the hit area and balloon follow the same transform.
 export function PersonTalk({ person, position, page, dispatch, height = 1.8, available }: Props) {
   const active = page?.story === person
-  const lines = people[person]
-  const label = !active
-    ? lines[0][0] + 'に話しかける'
-    : page.index + 1 === lines.length ? '会話を閉じる' : '続きを聞く'
+  const label = active ? '別の噂を聞く' : people[person][0][0] + 'に話しかける'
 
   // Raycasters can still hit invisible meshes while a walker fades out at the end of a lane.
   function hit(this: Mesh, ray: Raycaster, hits: Intersection[]) {
