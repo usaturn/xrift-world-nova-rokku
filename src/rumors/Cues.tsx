@@ -90,16 +90,16 @@ export function CashCounter() {
     digits.needsUpdate = true
   })
   return (
-    <>
-      <mesh ref={notes} position={[5.79, 1.244, z]}>
+    <group position-z={z}>
+      <mesh ref={notes} position={[5.79, 1.244, 0]}>
         <boxGeometry args={[0.15, 0.008, 0.344]} />
         <meshBasicMaterial color="#e9efbe" toneMapped={false} />
       </mesh>
-      <mesh position={[5.646, 1.092, z]} rotation-y={-side}>
+      <mesh position={[5.646, 1.092, 0]} rotation-y={-side}>
         <planeGeometry args={[0.412, 0.078]} />
         <meshBasicMaterial map={digits} toneMapped={false} />
       </mesh>
-    </>
+    </group>
   )
 }
 

@@ -55,7 +55,7 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
   const hint = (id: Story, verb: string) =>
     page?.story !== id ? verb : page.index + 1 < stories[id].length ? '続きを聞く' : '会話を閉じる'
   return (
-    <>
+    <group name="street-rumors">
       <KioskBody id="workbench">
         {!playing && (
           <Trigger
@@ -118,7 +118,7 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
 
       <KioskBody id="examination">
         {!playing && examined && (
-          <>
+          <group name="examination-record">
             <EyeMonitor active={story === 'eye'} />
             <Trigger
               id="record"
@@ -134,7 +134,7 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
               label={hint('eye', '前回の検眼記録を再生')}
               press={() => dispatch('eye')}
             />
-          </>
+          </group>
         )}
       </KioskBody>
       {!playing && page && (
@@ -146,13 +146,13 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
           close={() => dispatch('close')}
         />
       )}
-    </>
+    </group>
   )
 }
 
 export function StreetGraffiti() {
   return (
-    <>
+    <group name="street-graffiti">
       <mesh position={[4.87, 0.245, shopCenter(5) + 1.985]}>
         <boxGeometry args={[0.72, 0.49, 0.13]} />
         <meshBasicMaterial color="#283043" />
@@ -171,6 +171,6 @@ export function StreetGraffiti() {
         color="#8ffce2"
         lines={['星は浮気者が嫌いらしいぜ。', '余計な灯りは消しときな。']}
       />
-    </>
+    </group>
   )
 }
