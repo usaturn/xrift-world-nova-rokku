@@ -3,11 +3,11 @@ import type { Dispatch } from 'react'
 import { side } from '../build'
 import { KioskBody } from '../Colliders'
 import { guitarOrigin } from '../guitars'
-import { eyeShop, ghostSeats, kiosks, shopCenter, type Point } from '../layout'
+import { eyeShop, ghostSeats, shopCenter, type Point } from '../layout'
 import { CashCounter, ControlGlow, EyeMonitor, PinkEyes, useShopSound } from './Cues'
 import { type Action, type FixedStory, type Visit, stories } from './dialogue'
 import { isPerson } from './people'
-import { Graffiti, Speech } from './Speech'
+import { Speech } from './Speech'
 
 // Attach recessed targets to their own housing so the user can point at
 // the actual prop, even from the side. The colliders stay during games.
@@ -158,31 +158,6 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
           close={() => dispatch('close')}
         />
       )}
-    </group>
-  )
-}
-
-export function StreetGraffiti() {
-  return (
-    <group name="street-graffiti">
-      <mesh position={[4.87, 0.245, shopCenter(5) + 1.985]}>
-        <boxGeometry args={[0.72, 0.49, 0.13]} />
-        <meshBasicMaterial color="#283043" />
-      </mesh>
-      <Graffiti
-        position={[4.87, 0.271, shopCenter(5) + 2.053]}
-        yaw={0}
-        width={0.71}
-        color="#ffaebf"
-        lines={['この店の裏技なら、', 'この店以外で聞きな。']}
-      />
-      <Graffiti
-        position={[kiosks.ad[0], 0.33, kiosks.ad[2] - 0.2]}
-        yaw={Math.PI}
-        width={1.04}
-        color="#8ffce2"
-        lines={['星は浮気者が嫌いらしいぜ。', '余計な灯りは消しときな。']}
-      />
     </group>
   )
 }

@@ -160,6 +160,27 @@ export function random(seed: number) {
   }
 }
 
+// Keep the original wall texture and add ink UVs only to the tagged faces.
+// No overlay geometry: the paint shares the panel's depth, tint and reflection.
+class RainBatch extends Batch {
+  private ink: number[] = []
+  override quad(...args: Parameters<Batch['quad']>) {
+    super.quad(...args)
+    for (let i = 0; i < 4; i++) this.ink.push(-1, -1)
+  }
+  graffiti(surface: 'pillar' | 'station') {
+    // scripts/graffiti.mjs packs the pillar clockwise across the top of the sheet.
+    const v = 1 - 176 / 1024
+    const uv = surface === 'pillar' ? [0, 1, 0, v, 1, v, 1, 1] : [0, 0, 1, 0, 1, v, 0, v]
+    this.ink.splice(-8, 8, ...uv)
+  }
+  override finish() {
+    const geo = super.finish()
+    geo.setAttribute('ink', new Float32BufferAttribute(this.ink, 2))
+    return geo
+  }
+}
+
 // Each display has its own schedule. All displays in one layer share one atlas and one draw call.
 export class Screens {
   private surface = new Batch()
@@ -208,7 +229,7 @@ export class City {
   auditorium = new FixtureBatch()
   entrance = new FixtureBatch()
   dining = new Batch()
-  rain = new Batch()
+  rain = new RainBatch()
   detail = new Batch()
   air = new Batch()
   grove = new Batch()

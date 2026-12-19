@@ -79,6 +79,7 @@ function facade(c: City, s: number, i: number) {
   if (i !== 2) {
     for (const j of [-1, 1]) {
       c.rain.panel('wall', s * 5.169, 1.42, z + 2.5 * j, 0.385, 2.78, ang, '#b6c0d7')
+      if (fronts[dir][i] === 'arcade' && j === 1) c.rain.graffiti('pillar')
       c.rain.panel('grille', s * 5.62, 3.28, z + j * 1.36, 2.67, 1.52, ang, '#b8ab98')
     }
   }
