@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Interactable, useUsers, useWorldAudio, useXRift } from '@xrift/world-components'
+import { Interactable, useWorldAudio, useXRift } from '@xrift/world-components'
 import { CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from 'three'
 import { KioskBody } from '../Colliders'
 import { kiosks, type Point } from '../layout'
@@ -184,16 +184,13 @@ function useSongDisplay(deck: Deck, audio: HTMLAudioElement, panel: HTMLCanvasEl
 export function useStreamPlayer(enabled: boolean, unmute: () => void) {
   const world = useWorldAudio()
   const { baseUrl } = useXRift()
-  const { localUser } = useUsers()
-  // XRift's local preview provides a guest user only.
-  const allowed = import.meta.env.DEV || localUser?.isGuest === false
   const [, refresh] = useReducer((i) => i + 1, 0)
   const audio = useMemo(() => {
     const media = document.createElement('audio')
     media.crossOrigin = 'anonymous'
     media.preload = 'none'
     return media
-  }, [baseUrl, localUser?.id])
+  }, [baseUrl])
   const deck = useMemo(() => createDeck(tracks, baseUrl, audio, refresh, gate), [baseUrl, audio])
   const unlocks = useUnlocks()
   useEffect(openVisit, [])
@@ -216,9 +213,8 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     }
   }, [audio, deck])
   useEffect(() => {
-    if (!allowed && deck.state.current !== null) deck.stop()
     if (graph.current) graph.current.gain.gain.value = enabled ? volume / 10 : 0
-  }, [allowed, deck, volume, enabled])
+  }, [volume, enabled])
 
   const state = deck.state
   const showHud = state.current !== null && state.lyricsVisible && tracks[state.current].lyrics.length > 0
@@ -231,9 +227,9 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
     [showHud, size.width, size.height],
   )
   const panel = useMemo(
-    () => drawPanel(tracks, deck, enabled, allowed),
+    () => drawPanel(tracks, deck, enabled),
     // unlocks: redraw the locks and NEW marks when a game opens a track
-    [deck, deck.state, enabled, allowed, unlocks],
+    [deck, deck.state, enabled, unlocks],
   )
   const map = useMap(panel.canvas)
   const { layers, outgoing } = useSongDisplay(deck, audio, panel.canvas)
@@ -254,7 +250,6 @@ export function useStreamPlayer(enabled: boolean, unmute: () => void) {
   })
   function press(key: Key) {
     if (key.id === 'play' || key.id === 'play-list' || key.id === 'next' || key.id === 'previous') {
-      if (!allowed) return
       try {
         const out = (graph.current ??= connect(audio, world))
         if (out.context.state === 'suspended') void out.context.resume()

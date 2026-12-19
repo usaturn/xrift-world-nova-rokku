@@ -213,7 +213,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
-    const { keys } = drawPanel(tracks, deck, true, true, createCanvas(width, height).getContext('2d'))
+    const { keys } = drawPanel(tracks, deck, true, createCanvas(width, height).getContext('2d'))
     const map = new three.Texture()
     const face = { map, levels: map, outgoing: new three.MeshBasicMaterial(), keys, press: (key) => key.press() }
     const targets = new Set()

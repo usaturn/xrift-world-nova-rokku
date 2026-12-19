@@ -8,7 +8,7 @@ import { drawBio, drawNotes } from '../src/stream/notes.ts'
 import { createSongFade } from '../src/stream/fade.ts'
 import catalog from '../src/stream/catalog.json' with { type: 'json' }
 
-function setup(artistCount = 1) {
+function setup(artistCount = 1, gate) {
   const tracks = Array.from({ length: 16 }, (_, i) => ({
     id: 'record-' + i,
     title: 'song ' + i,
@@ -28,14 +28,14 @@ function setup(artistCount = 1) {
     removeAttribute() {},
     load() {},
   }
-  const deck = createDeck(tracks, 'local/', audio, () => {})
+  const deck = createDeck(tracks, 'local/', audio, () => {}, gate)
   return { tracks, requests, audio, deck }
 }
 
 test('only the selected artist’s tracks appear and selecting one opens its story without starting playback', () => {
   const { deck, tracks, requests } = setup(5)
   const pen = createCanvas(width, height).getContext('2d')
-  const keys = () => drawPanel(tracks, deck, true, true, pen).keys
+  const keys = () => drawPanel(tracks, deck, true, pen).keys
   const entries = (prefix) => keys().filter((k) => k.id.startsWith(prefix))
   assert.equal(entries('track-').length, 0)
   assert.equal(entries('artist-').length, new Set(tracks.map((t) => t.artist)).size)
@@ -91,7 +91,7 @@ test('returning to the artist directory and automatic advance leave the opened p
 test('returning from a song restores the artist page even when recordings are interleaved', () => {
   const { deck, tracks } = setup(9)
   const pen = createCanvas(width, height).getContext('2d')
-  const keys = () => drawPanel(tracks, deck, true, true, pen).keys
+  const keys = () => drawPanel(tracks, deck, true, pen).keys
   keys()
     .find((k) => k.id === 'next-list')
     .press()
@@ -114,7 +114,7 @@ test('returning from a song restores the artist page even when recordings are in
 test('list navigation reaches every track including the last partial page without starting playback', () => {
   const { deck, tracks, requests } = setup()
   const pen = createCanvas(width, height).getContext('2d')
-  const keys = () => drawPanel(tracks, deck, true, true, pen).keys
+  const keys = () => drawPanel(tracks, deck, true, pen).keys
   keys()
     .find((k) => k.id.startsWith('artist-'))
     .press()
@@ -140,19 +140,26 @@ test('list navigation reaches every track including the last partial page withou
   assert.deepEqual(requests, [])
 })
 
-test('a guest can browse but none of the displayed controls load an audio file', async () => {
-  const { deck, tracks, requests } = setup()
-  deck.select(0)
-  deck.toggleTrack()
+test('the console lets visitors play a song once its game condition is met', async () => {
+  let locked = true
+  const { deck, tracks, requests } = setup(1, {
+    lock: (index) => (index === 0 && locked ? 'finish the game' : undefined),
+    isNew: () => false,
+    heard: () => {},
+  })
   const pen = createCanvas(width, height).getContext('2d')
-  const { keys } = drawPanel(tracks, deck, true, false, pen)
-  const selections = new Set()
-  for (const key of keys) {
-    await key.press()
-    selections.add(deck.state.selected)
-  }
-  assert.ok(selections.size > 1)
+  const control = (id) => drawPanel(tracks, deck, true, pen).keys.find((key) => key.id === id)
+  deck.select(0)
+  assert.ok(!control('play') && !control('toggle-track'))
+  locked = false
+  control('toggle-track').press()
   assert.deepEqual(requests, [])
+  await control('play').press()
+  assert.equal(deck.state.current, deck.state.selected)
+  control('pause').press()
+  await control('play').press()
+  assert.equal(deck.state.status, 'playing')
+  assert.equal(requests.length, 1)
 })
 
 test('browsing the last record leaves the first song, its lyric position and the network alone', async () => {
@@ -579,7 +586,7 @@ test('console adds tracks, opens the playlist and reorders it before starting au
   const { tracks, deck, requests } = setup()
   const pen = createCanvas(width, height).getContext('2d')
   function press(id) {
-    const key = drawPanel(tracks, deck, true, true, pen).keys.find((k) => k.id === id)
+    const key = drawPanel(tracks, deck, true, pen).keys.find((k) => k.id === id)
     assert.ok(key, id)
     return key.press()
   }

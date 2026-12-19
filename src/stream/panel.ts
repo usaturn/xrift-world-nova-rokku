@@ -67,7 +67,7 @@ export function drawMeter(c: Pen, audio: HTMLAudioElement, bins: Uint8Array, pla
   }
 }
 
-export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed: boolean, c = surface(width, height)) {
+export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, c = surface(width, height)) {
   const keys: Key[] = []
   const state = deck.state
   const { selected, current, view, status, volume, lyricsVisible, manualLine } = state
@@ -349,7 +349,7 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
     const hint = directory ? '◀  アーティストを選択' : '◀  曲を選んで紹介を表示'
     text(c, hint, x + 14, 638, 34, aqua, 508)
   }
-  if (allowed && playlist.length)
+  if (playlist.length)
     key('play-list', 'リストの先頭からループ再生', 1103, 600, 283, 75, deck.playList, '▶ リスト再生', '', 32)
   else text(c, '▶ リスト再生', 1244, 637, 32, mist, 260, true)
 
@@ -373,10 +373,6 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, allowed
       text(c, 'MUSIC  ARCHIVE', 82, 749, 36, ice, 400)
       text(c, deck.artists.length + ' ARTISTS    /    ' + tracks.length + ' TRACKS', 535, 749, 32, mist, 820)
     }
-  }
-  if (!allowed) {
-    text(c, '試聴するにはXRiftにログインしてください。', width / 2, 934, 34, aqua, 1250, true)
-    return { canvas: c.canvas, keys }
   }
   if (target !== null) {
     key('previous', '前の曲を再生', 54, 887, 123, 95, () => deck.skip(-1), 'I◀')
