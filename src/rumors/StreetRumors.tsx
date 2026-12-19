@@ -62,9 +62,14 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
       {!playing &&
         online &&
         streetCast.map(([x, z, , scale, , person]) => (
-          <group key={person} position={[x, 0, z]}>
-            <PersonTalk person={person} height={1.84 * scale} page={page} dispatch={dispatch} />
-          </group>
+          <PersonTalk
+            key={person}
+            person={person}
+            position={[x, 0, z]}
+            height={1.84 * scale}
+            page={page}
+            dispatch={dispatch}
+          />
         ))}
       <KioskBody id="workbench">
         {!playing && (
