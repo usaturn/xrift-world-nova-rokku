@@ -58,19 +58,24 @@ function masthead(c: Pen, issue: number, w: number) {
   c.restore()
 }
 
-function photograph(c: Pen, atlas: Atlas, image: number, w: number, h: number) {
+function photograph(c: Pen, atlas: Atlas, image: number, w: number, h: number, top: number) {
   const tile = tileRect(image, atlas.width)
   const sw = tile.size * Math.min(1, w / (2 * h))
   const sh = Math.min(tile.size / 2, tile.size * h / w)
-  c.drawImage(atlas, tile.x + (tile.size - sw) / 2, tile.y, sw, sh, 0, 0, w, h)
-  const shade = c.createLinearGradient(0, 0, 0, h)
-  shade.addColorStop(0, '#07131cf5')
-  shade.addColorStop(0.35, '#07131c08')
-  shade.addColorStop(0.54, '#07131c00')
-  shade.addColorStop(0.8, '#07131cbe')
+  c.drawImage(atlas, tile.x + (tile.size - sw) / 2, tile.y, sw, sh, 0, top, w, h)
+  const shade = c.createLinearGradient(0, top, 0, top + h)
+  if (top === 0) {
+    // The street and portrait layouts set the masthead and headline over the image.
+    shade.addColorStop(0, '#07131cf5')
+    shade.addColorStop(0.35, '#07131c08')
+    shade.addColorStop(0.54, '#07131c00')
+    shade.addColorStop(0.8, '#07131cbe')
+  } else {
+    shade.addColorStop(0.75, '#07131c00')
+  }
   shade.addColorStop(1, '#07131c')
   c.fillStyle = shade
-  c.fillRect(0, 0, w, h)
+  c.fillRect(0, top, w, h)
 }
 
 function sectionFlag(c: Pen, section: string, desk: string, highlight: string, x: number, y: number) {
@@ -152,7 +157,10 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   const { w, h } = reader ?? { w: width, h: width }
   const wide = w > h
   const cover = wide ? 876 : w
-  const edge = wide ? Math.round(h * 0.6) : Math.min(640, Math.round(h * 0.423))
+  // Leave the photograph clear between the masthead and headline on wide screens.
+  const top = wide ? 106 : 0
+  const imageHeight = wide ? Math.min(542, Math.round(h * 0.43)) : Math.min(640, Math.round(h * 0.423))
+  const edge = top + imageHeight + (wide ? 158 : 0)
   const margin = 52
   c.save()
   c.textAlign = 'start'
@@ -163,23 +171,25 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
     rule(c, 0, 0, cover, h, '#07131c')
     rule(c, cover, 0, 9, h, highlight)
   }
-  photograph(c, atlas, article.image, cover, edge)
+  photograph(c, atlas, article.image, cover, imageHeight, top)
   masthead(c, issue, cover)
 
-  // The short street headline stays on the photo. The full title runs below it.
   const headlineSize = wide ? 91 : 113
   sectionFlag(c, article.section, desk, highlight, margin, edge - headlineSize - 77)
   text(c, article.headline, margin - 5, edge - headlineSize * 0.62 - 11, cover - 2 * margin, 'bold ' + headlineSize + 'px ' + sans, ivory)
 
   const title = article.title.split('\n')
-  const step = wide ? 56 : h > 1500 ? 70 : 51
+  const step = wide ? Math.min(68, Math.round(h / 19)) : h > 1500 ? 70 : 51
   const start = edge + (wide ? 26 : 30)
   rule(c, margin, start, 8, title.length * step, wide ? highlight : accent)
   for (const [i, line] of title.entries()) {
     text(c, line.trim(), margin + 34, start + (i + 0.5) * step, cover - margin * 2 - 34,
       'bold ' + Math.round(step * 0.82) + 'px ' + sans, wide ? ivory : accent)
   }
-  if (wide && reader) c.drawImage(reader.plate, (cover - 640) / 2, h - 132, 640, 90)
+  if (wide && reader) {
+    const titleEnd = start + title.length * step
+    c.drawImage(reader.plate, (cover - 640) / 2, Math.round((titleEnd + h - 90) / 2), 640, 90)
+  }
   const x = wide ? cover + 68 : margin
   const y = wide ? 39 : start + title.length * step + 14
   const measure = w - x - margin
