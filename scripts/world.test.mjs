@@ -158,6 +158,13 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
+function worldServerWithSdk() {
+  return worldServer({}, {
+    ssr: { noExternal: ['@xrift/world-components'] },
+    logLevel: 'error', // The SDK ships sourcemaps without the original TypeScript files.
+  })
+}
+
 test('street and STREAM buttons are reachable past their own housing but not through walls', async () => {
   const { createElement: h, Suspense, useEffect } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
@@ -166,13 +173,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
   const { drawPanel, width, height } = await import('../src/stream/panel.ts')
   const three = await import('three')
   extend(three)
-  const vite = await worldServer(
-    {},
-    {
-      ssr: { noExternal: ['@xrift/world-components'] },
-      logLevel: 'error', // The SDK ships sourcemaps without the original TypeScript files.
-    },
-  )
+  const vite = await worldServerWithSdk()
   const root = createRoot({})
   try {
     const { XRiftContext, LAYERS } = await vite.ssrLoadModule('@xrift/world-components')
@@ -320,12 +321,12 @@ test('the walk cursor lets the center ray through and hides only while in VR', a
   }
 })
 
-test('weather, clothing and arcade shaders update between frames without a React re-render', async () => {
+test('weather, clothing, shop and arcade shaders update between frames without a React re-render', async () => {
   const { createElement: h, Fragment } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
   const three = await import('three')
   extend(three)
-  const vite = await worldServer()
+  const vite = await worldServerWithSdk()
   const root = createRoot({})
   const texture = new three.Texture()
   try {
@@ -334,6 +335,7 @@ test('weather, clothing and arcade shaders update between frames without a React
     const { Weather } = await vite.ssrLoadModule('/src/Weather.tsx')
     const { Surface } = await vite.ssrLoadModule('/src/Surfaces.tsx')
     const { BoutiqueSurface } = await vite.ssrLoadModule('/src/BoutiqueSurface.tsx')
+    const { ControlGlow } = await vite.ssrLoadModule('/src/rumors/Cues.tsx')
     // Mount real R3F materials and run useFrame, skipping only the GPU draw.
     await root.configure({
       frameloop: 'never',
@@ -346,6 +348,8 @@ test('weather, clothing and arcade shaders update between frames without a React
         h(Weather),
         h('mesh', { name: 'grove' }, h(Surface, { textures: texture, kind: 'leaves' })),
         h('mesh', { name: 'boutique' }, h(BoutiqueSurface, { map: texture })),
+        h('group', { name: 'idle' }, h(ControlGlow, { color: 'cyan', size: 1, active: false })),
+        h('group', { name: 'talking' }, h(ControlGlow, { color: 'cyan', size: 1, active: true })),
         h('group', { name: 'arcade' }, h(Pistol, { state })),
       ),
     )
@@ -354,6 +358,7 @@ test('weather, clothing and arcade shaders update between frames without a React
     const grove = scene.getObjectByName('grove').material
     const boutique = scene.getObjectByName('boutique').material
     const pistol = scene.getObjectByName('arcade').children[0].material
+    const glow = (name) => scene.getObjectByName(name).children[0].material.uniforms.pulse.value
     const sample = (seconds) => {
       advance(seconds)
       return {
@@ -361,12 +366,16 @@ test('weather, clothing and arcade shaders update between frames without a React
         grove: grove.uniforms.gust.value,
         boutique: boutique.uniforms.time.value,
         boost: pistol.uniforms.power.value,
+        idle: glow('idle'),
+        talking: glow('talking'),
       }
     }
     const start = sample(0.2)
     const initial = pistol.uniforms.accent.value.clone()
     state.bank += pointsPerGrade
-    sample(0.8)
+    const middle = sample(0.8)
+    assert.notEqual(middle.idle, start.idle)
+    assert.equal(middle.talking, start.talking)
     assert.ok(!initial.equals(pistol.uniforms.accent.value), 'arcade finish did not change on upgrade')
     state.boost = 3
     const end = sample(1.6)

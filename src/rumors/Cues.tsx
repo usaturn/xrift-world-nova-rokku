@@ -1,9 +1,8 @@
 import { useFrame } from '@react-three/fiber'
 import { useWorldAudio } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
-import { CanvasTexture, SRGBColorSpace, type Mesh, type PlaneGeometry, type ShaderMaterial } from 'three'
+import { AdditiveBlending, CanvasTexture, Color, SRGBColorSpace, type Mesh, type PlaneGeometry, type ShaderMaterial } from 'three'
 import { side } from '../build'
-import { guitarOrigin } from '../guitars'
 import { eyeShop, shopCenter } from '../layout'
 import { surface, text } from '../stream/art'
 import type { Story } from './dialogue'
@@ -42,15 +41,52 @@ export function useShopSound(story: Story | undefined, sound: boolean) {
   }, [getContext, getDestination, story, sound])
 }
 
-export function PedalLight({ active }: { active: boolean }) {
-  const lamp = useRef<Mesh>(null)
+// Face the viewer even when looking down at the pedal. Depth testing keeps
+// the halo behind the window frame, and the light never takes a click.
+type GlowProps = {
+  color: string
+  size: number
+  active: boolean
+  prompt?: boolean
+}
+
+export function ControlGlow({ color, size, active, prompt = false }: GlowProps) {
+  const material = useMemo(() => ({ uniforms: { tint: { value: new Color(color) }, pulse: { value: 0 } } }), [color])
   useFrame(({ clock }) => {
-    if (lamp.current) lamp.current.visible = active || Math.sin(clock.elapsedTime * 4) > -0.1
+    const wave = 0.5 - 0.5 * Math.cos(clock.elapsedTime * (prompt ? 6.5 : 3.5))
+    material.uniforms.pulse.value = active ? 0.12 : wave
   })
   return (
-    <mesh ref={lamp} position={[guitarOrigin[0] + 1.822, 0.909, guitarOrigin[2] + 0.195]}>
-      <sphereGeometry args={[0.014, 10, 6]} />
-      <meshBasicMaterial color="#74ff9c" toneMapped={false} />
+    <mesh raycast={() => {}}>
+      <planeGeometry args={[size, size]} />
+      <shaderMaterial
+        args={[material]}
+        transparent
+        depthWrite={false}
+        toneMapped={false}
+        blending={AdditiveBlending}
+        vertexShader={`
+          varying vec2 q;
+          void main(){
+            q=uv*2.-1.;
+            vec4 center=modelViewMatrix*vec4(0.,0.,0.,1.);
+            center.xy+=position.xy*length(modelMatrix[0].xyz);
+            gl_Position=projectionMatrix*center;
+          }
+        `}
+        fragmentShader={`
+          varying vec2 q;
+          uniform vec3 tint;
+          uniform float pulse;
+          void main(){
+            float r=length(q);
+            float halo=exp(-4.6*r*r)*(1.-smoothstep(.7,1.,r));
+            float rim=1.-smoothstep(.018,.065+fwidth(r),abs(r-.39));
+            gl_FragColor=vec4(tint,(.38*halo+.72*rim)*(.27+.73*pulse));
+            #include <colorspace_fragment>
+          }
+        `}
+      />
     </mesh>
   )
 }

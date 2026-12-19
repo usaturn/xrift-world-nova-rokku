@@ -4,7 +4,7 @@ import { side } from '../build'
 import { KioskBody } from '../Colliders'
 import { guitarOrigin } from '../guitars'
 import { eyeShop, ghostSeats, kiosks, shopCenter, type Point } from '../layout'
-import { CashCounter, EyeMonitor, PedalLight, PinkEyes, useShopSound } from './Cues'
+import { CashCounter, ControlGlow, EyeMonitor, PinkEyes, useShopSound } from './Cues'
 import { type Action, type Story, type Visit, stories } from './dialogue'
 import { Graffiti, Speech } from './Speech'
 
@@ -67,7 +67,13 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
           />
         )}
       </KioskBody>
-      <PedalLight active={story === 'guitar'} />
+      <group position={[guitarOrigin[0] + 1.822, 0.919, origins.guitar[2]]}>
+        <mesh>
+          <sphereGeometry args={[0.021, 12, 8]} />
+          <meshBasicMaterial color="#afffc6" toneMapped={false} />
+        </mesh>
+        {!playing && <ControlGlow color="#26ff85" size={0.42} active={story === 'guitar'} />}
+      </group>
 
       {orders >= 3 && <PinkEyes />}
       <KioskBody id="cart">
@@ -104,6 +110,11 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
           <sphereGeometry args={[0.078, 20, 12]} />
           <meshBasicMaterial color={visit.called ? '#ffc35a' : '#f44f48'} toneMapped={false} />
         </mesh>
+        {!playing && (
+          <group position-z={0.06}>
+            <ControlGlow color="#ffbf45" size={0.56} active={story === 'exchange'} prompt={story === 'busy'} />
+          </group>
+        )}
       </group>
       {!playing && (
         <Trigger
