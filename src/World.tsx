@@ -1,4 +1,5 @@
 import { StarLights } from './StarLights'
+import { useStreetDak } from './dak/StreetDak'
 import { lightStars } from './stars'
 import { PauseKey } from './harpo/PauseKey'
 import { useHarpo, lobby } from './harpo/Harpo'
@@ -201,6 +202,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
   const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
+  const dak = useStreetDak(city.dak, city.solid, !playing && !visit.page)
   useEffect(() => {
     if (playing || (chatting && !online)) dispatch('close')
   }, [playing, chatting, online])
@@ -258,6 +260,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         <mesh geometry={city.signs}>
           <Lightbox map={atlas} />
         </mesh>
+        {dak.screen}
         <mesh geometry={city.screens}>
           <Lightbox map={atlas} cycle />
         </mesh>
@@ -343,8 +346,9 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <Directions />
       <Stream face={face} />
       {arcade}
-      {!playing && <WalkCursor />}
-      {!playing && !visit.page && hud}
+      {dak.control}
+      {!playing && !dak.reading && <WalkCursor />}
+      {!playing && !dak.reading && !visit.page && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Suspense fallback={null}>

@@ -223,6 +223,7 @@ export class City {
   shield = new Batch()
   web = new Batch()
   ads = new Batch()
+  dak = new Batch()
   screens = new Screens()
   ar = new Screens()
   aura = new Batch()
@@ -266,6 +267,7 @@ export class City {
       shield: this.shield.finish(),
       web: this.web.finish(),
       ads: this.ads.finish(),
+      dak: this.dak.finish(),
       screens: this.screens.finish(),
       ar: this.ar.finish(),
       aura: this.aura.finish(),
