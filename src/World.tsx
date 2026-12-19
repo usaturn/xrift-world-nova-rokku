@@ -1,4 +1,5 @@
 import { StarLights } from './StarLights'
+import { StreetDak } from './dak/StreetDak'
 import { lightStars } from './stars'
 import { PauseKey } from './harpo/PauseKey'
 import { useHarpo, lobby } from './harpo/Harpo'
@@ -251,6 +252,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         <mesh geometry={city.signs}>
           <Lightbox map={atlas} />
         </mesh>
+        <StreetDak geometry={city.dak} />
         <mesh geometry={city.screens}>
           <Lightbox map={atlas} cycle />
         </mesh>

@@ -36,7 +36,7 @@ export const starCount = (lit: ReadonlySet<number>, name: Artist) => litIn(lit, 
 /**
  * The artist whose stars make a game invincible. `only`: every other star must be dark,
  * otherwise these stars win over the rest. Each star glows in its artist's colour, matching
- * the tile inlay; the street itself gives no hint of which artist unlocks which mode.
+ * the tile inlay; the inlays never indicate which mode they unlock.
  */
 export type Guard = { artist: Artist; only: boolean }
 

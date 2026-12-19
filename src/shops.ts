@@ -1,5 +1,6 @@
 import { vending } from './VendingMachine'
 import { parkEntrance } from './park'
+import { streetDak } from './dak/tower'
 import { stall } from './stall'
 import { subway } from './workshop'
 import { media } from './assets'
@@ -129,8 +130,7 @@ export function market(c: City) {
   // Mount the wayfinding board on the rail to preserve the view of the park.
   c.panel('north', 0, 0.565, -27.77, 3.84, 0.944, 0, cyan)
   parkEntrance(c)
-  c.panel('cme', 7.8, 7, -46, 6.2, 2.1)
-  b.box(8, 10, -50, 9, 20, 7, steel)
+  streetDak(c)
 }
 export function venue(c: City) {
   const { solid: b } = c

@@ -56,8 +56,10 @@ export function uptown(c: City) {
     for (let i = 0; i < 8; i++) {
       // Set the two western frontages behind the turning circle at Hanayashiki.
       const park = s < 0 && i < 2
+      // Recess the eastern row to clear the DAK tower and the sightline from the north rail.
+      const setback = s > 0 && i < 3 ? [2.7, 4, 1.3][i] : 0
       const z = -34 - 7 * i,
-        x = park ? -22.5 : s * (10 + (i % 3) * 2.7)
+        x = park ? -22.5 : s * (10 + (i % 3) * 2.7) + setback
       const h = i === 1 && s === -1 ? 4 : 13 + ((i * 11 + (s + 1) * 3) % 17)
       b.box(x, h * 0.5, z, 7.89, h, 6.9, '#111b27')
       for (let j = 0; j < h - 2; j += 3) {
@@ -74,7 +76,7 @@ export function uptown(c: City) {
         c.detail.panel(i % 2 ? 'home' : 'blinds', x - s * 3.97, j + 1.45, z, 6.78, 2.58, -s * side)
       }
       b.box(x - s * 4, 4.23, z, 0.22, 0.16, 6.91, i % 2 ? '#ff6655' : '#55ddff')
-      const lampX = park ? -17.95 : s * 4.6
+      const lampX = park ? -17.95 : setback ? x - 4.55 : s * 4.6
       b.rod([lampX, 0, z], [lampX, 5.64, z], 0.078, '#262036')
       if (park) b.box(lampX, 5.64, z, 0.42, 0.18, 0.42, '#ffba78')
       c.lamp(lampX, 5.62, z, 3, 3, '#ffb066')

@@ -334,6 +334,34 @@ test('a single replacement loop plays at the arcade without the house band', asy
   }
 })
 
+test('street DAK runs each title and its entire story in order, then returns to the first title', async () => {
+  const vite = await worldServer()
+  try {
+    const { pageAt, pageSeconds } = await vite.ssrLoadModule('/src/dak/programme.ts')
+    const articles = JSON.parse(readFileSync('src/dak/articles.json', 'utf8'))
+    let time = 0
+    const first = pageAt(time)
+    for (const article of articles) {
+      const cover = pageAt(time)
+      assert.equal(cover.lines.join(''), article.title.replaceAll('\n', ''))
+      assert.equal(cover.article.via, article.via)
+      let text = ''
+      for (let i = 1; i <= cover.pages; i++) {
+        time += pageSeconds
+        const page = pageAt(time)
+        assert.equal(page.article, cover.article)
+        assert.equal(pageAt(time + pageSeconds - 0.01), page)
+        text += page.lines.join('')
+      }
+      assert.equal(text, article.body.replaceAll('\n', ''))
+      time += pageSeconds
+    }
+    assert.equal(pageAt(time), first)
+  } finally {
+    await vite.close()
+  }
+})
+
 test('all district meshes have finite coordinates and valid surface indices', async (t) => {
   const vite = await worldServer()
   try {
@@ -389,6 +417,43 @@ test('all district meshes have finite coordinates and valid surface indices', as
       for (const mesh of surroundings) mesh.material.dispose()
     })
     const { Vector3 } = await import('three')
+    await t.test('both DAK screens and their sponsor plates face the street and clear the trim', async () => {
+      const { Mesh, Raycaster, DoubleSide, MeshBasicMaterial } = await import('three')
+      const screen = new Mesh(batches.dak)
+      const material = new MeshBasicMaterial({ side: DoubleSide })
+      const obstacles = ['solid', 'entrance', 'screens', 'signs', 'detail'].map((key) => new Mesh(batches[key], material))
+      const { position } = batches.dak.attributes
+      const clear = (eye, target) => {
+        const ray = new Raycaster(eye, target.clone().sub(eye).normalize())
+        const hit = ray.intersectObjects([screen, ...obstacles])[0]
+        assert.ok(
+          hit?.object === screen && Math.abs(hit.distance - eye.distanceTo(target)) < 0.001,
+          'blocked DAK at ' + target.toArray() + ' from ' + eye.toArray(),
+        )
+      }
+      const eye = new Vector3(-3, 1.62, -27)
+      const south = []
+      const west = []
+      for (let i = 0; i < position.count; i += 4) {
+        const corner = (j) => new Vector3().fromBufferAttribute(position, i + j)
+        const centre = corner(0).lerp(corner(2), 0.5)
+        const normal = corner(1).sub(corner(0)).cross(corner(3).sub(corner(0))).normalize()
+        for (let j = 0; j < 4; j++) clear(eye, corner(j).lerp(centre, 0.08))
+        if (normal.x < -0.9) west.push(centre)
+        if (normal.z > 0.9) {
+          south.push(centre)
+          // Narrow lamp posts can obscure a line of text without blocking any of the corners.
+          const street = new Vector3(0, 1.62, -25)
+          for (let j = 1; j < 32; j++) clear(street, corner(0).lerp(corner(1), j / 32).lerp(centre, 0.1))
+        }
+      }
+      for (const face of [south, west]) {
+        assert.equal(face.length, 2)
+        assert.notEqual(face[0].y, face[1].y)
+      }
+      material.dispose()
+      screen.material.dispose()
+    })
     const { rects, width, height } = JSON.parse(readFileSync('src/signs.json', 'utf8'))
     function signCorners(geometry, name) {
       const [left, top, w, h] = rects[name]
