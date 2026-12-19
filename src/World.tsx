@@ -22,7 +22,8 @@ import { Batch, side, type Tile } from './build'
 import { KioskBody, StreetPhysics } from './Colliders'
 import { kiosks, arrival, machines, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
-import { Passersby, StreetProps } from './Valley'
+import { StreetProps } from './Valley'
+import { Passersby } from './StreetCast'
 import { FixtureSurfaces } from './FixtureSurfaces'
 import { CyberEye } from './CyberEye'
 import { StreetGraffiti, StreetRumors } from './rumors/StreetRumors'
@@ -292,9 +293,6 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         )}
         {online && (
           <group>
-            <mesh geometry={city.shield} visible={!playing}>
-              <Surface textures={rain} kind="canopy" />
-            </mesh>
             <mesh geometry={city.web} visible={!playing}>
               <Surface textures={rain} kind="ghost" noticed={chatting && visit.page?.index === stories.guests.length - 1} />
             </mesh>
@@ -315,11 +313,14 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <StreetGraffiti />
       <StreetRumors visit={visit} dispatch={dispatch} online={online} sound={sound} playing={playing} />
       <Contact geometry={city.contact} />
-      {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>
         <Vapour />
       </mesh>
-      {online && !playing && <Passersby rain={rain} page={visit.page} dispatch={dispatch} />}
+      {online && !playing && (
+        <Suspense fallback={null}>
+          <Passersby page={visit.page} dispatch={dispatch} reading={dak.reading} />
+        </Suspense>
+      )}
       <Pavement rain={rain} asphalt={asphalt} source={source} online={online} playing={playing} />
       <StreetTerminals
         atlas={atlas}

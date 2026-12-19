@@ -4,11 +4,9 @@ import { side } from '../build'
 import { KioskBody } from '../Colliders'
 import { guitarOrigin } from '../guitars'
 import { eyeShop, ghostSeats, kiosks, shopCenter, type Point } from '../layout'
-import { streetCast } from '../performers'
 import { CashCounter, ControlGlow, EyeMonitor, PinkEyes, useShopSound } from './Cues'
 import { type Action, type FixedStory, type Visit, stories } from './dialogue'
 import { isPerson } from './people'
-import { PersonTalk } from './PersonTalk'
 import { Graffiti, Speech } from './Speech'
 
 // Attach recessed targets to their own housing so the user can point at
@@ -59,18 +57,6 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
     page?.story !== id ? verb : page.index + 1 < stories[id].length ? '続きを聞く' : '会話を閉じる'
   return (
     <group name="street-rumors">
-      {!playing &&
-        online &&
-        streetCast.map(([x, z, , scale, , person]) => (
-          <PersonTalk
-            key={person}
-            person={person}
-            position={[x, 0, z]}
-            height={1.84 * scale}
-            page={page}
-            dispatch={dispatch}
-          />
-        ))}
       <KioskBody id="workbench">
         {!playing && (
           <Trigger

@@ -8,7 +8,7 @@ export function visibility(batches: Record<string, BufferGeometry>) {
     geometry.computeBoundingBox()
     const box = new Box3().copy(geometry.boundingBox!).expandByScalar(0.02)
     if (geometry === batches.grove) box.expandByScalar(1.2)
-    if (geometry === batches.web || geometry === batches.shield) box.expandByScalar(0.1)
+    if (geometry === batches.web) box.expandByScalar(0.1)
     const mirror = box.clone()
     mirror.max.y = -box.min.y
     mirror.min.y = -box.max.y

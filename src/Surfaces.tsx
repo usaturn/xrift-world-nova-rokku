@@ -140,13 +140,9 @@ const finish = `
     #endif
     float fog=1.-exp(-dist*dist*.000113);
     gl_FragColor=vec4(mix(c,vec3(.033,.063,.094),fog),1.);
-    #ifdef CANOPY
-      float shine=smoothstep(.045,.49,wetCloth.g);
-      gl_FragColor=vec4(rgb*(.53+.66*shine)+.36*rays+.58*wetCloth,.146+.73*shine+.25*grazing);
-    #endif
     #include <colorspace_fragment>
  }`
-const defines = { metal: {}, leaves: { PLANT: 1 }, ghost: { VIRTUAL: 1, GUESTS: 1 }, canopy: { VIRTUAL: 1, CANOPY: 1 } }
+const defines = { metal: {}, leaves: { PLANT: 1 }, ghost: { VIRTUAL: 1, GUESTS: 1 } }
 export function Surface({ textures, kind = 'metal', noticed = false }: { textures: T.Texture; kind?: keyof typeof defines; noticed?: boolean }) {
   const parameters = useMemo(
     () => ({
@@ -168,8 +164,6 @@ export function Surface({ textures, kind = 'metal', noticed = false }: { texture
   })
   return (
     <shaderMaterial
-      transparent={kind === 'canopy'}
-      depthWrite={kind !== 'canopy'}
       args={[parameters]}
       defines={defines[kind]}
       vertexColors
@@ -312,15 +306,30 @@ export function Lightbox({
   )
 }
 
+export function ContactMaterial() {
+  return (
+    <shaderMaterial
+      depthWrite={false}
+      transparent
+      vertexShader={`
+        varying vec2 st;
+        void main(){
+          st=uv*2.-1.;
+          vec4 p=vec4(position,1.);
+          #ifdef USE_INSTANCING
+            p=instanceMatrix*p;
+          #endif
+          gl_Position=projectionMatrix*modelViewMatrix*p;
+        }`}
+      fragmentShader={`varying vec2 st;void main(){gl_FragColor=vec4(.001,.002,.004,.81*(1.-smoothstep(.05,1.,length(st))));}`}
+    />
+  )
+}
+
 export function Contact({ geometry }: { geometry: T.BufferGeometry }) {
   return (
     <mesh geometry={geometry} renderOrder={-3}>
-      <shaderMaterial
-        depthWrite={false}
-        transparent
-        vertexShader={`varying vec2 st;void main(){st=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
-        fragmentShader={`varying vec2 st;void main(){gl_FragColor=vec4(.001,.002,.004,.81*(1.-smoothstep(.05,1.,length(st))));}`}
-      />
+      <ContactMaterial />
     </mesh>
   )
 }
