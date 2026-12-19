@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import { CanvasTexture, MathUtils, Quaternion, SRGBColorSpace, Vector3, type Mesh } from 'three'
 import { ghostSeats, type Point } from '../layout'
 import { plate, surface, text } from '../stream/art'
@@ -53,9 +53,41 @@ function balloon(page: Page) {
   return texture
 }
 
+const Dismiss = createContext<RefObject<(() => void) | null> | null>(null)
+
+// Mount before the player takes key events in the capture phase. Leave clicks and taps
+// to Interactable, and never prevent movement or other platform controls.
+export function SpeechInput({ children }: { children: ReactNode }) {
+  const dismiss = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    const close = () => dismiss.current?.()
+    const move = (event: MouseEvent) => {
+      if (event.movementX || event.movementY) close()
+    }
+    const controller = new AbortController()
+    const options = { capture: true, passive: true, signal: controller.signal }
+    window.addEventListener('keydown', close, options)
+    window.addEventListener('mousemove', move, options)
+    window.addEventListener('wheel', close, options)
+    window.addEventListener('touchmove', close, options)
+    window.addEventListener('blur', close, { signal: controller.signal })
+    return () => controller.abort()
+  }, [])
+  return <Dismiss.Provider value={dismiss}>{children}</Dismiss.Provider>
+}
+
 type Props = { page: Page; origin: Point; next: () => void; close: () => void }
 
 export function Speech({ page, origin, next, close }: Props) {
+  const dismiss = useContext(Dismiss)
+  useLayoutEffect(() => {
+    if (!dismiss) return
+    dismiss.current = close
+    return () => {
+      dismiss.current = null
+    }
+  }, [dismiss, close])
+  const initial = useRef<{ position: Vector3; rotation: Quaternion } | null>(null)
   const mesh = useRef<Mesh>(null)
   const map = useMemo(() => balloon(page), [page])
   useEffect(() => () => map.dispose(), [map])
@@ -68,7 +100,22 @@ export function Speech({ page, origin, next, close }: Props) {
     const bubble = mesh.current
     if (!bubble?.parent) return
     const parent = bubble.parent
-    parent.worldToLocal(point.setFromMatrixPosition(camera.matrixWorld))
+    // Also catch held keys, controller input and head turns. Compare to the opening
+    // pose so slow movement adds up, allowing for physics and headset jitter.
+    point.setFromMatrixPosition(camera.matrixWorld)
+    rotation.setFromRotationMatrix(camera.matrixWorld)
+    initial.current ??= { position: point.clone(), rotation: rotation.clone() }
+    const start = initial.current
+    const xr = gl.xr.isPresenting
+    if (
+      point.distanceTo(start.position) > (xr ? 0.02 : 0.005) ||
+      rotation.angleTo(start.rotation) > MathUtils.degToRad(xr ? 1 : 0.05)
+    ) {
+      bubble.visible = false
+      close()
+      return
+    }
+    parent.worldToLocal(point)
     if (Math.hypot(point.x - origin[0], point.z - origin[2]) > (anchor ? 5.8 : 4.5)) {
       close()
       return

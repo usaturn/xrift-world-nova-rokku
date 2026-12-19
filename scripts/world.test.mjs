@@ -325,6 +325,59 @@ test('street and STREAM buttons are reachable past their own housing but not thr
   }
 })
 
+test('speech stays open for a click but closes on input or a change in viewpoint', async () => {
+  const { createElement: h } = await import('react')
+  const { createRoot, extend } = await import('@react-three/fiber')
+  const three = await import('three')
+  extend(three)
+  const vite = await worldServer()
+  const root = createRoot({})
+  const previous = { window: globalThis.window, document: globalThis.document }
+  try {
+    const { Speech, SpeechInput } = await vite.ssrLoadModule('/src/rumors/Speech.tsx')
+    const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
+    await root.configure({
+      size: { width: 800, height: 600, top: 0, left: 0 },
+      frameloop: 'never',
+      gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
+    })
+    globalThis.window = new EventTarget()
+    globalThis.document = { createElement: () => createCanvas(1, 1) }
+    const page = talk(firstVisit, Object.keys(people)[0]).page
+    let closed = 0
+    const props = { page, origin: [0, 1, 0], close: () => closed++, next: () => assert.fail('unexpected page turn') }
+    const { advance, camera } = root.render(h(SpeechInput, null, h(Speech, props))).getState()
+    camera.position.set(0, 1.5, 2)
+    camera.updateMatrixWorld()
+    advance(0)
+    for (const type of ['mousedown', 'mouseup', 'click']) window.dispatchEvent(new Event(type))
+    advance(0.01)
+    assert.equal(closed, 0)
+    camera.rotateY(0.02)
+    camera.updateMatrixWorld()
+    advance(0.02)
+    assert.equal(closed, 1)
+    camera.rotateY(-0.02)
+    camera.position.x += 0.05
+    camera.updateMatrixWorld()
+    advance(0.03)
+    assert.equal(closed, 2)
+    for (const type of ['keydown', 'wheel', 'touchmove']) {
+      const event = new Event(type, { cancelable: true })
+      const before = closed
+      assert.ok(window.dispatchEvent(event))
+      assert.equal(closed, before + 1)
+    }
+  } finally {
+    root.unmount()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+    await vite.close()
+  }
+})
+
 test('the walk cursor lets the center ray through and hides only while in VR', async () => {
   const { createElement: h } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')

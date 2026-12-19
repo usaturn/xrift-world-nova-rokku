@@ -26,6 +26,7 @@ import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
 import { CyberEye } from './CyberEye'
 import { StreetGraffiti, StreetRumors } from './rumors/StreetRumors'
+import { SpeechInput } from './rumors/Speech'
 import { firstVisit, stories, talk } from './rumors/dialogue'
 import { isPerson } from './rumors/people'
 import { BoutiqueSurface } from './BoutiqueSurface'
@@ -392,9 +393,11 @@ export const World = ({ position = [0, 0, 0], scale = 1 }: WorldProps) => {
           <Entrance />
         </group>
         <PauseKey>
-          <StreetPhysics>
-            <Rokku position={position} scale={scale} />
-          </StreetPhysics>
+          <SpeechInput>
+            <StreetPhysics>
+              <Rokku position={position} scale={scale} />
+            </StreetPhysics>
+          </SpeechInput>
         </PauseKey>
         {import.meta.env.DEV && <DevPreview />}
       </group>
