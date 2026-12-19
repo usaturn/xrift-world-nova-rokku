@@ -61,12 +61,22 @@ export function SpeechInput({ children }: { children: ReactNode }) {
   const dismiss = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     const close = () => dismiss.current?.()
+    let locking = false
+    const click = () => {
+      locking = !document.pointerLockElement
+    }
     const move = (event: MouseEvent) => {
-      if (event.movementX || event.movementY) close()
+      if (!event.movementX && !event.movementY) return
+      // Chromium can report a cursor warp to (0, 0) between the first click
+      // and pointerlockchange. It does not turn the camera.
+      const warp = locking && !document.pointerLockElement && event.clientX === 0 && event.clientY === 0
+      locking = false
+      if (!warp) close()
     }
     const controller = new AbortController()
     const options = { capture: true, passive: true, signal: controller.signal }
     window.addEventListener('keydown', close, options)
+    window.addEventListener('click', click, options)
     window.addEventListener('mousemove', move, options)
     window.addEventListener('wheel', close, options)
     window.addEventListener('touchmove', close, options)

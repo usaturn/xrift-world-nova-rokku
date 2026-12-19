@@ -351,6 +351,11 @@ test('speech stays open for a click but closes on input or a change in viewpoint
     camera.updateMatrixWorld()
     advance(0)
     for (const type of ['mousedown', 'mouseup', 'click']) window.dispatchEvent(new Event(type))
+    // The first click can send the cursor to the origin before the browser acquires pointer lock.
+    const move = (x, y) => window.dispatchEvent(
+      Object.assign(new Event('mousemove'), { clientX: 0, clientY: 0, movementX: x, movementY: y }),
+    )
+    move(-400, -300)
     advance(0.01)
     assert.equal(closed, 0)
     camera.rotateY(0.02)
@@ -362,6 +367,9 @@ test('speech stays open for a click but closes on input or a change in viewpoint
     camera.updateMatrixWorld()
     advance(0.03)
     assert.equal(closed, 2)
+    globalThis.document.pointerLockElement = {}
+    move(1, 0)
+    assert.equal(closed, 3)
     for (const type of ['keydown', 'wheel', 'touchmove']) {
       const event = new Event(type, { cancelable: true })
       const before = closed
