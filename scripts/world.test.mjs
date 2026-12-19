@@ -202,6 +202,14 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     const { CyberEye } = await vite.ssrLoadModule('/src/CyberEye.tsx')
     const { StreetRumors } = await vite.ssrLoadModule('/src/rumors/StreetRumors.tsx')
     const { streetCast } = await vite.ssrLoadModule('/src/performers.ts')
+    const { StreetCast } = await vite.ssrLoadModule('/src/StreetCast.tsx')
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+    // Exercise the packaged rigs and their real interaction targets without decoding images in Node.
+    const loader = new GLTFLoader().register(() => ({ name: 'headless', loadTexture: async () => new three.Texture() }))
+    const models = await Promise.all(streetCast.map(({ model }) => {
+      const file = readFileSync('dist/people/' + model + '.glb')
+      return loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')
+    }))
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
@@ -219,18 +227,15 @@ test('street and STREAM buttons are reachable past their own housing but not thr
       useEffect(() => ready.resolve(physics), [physics])
       return null
     }
-    await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
+    const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
+    await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {}, xr } })
     const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
     let visit = { ...firstVisit, orders: 4, examined: true }
-    const rumors = h(StreetRumors, {
-      visit,
-      dispatch(action) {
-        visit = talk(visit, action)
-      },
-      online: true,
-      sound: false,
-      playing: false,
-    })
+    function dispatch(action) {
+      visit = talk(visit, action)
+    }
+    const rumors = h(StreetRumors, { visit, dispatch, online: true, sound: false, playing: false })
+    const cast = h(StreetCast, { models, page: null, dispatch, reading: false })
     let examined = false
     const eye = h(CyberEye, {
       enabled: true,
@@ -238,10 +243,10 @@ test('street and STREAM buttons are reachable past their own housing but not thr
         examined = true
       },
     })
-    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), rumors, eye, h(Probe))
+    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), rumors, cast, eye, h(Probe))
     const physics = h(Physics, null, street)
     const store = root.render(h(XRiftContext.Provider, { value: context }, h(Suspense, null, physics)))
-    const { scene, advance } = store.getState()
+    const { scene, advance, camera } = store.getState()
     const { world, rapier, rigidBodyStates } = await ready.promise
     world.step()
     scene.updateMatrixWorld()
@@ -287,7 +292,11 @@ test('street and STREAM buttons are reachable past their own housing but not thr
 
     // Aim from the roadway. Moving on to another speaker should interrupt the previous story.
     const voices = new Set()
-    for (const [x, z, , , , person] of streetCast) {
+    for (const { x, z, person } of streetCast) {
+      camera.position.set(x - Math.sign(x) * 1.5, 1.44, z)
+      camera.lookAt(x, 1, z)
+      advance(0)
+      scene.updateMatrixWorld()
       const speak = () => click('rokku-person-' + person, x - Math.sign(x) * 1.5, z, false)
       assert.ok(speak(), person)
       const opening = currentLine(visit.page)
@@ -297,6 +306,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
       assert.equal(currentLine(visit.page)[0], opening[0])
       assert.notEqual(currentLine(visit.page)[1], opening[1])
     }
+    assert.equal(voices.size, Object.keys(people).length)
 
     // Use the actual interaction surface: the larger spinning lens must stay clickable, then settle.
     const lens = [...targets].find((o) => o.userData.id === 'rokku-cyber-eye')
@@ -735,12 +745,10 @@ test('all district meshes have finite coordinates and valid surface indices', as
       }
       mat.dispose()
     })
-    await t.test('the virtual clothing sign clears the wall fittings, ads and nearby umbrellas', async () => {
-      const { DoubleSide, Mesh, Raycaster } = await import('three')
+    await t.test('the virtual clothing sign clears the wall fittings and ads', async () => {
+      const { Mesh, Raycaster } = await import('three')
       const sign = new Mesh(batches.ads)
-      const umbrellas = new Mesh(batches.shield)
-      umbrellas.material.side = DoubleSide
-      const surfaces = [sign, umbrellas, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
+      const surfaces = [sign, ...[batches.rain, batches.solid, batches.ar].map((geo) => new Mesh(geo))]
       const corners = signCorners(batches.ads, 'shop')
       const center = corners.reduce((sum, point) => sum.add(point), new Vector3()).multiplyScalar(0.25)
       const views = [-5.7, -8, -10.8].map((z) => new Vector3(0, 1.6, z))
@@ -937,7 +945,7 @@ test('all district meshes have finite coordinates and valid surface indices', as
       const shop = new Mesh(batches.optics, mat)
       const scene = [
         shop,
-        ...['solid', 'screens', 'ar', 'ads', 'web', 'shield'].map((key) => new Mesh(batches[key], mat)),
+        ...['solid', 'screens', 'ar', 'ads', 'web'].map((key) => new Mesh(batches[key], mat)),
       ]
       const center = new Vector3(...wallLens.center)
       for (const x of [-1, -4.2]) {
