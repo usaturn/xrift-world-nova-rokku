@@ -341,13 +341,16 @@ test('each DAK slot shows one complete illustrated article on the street and in 
     const { drawPage, readerSize, width } = await vite.ssrLoadModule('/src/dak/art.ts')
     const articles = JSON.parse(readFileSync('src/dak/articles.json', 'utf8'))
     const atlas = await loadImage('public/neuro.webp')
+    const plate = await loadImage('public/dak-plate.webp')
     const used = new Set()
     const c = createCanvas(1, 1).getContext('2d')
     // Record actual typesetting and source rectangles without rasterising hundreds of large pages.
     const text = []
     const images = []
     c.fillText = (line, x, y) => text.push({ line, x, y, align: c.textAlign })
-    c.drawImage = (_, ...rect) => images.push(rect)
+    c.drawImage = (source, ...rect) => {
+      if (source === atlas) images.push(rect)
+    }
     let time = 0
     for (const article of articles) {
       const page = pageAt(time)
@@ -355,7 +358,7 @@ test('each DAK slot shows one complete illustrated article on the street and in 
       let picture
       for (const layout of [undefined, readerSize(16 / 9), readerSize(9 / 19)]) {
         text.length = images.length = 0
-        drawPage(c, page, atlas, layout)
+        drawPage(c, page, atlas, layout && { ...layout, plate })
         const lines = text.filter((t) => t.align === 'left')
         assert.equal(lines.map((t) => t.line).join(''), article.body.replaceAll('\n', ''))
         assert.ok(lines.every((t, i) => t.y > (lines[i - 1]?.y ?? 0) && t.y < (layout?.h ?? width)))

@@ -167,7 +167,7 @@ npm run dev
 
 壁面や店頭の画面と空中広告には、場所ごとに違う3枚を割り当てました。縦看板は店名と口上の2枚で、表裏の順序を入れ替えています。通常は5.8秒の静止と1.4秒のクロスフェードを繰り返します。ストリームの大型画面ではライブ告知を10.6秒、公開オーディションを5.8秒表示します。道案内と操作端末は切り替えの対象外です。
 
-花やしきの右奥にあるビルの南面と西面で、金縁の「マリオネット提供」の銘板が街頭 DAK の目印です。通りの北端で案内板の少し左から見上げると、両面が見えます。上下の広告は通りの壁面と同じ方式で切り替わります。
+花やしきの右奥にあるビルの南面と西面で、濃紺の枠と、金色の筆文字で「マリオネット提供」と記した銘板が街頭 DAK の目印です。通りの北端で案内板の少し左から見上げると、両面が見えます。上下の広告は通りの壁面と同じ方式で切り替わります。
 
 両面に「NEURO AGE NOW」の同じ記事が流れます。全154件を30秒ずつ順番に表示して先頭に戻ります。1画面にその記事の挿絵、見出し、本文、配信元が収まります。右上は記事番号、下端の金色の線は次の切り替えまでの進み具合です。
 
@@ -202,6 +202,7 @@ npm run dev
 - 自販機の形状とガラスの表現は `src/VendingMachine.tsx` にあります。缶や筐体の絵柄は `scripts/vending.mjs` で作画し、看板と同じ環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run vending` を実行すると `public/vending.webp` と `src/vending.json` を再生成できます。
 - ロックの各パートは `src/music.ts` で作曲・音声合成し、書き出した音源を `public/band/` に収録しています。再生成する場合は Node.js 24 と libmp3lame を使える FFmpeg を用意し、`npm run rock` を実行します。実行ファイルの場所は環境変数 `FFMPEG` で指定できます。
 - 街頭 DAK の記事と掲載順は `src/dak/articles.json`、表示時間と本文の折り返しは `src/dak/programme.ts`、紙面は `src/dak/art.ts`、拡大表示は `src/dak/Reader.tsx`、外枠と上下の広告は `src/dak/tower.ts` で変更できます。
+- 「マリオネット提供」の銘板は `public/dak-plate.webp` です。看板と同じフォント環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets node scripts/dak-plate.mjs` を実行すると再生成できます。
 - 挿絵は `public/neuro.webp` にまとめ、左上から行ごとに1から数えた番号を各記事の `image` に指定します。再生成する場合は、別管理の原画（3列4段の `1.png` 〜 `13.png` と、差し替え用の2列3段の `special.png`）を用意し、`node scripts/neuro.mjs <原画ディレクトリ>` を実行してください。
 - 看板の作画は `scripts/signs.mjs`、シートからの絵柄選択は `scripts/lettering.mjs` にあります。広告の組み合わせは壁面と縦看板が `src/street.ts`、店頭が `src/retail.ts` と `src/optics.ts`、路上が `src/performers.ts`、広告機が `src/flight.ts` です。切り替え時間は `src/Surfaces.tsx` で調整できます。
 - 飲食店の奥壁や料理、屋台、街の素材、植物、大型ポスターにはこの作品用に生成した画像を使用しています。建物、捕虫葉、傘などはプログラムで構築しています。書籍のページ画像や本文、既存作品の映像は含めていません。

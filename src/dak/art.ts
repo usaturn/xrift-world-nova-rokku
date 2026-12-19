@@ -22,16 +22,6 @@ function polygon(c: Pen, fill: string, ...points: number[]) {
   c.fill()
 }
 
-function star(c: Pen, x: number, y: number, r: number, color: string) {
-  const points: number[] = []
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5
-    const d = i % 2 ? r * 0.46 : r
-    points.push(x + d * Math.sin(a), y - d * Math.cos(a))
-  }
-  polygon(c, color, ...points)
-}
-
 function lettering(c: Pen, text: string, x: number, y: number, size: number, width: number, fill: string, outline = 0) {
   c.font = '900 ' + size + 'px ' + font
   c.textAlign = 'center'
@@ -49,29 +39,9 @@ function lettering(c: Pen, text: string, x: number, y: number, size: number, wid
 
 export const width = 1280
 const glass = width
-export const height = glass + 144
+export const plateHeight = 180
+export const height = glass + plateHeight
 export const glassFraction = glass / height
-
-// This strip is mapped onto the gold crown, outside the changing picture.
-export function drawSponsor(c: Pen) {
-  c.save()
-  c.translate(0, glass)
-  const enamel = c.createLinearGradient(0, 0, 0, 144)
-  enamel.addColorStop(0, '#3a092a')
-  enamel.addColorStop(0.45, '#d61744')
-  enamel.addColorStop(1, '#5b0527')
-  c.fillStyle = enamel
-  c.fillRect(0, 0, width, 144)
-  for (const x of [102, 1178]) {
-    for (const dx of [-1, 1]) {
-      polygon(c, '#ffd451', x + dx * 42, 72, x + dx * 100, 58, x + dx * 100, 86)
-    }
-    star(c, x, 74, 61, '#ffb72e')
-    star(c, x, 74, 41, white)
-  }
-  lettering(c, 'マリオネット提供', 640, 75, 114, 887, '#fff194', 14)
-  c.restore()
-}
 
 type Atlas = CanvasImageSource & { width: number; height: number }
 
@@ -97,7 +67,7 @@ export function readerSize(aspect: number) {
   return { w: width, h: Math.round(width / Math.max(0.57, Math.min(aspect, 1))) }
 }
 
-export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number; h: number }) {
+export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number; h: number; plate: HTMLImageElement }) {
   const { article, issue } = page
   const [base, bright, accent] = channels[article.section]
   const { w, h } = reader ?? { w: width, h: glass }
@@ -113,7 +83,8 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   sky.addColorStop(1, bright)
   c.fillStyle = sky
   c.fillRect(0, 0, w, top)
-  polygon(c, ink, 0, 0, 984, 0, 928, top, 0, top)
+  const masthead = wide ? 1660 : 984
+  polygon(c, ink, 0, 0, masthead, 0, masthead - 56, top, 0, top)
   polygon(c, accent, 0, 0, 250, 0, 209, top, 0, top)
   lettering(c, article.section, 113, top / 2 + 3, 58, 164, ink)
   c.save()
@@ -124,7 +95,9 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
     c.fillRect(844 + i * 29, (top - 50) / 2, 17, 50)
   }
   c.restore()
-  if (wide) lettering(c, '街頭 DAK   //   マリオネット提供', 1290, top / 2 + 3, 36, 595, white)
+  if (wide && reader) {
+    c.drawImage(reader.plate, 950, 5, width / 2, plateHeight / 2)
+  }
   lettering(c, String(issue).padStart(3, '0') + ' / ' + storyCount, w - 158, top / 2 + 4, 49, 270, white, 6)
 
   const x = wide ? 38 : 0

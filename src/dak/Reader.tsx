@@ -8,10 +8,11 @@ import type { Page } from './programme'
 interface ReaderProps {
   page: Page
   atlas: HTMLImageElement
+  plate: HTMLImageElement
   close: () => void
 }
 
-export function Reader({ page, atlas, close }: ReaderProps) {
+export function Reader({ page, atlas, plate, close }: ReaderProps) {
   const size = useThree((state) => state.size)
   const xr = useThree((state) => state.gl.xr.isPresenting)
   const aspect = xr ? 1 : size.width / Math.max(1, size.height)
@@ -23,11 +24,11 @@ export function Reader({ page, atlas, close }: ReaderProps) {
     const canvas = document.createElement('canvas')
     canvas.width = w
     canvas.height = h
-    drawPage(canvas.getContext('2d')!, page, atlas, { w, h })
+    drawPage(canvas.getContext('2d')!, page, atlas, { w, h, plate })
     const map = new CanvasTexture(canvas)
     map.colorSpace = SRGBColorSpace
     return { uniforms: { paper: { value: map }, opening: { value: 0 } } }
-  }, [w, h, page, atlas])
+  }, [w, h, page, atlas, plate])
   useEffect(() => () => material.uniforms.paper.value.dispose(), [material])
 
   useFrame(({ camera, gl }, dt) => {

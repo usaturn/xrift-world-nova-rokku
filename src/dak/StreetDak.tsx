@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Interactable, useXRift } from '@xrift/world-components'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { CanvasTexture, ImageLoader, SRGBColorSpace, type BufferGeometry } from 'three'
-import { drawPage, drawSponsor, width, height, glassFraction } from './art'
+import { drawPage, plateHeight, width, height, glassFraction } from './art'
 import { Reader } from './Reader'
 import { screenControl } from './tower'
 import { pageAt, pageSeconds, type Page } from './programme'
 
 export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry, enabled: boolean) {
   const { baseUrl } = useXRift()
-  const atlas = useLoader(ImageLoader, baseUrl + 'neuro.webp')
+  const [atlas, plate] = useLoader(ImageLoader, [baseUrl + 'neuro.webp', baseUrl + 'dak-plate.webp'])
   const [reading, setReading] = useState<Page | null>(null)
   const pick = useMemo(() => screenControl(buildings), [buildings])
   const display = useMemo(() => {
@@ -17,7 +17,7 @@ export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry
     canvas.width = width
     canvas.height = height
     const context = canvas.getContext('2d')!
-    drawSponsor(context)
+    context.drawImage(plate, 0, height - plateHeight, width, plateHeight)
     const current = pageAt(0)
     drawPage(context, current, atlas)
     const picture = new CanvasTexture(canvas)
@@ -25,7 +25,7 @@ export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry
     picture.anisotropy = 4
     const material = { uniforms: { picture: { value: picture }, progress: { value: 0 } } }
     return { context, current, picture, material }
-  }, [atlas])
+  }, [atlas, plate])
   useEffect(() => () => display.picture.dispose(), [display])
 
   // Update the shared picture before the pavement mirror samples it.
@@ -40,7 +40,7 @@ export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry
   }, -1)
 
   const control = !enabled ? null : reading ? (
-    <Reader page={reading} atlas={atlas} close={() => setReading(null)} />
+    <Reader page={reading} atlas={atlas} plate={plate} close={() => setReading(null)} />
   ) : (
     <Interactable id="rokku-dak" interactionText="街頭 DAK の記事を拡大" onInteract={() => setReading(display.current)}>
       <mesh geometry={geometry} raycast={pick}>

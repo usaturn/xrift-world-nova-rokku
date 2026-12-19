@@ -1,57 +1,43 @@
 import { Mesh, Raycaster, type BufferGeometry, type Intersection } from 'three'
 import { side, type City, type Reel, type XYZ } from '../build'
-import { Fixture, art } from '../fixtures'
-import { glassFraction } from './art'
+import { Fixture } from '../fixtures'
+import { glassFraction, plateHeight, width as canvasWidth } from './art'
 
-const lacquer = '#491029',
-  gold = '#f39c41',
-  ivory = '#fff2a6',
-  ruby = '#ff2458'
+const lacquer = '#0b1929'
+const bronze = '#866944'
+const champagne = '#dfc08a'
 
 function facade(c: City, origin: XYZ, yaw: number, width: number, upper: Reel, lower: Reel, delay: number) {
   const f = new Fixture(c, 'entrance', origin, yaw)
-  const height = width
-  const rim = height / 2 + 0.16
+  const rim = width / 2 + 0.16
   const crown = rim + 0.59
 
-  // Bronze steps, enamel, an illuminated lip and a ruby at each corner.
-  f.box(0, 0, 0.12, width + 0.82, height + 0.8, 0.32, '#261526')
-  f.box(0, 0, 0.29, width + 0.72, height + 0.68, 0.12, gold)
-  f.box(0, 0, 0.36, width + 0.58, height + 0.54, 0.1, lacquer)
-  f.box(0, 0, 0.42, width + 0.16, height + 0.16, 0.06, ivory)
-  c.dak.card(...f.p(0, 0, 0.52), width, height, yaw)
+  // Two narrow brass mouldings separated by recessed midnight-blue lacquer.
+  f.box(0, 0, 0.12, width + 0.8, width + 0.8, 0.32, '#10151d')
+  f.box(0, 0, 0.29, width + 0.69, width + 0.69, 0.12, bronze)
+  f.box(0, 0, 0.36, width + 0.61, width + 0.61, 0.1, lacquer)
+  f.box(0, 0, 0.42, width + 0.15, width + 0.15, 0.06, champagne)
+  f.box(0, 0, 0.46, width + 0.065, width + 0.065, 0.04, lacquer)
+  c.dak.card(...f.p(0, 0, 0.52), width, width, yaw)
   c.dak.region(0, 1 - glassFraction, 1, 1)
 
+  // Short mitred corner inlays and a pair of tapered lines below the screen.
   for (const s of [-1, 1]) {
-    const x = s * (width / 2 + 0.18)
     for (const t of [-1, 1]) {
-      f.button(x, t * rim, 0.43, 0.25, 0.08, gold, 4, 0.19)
-      f.button(x, t * rim, 0.51, 0.16, 0.04, ruby, 4, 0.1)
-      c.lamp(...f.p(x, t * rim, 0.56), 1.2, 1.2, ruby, yaw)
+      const x = s * rim
+      const y = t * rim
+      f.rod([x - s * 0.72, y, 0.426], [x, y, 0.426], 0.009, champagne, 6, 0.035)
+      f.rod([x, y, 0.426], [x, y - t * 0.72, 0.426], 0.035, champagne, 6, 0.009)
     }
-    for (let i = -6; i <= 6; i++) {
-      f.face(null, x, (i * height) / 14, 0.43, 0.1, 0.13, ivory, art.diode)
-    }
-    for (let i = 0; i < 3; i++) {
-      // Stepped wings extend out from both sides of the nameplate.
-      const span = width * (0.15 - 0.025 * i)
-      f.box(s * (width * 0.365 + span / 2), crown + 0.23 - 0.205 * i, 0.25, span, 0.12, 0.24, gold)
-    }
-    f.box(0, s * rim, 0.43, width - 0.25, 0.05, 0.04, ruby)
+    f.rod([s * 0.21, -rim - 0.03, 0.43], [s * width * 0.33, -rim - 0.03, 0.43], 0.028, champagne, 6, 0.006)
   }
-  // The lower rail steps down into a matching jewel between the chaser lights.
-  for (let i = 0; i < 3; i++) {
-    f.box(0, -rim - 0.2 - i * 0.1, 0.22, width * (0.64 - i * 0.16), 0.08, 0.25, gold)
-  }
-  for (let i = -12; i <= 12; i++) {
-    if (i) f.face(null, (i * width) / 26, -rim, 0.47, 0.1, 0.1, ivory, art.diode)
-  }
-  f.button(0, -rim - 0.14, 0.36, 0.27, 0.14, gold, 4, 0.19)
-  f.button(0, -rim - 0.14, 0.5, 0.16, 0.05, ruby, 4, 0.1)
+  f.button(0, -rim - 0.03, 0.41, 0.11, 0.04, champagne, 4, 0.085)
 
-  f.box(0, crown, 0.2, width * 0.76 + 0.22, 1.1, 0.44, gold)
-  f.box(0, crown, 0.43, width * 0.76 + 0.1, 0.98, 0.08, lacquer)
-  c.dak.card(...f.p(0, crown, 0.49), width * 0.76, 0.89, yaw)
+  const plaque = width * 0.86
+  const rise = (plaque * plateHeight) / canvasWidth
+  f.box(0, crown, 0.21, plaque + 0.25, rise + 0.23, 0.36, lacquer)
+  f.box(0, crown, 0.41, plaque + 0.13, rise + 0.12, 0.075, bronze)
+  c.dak.card(...f.p(0, crown, 0.49), plaque, rise, yaw)
   c.dak.region(0, 0, 1, 1 - glassFraction)
 
   const adWidth = width * 0.96
