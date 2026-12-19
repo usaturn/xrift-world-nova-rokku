@@ -54,8 +54,8 @@ function projection(f: Fixture, i: number, hue: string) {
 }
 
 function pod(c: City, i: number) {
-  const { x, z, s } = ghostSeats[i]
-  const f = new Fixture(c, 'auditorium', [x, 0, z], side + s * 0.776)
+  const { x, z, s, yaw } = ghostSeats[i]
+  const f = new Fixture(c, 'auditorium', [x, 0, z], yaw)
   const hue = s > 0 ? aqua : pink
   f.shade(0, 0.012, 0, 1.48, 1.52)
   f.post(0, 0.014, 0, 0.513, 0.099, ink, 16, 0.467)

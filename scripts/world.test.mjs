@@ -6,6 +6,39 @@ import { arrival, clothingShop, kiosks, machines, poles, shopCenter, stationEntr
 import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
+import { firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
+
+test('street conversations unlock for one visit, replay and leave the ordering cycle available', () => {
+  let visit = firstVisit
+  const act = (action) => {
+    visit = talk(visit, action)
+    return visit.page
+  }
+  assert.equal(act('baker'), null)
+  for (let i = 0; i < 3; i++) assert.equal(act('order'), null)
+  assert.equal(act('baker'), null)
+  const first = act('order')
+  assert.ok(first)
+  assert.notDeepEqual(act('baker'), first)
+  act('close')
+  assert.equal(act('order'), null)
+  assert.deepEqual(act('baker'), first)
+  const automaticReply = act('exchange')
+  const conversation = act('exchange')
+  assert.notDeepEqual(automaticReply, conversation)
+  assert.ok(conversation)
+  act('close')
+  assert.deepEqual(act('exchange'), conversation)
+  act('close')
+  assert.equal(act('eye'), null)
+  act('examined')
+  const record = act('eye')
+  assert.ok(record)
+  for (const _ of stories.eye) act('next')
+  assert.equal(visit.page, null)
+  assert.deepEqual(act('eye'), record)
+  assert.equal(talk(firstVisit, 'eye').page, null)
+})
 
 test('walk from spawn to the lookouts, terminals, club, passage and shops without falling', () => {
   const floors = walls.filter((w) => w[1] < 0),
@@ -146,6 +179,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     const { StreetPhysics } = await vite.ssrLoadModule('/src/Colliders.tsx')
     const { StreetTerminals } = await vite.ssrLoadModule('/src/World.tsx')
     const { CyberEye } = await vite.ssrLoadModule('/src/CyberEye.tsx')
+    const { StreetRumors } = await vite.ssrLoadModule('/src/rumors/StreetRumors.tsx')
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
@@ -165,7 +199,21 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     }
     await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
     const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
-    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), h(CyberEye, { enabled: true }), h(Probe))
+    const rumors = h(StreetRumors, {
+      visit: { ...firstVisit, orders: 4, examined: true },
+      dispatch() {},
+      online: true,
+      sound: false,
+      playing: false,
+    })
+    let examined = false
+    const eye = h(CyberEye, {
+      enabled: true,
+      onFinish() {
+        examined = true
+      },
+    })
+    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), rumors, eye, h(Probe))
     const physics = h(Physics, null, street)
     const store = root.render(h(XRiftContext.Provider, { value: context }, h(Suspense, null, physics)))
     const { scene, advance } = store.getState()
@@ -204,6 +252,14 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     assert.ok(deck.state.volume < volume)
     assert.ok(!click('rokku-ad', -4, 6.8), 'the station entrance must still block the ray')
 
+    // The solid cart, workbench, seat shells and shop windows must not swallow the ray.
+    assert.ok(click('rokku-pedal', 6.6, 10))
+    assert.ok(click('rokku-baker', 2.4, 4.8))
+    assert.ok(click('rokku-guest-0', 7.5, -2, false))
+    assert.ok(click('rokku-call', 4.1, -14.5, false))
+    assert.ok(click('rokku-record', -4.2, -21.1))
+    assert.ok(click('rokku-monitor', -4.2, -21.5))
+
     // Use the actual interaction surface: the larger spinning lens must stay clickable, then settle.
     const lens = [...targets].find((o) => o.userData.id === 'rokku-cyber-eye')
     const diameter = () => new three.Box3().setFromObject(lens).getSize(new three.Vector3()).y
@@ -218,7 +274,10 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     advance(0.85)
     assert.ok(Math.abs(first.cross(gaze.value)) > 0)
     assert.ok(click(lens.userData.id, -4.4, -20, false))
+    advance(4.1)
+    assert.ok(!examined, 'restarting the lens must delay playback until it settles')
     advance(6)
+    assert.ok(examined)
     scene.updateMatrixWorld()
     assert.equal(diameter(), rest)
     assert.equal(power.value, 0)
