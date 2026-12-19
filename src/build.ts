@@ -219,8 +219,6 @@ export class City {
   posters = new Batch()
   light = new Batch()
   contact = new Batch()
-  feet = new Batch()
-  shield = new Batch()
   web = new Batch()
   ads = new Batch()
   dak = new Batch()
@@ -263,8 +261,6 @@ export class City {
       posters: this.posters.finish(),
       light: this.light.finish(),
       contact: this.contact.finish(),
-      feet: this.feet.finish(),
-      shield: this.shield.finish(),
       web: this.web.finish(),
       ads: this.ads.finish(),
       dak: this.dak.finish(),
