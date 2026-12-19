@@ -1,6 +1,6 @@
 import articles from './articles.json'
 
-export const pageSeconds = 15
+export const pageSeconds = 8
 export const fadeSeconds = 1.2
 export const storyCount = articles.length
 

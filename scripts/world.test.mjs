@@ -415,9 +415,11 @@ test('each DAK slot shows one complete illustrated article on the street and in 
     // Record actual typesetting and source rectangles without rasterising hundreds of large pages.
     const text = []
     const images = []
+    let logo
     c.fillText = (line, x, y) => text.push({ line, x, y, align: c.textAlign })
     c.drawImage = (source, ...rect) => {
       if (source === atlas) images.push(rect)
+      if (source === plate) logo = rect
     }
     let time = 0
     for (const article of articles) {
@@ -426,8 +428,15 @@ test('each DAK slot shows one complete illustrated article on the street and in 
       let picture
       for (const layout of [undefined, readerSize(16 / 9), readerSize(9 / 19)]) {
         text.length = images.length = 0
+        logo = undefined
         drawPage(c, page, atlas, layout && { ...layout, plate })
         const lines = text.filter((t) => t.align === 'left')
+        if (layout && layout.w > layout.h) {
+          const [x, y, w, h] = logo
+          assert.ok(Math.abs(w - h * plate.width / plate.height) < 1, 'stretched sponsor logo')
+          assert.ok(x >= 0 && x + w < lines[0].x && y + h <= layout.h)
+          assert.ok(text.filter((t) => t.x < lines[0].x).every((t) => t.y < y))
+        }
         assert.equal(lines.map((t) => t.line).join(''), article.body.replaceAll('\n', ''))
         assert.ok(lines.every((t, i) => t.y > (lines[i - 1]?.y ?? 0) && t.y < (layout?.h ?? width)))
         const captions = text.filter((t) => t.align !== 'left').map((t) => t.line)
@@ -519,10 +528,11 @@ test('all district meshes have finite coordinates and valid surface indices', as
     const { Vector3 } = await import('three')
     await t.test('both DAK screens and their sponsor plates face the street and clear the trim', async () => {
       const { Mesh, Raycaster, DoubleSide, MeshBasicMaterial } = await import('three')
+      const plate = await loadImage('public/dak-plate.webp')
       const screen = new Mesh(batches.dak)
       const material = new MeshBasicMaterial({ side: DoubleSide })
       const obstacles = ['solid', 'entrance', 'screens', 'signs', 'detail'].map((key) => new Mesh(batches[key], material))
-      const { position } = batches.dak.attributes
+      const { position, uv } = batches.dak.attributes
       const clear = (eye, target) => {
         const ray = new Raycaster(eye, target.clone().sub(eye).normalize())
         const hit = ray.intersectObjects([screen, ...obstacles])[0]
@@ -537,6 +547,11 @@ test('all district meshes have finite coordinates and valid surface indices', as
       for (let i = 0; i < position.count; i += 4) {
         const corner = (j) => new Vector3().fromBufferAttribute(position, i + j)
         const centre = corner(0).lerp(corner(2), 0.5)
+        // Only the sponsor quads sample the bottom of the shared texture.
+        if (uv.getY(i) === 0) {
+          const aspect = corner(0).distanceTo(corner(1)) / corner(0).distanceTo(corner(3))
+          assert.ok(Math.abs(aspect - plate.width / plate.height) < 0.001)
+        }
         const normal = corner(1).sub(corner(0)).cross(corner(3).sub(corner(0))).normalize()
         for (let j = 0; j < 4; j++) clear(eye, corner(j).lerp(centre, 0.08))
         if (normal.x < -0.9) west.push(centre)

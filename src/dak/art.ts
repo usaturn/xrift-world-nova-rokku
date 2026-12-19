@@ -18,7 +18,7 @@ const desks: Record<string, [string, string, string]> = {
 }
 
 export const width = 1280
-export const plateHeight = 180
+export const plateHeight = 300
 export const height = width + plateHeight
 export const glassFraction = width / height
 
@@ -188,7 +188,9 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   }
   if (wide && reader) {
     const titleEnd = start + title.length * step
-    c.drawImage(reader.plate, (cover - 640) / 2, Math.round((titleEnd + h - 90) / 2), 640, 90)
+    const logoHeight = Math.min(120, h - titleEnd - 40)
+    const logoWidth = logoHeight * reader.plate.width / reader.plate.height
+    c.drawImage(reader.plate, (cover - logoWidth) / 2, (titleEnd + h - logoHeight) / 2, logoWidth, logoHeight)
   }
   const x = wide ? cover + 68 : margin
   const y = wide ? 39 : start + title.length * step + 14

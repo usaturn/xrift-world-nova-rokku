@@ -10,7 +10,6 @@ const champagne = '#dfc08a'
 function facade(c: City, origin: XYZ, yaw: number, width: number, upper: Reel, lower: Reel, delay: number) {
   const f = new Fixture(c, 'entrance', origin, yaw)
   const rim = width / 2 + 0.16
-  const crown = rim + 0.59
 
   // Two narrow brass mouldings separated by recessed midnight-blue lacquer.
   f.box(0, 0, 0.12, width + 0.8, width + 0.8, 0.32, '#10151d')
@@ -33,15 +32,17 @@ function facade(c: City, origin: XYZ, yaw: number, width: number, upper: Reel, l
   }
   f.button(0, -rim - 0.03, 0.41, 0.11, 0.04, champagne, 4, 0.085)
 
-  const plaque = width * 0.86
+  const plaque = width * 0.68
   const rise = (plaque * plateHeight) / canvasWidth
+  const crown = rim + 0.1 + rise / 2
   f.box(0, crown, 0.21, plaque + 0.25, rise + 0.23, 0.36, lacquer)
   f.box(0, crown, 0.41, plaque + 0.13, rise + 0.12, 0.075, bronze)
   c.dak.card(...f.p(0, crown, 0.49), plaque, rise, yaw)
   c.dak.region(0, 0, 1, 1 - glassFraction)
 
   const adWidth = width * 0.96
-  c.panel(upper, ...f.p(0, crown + 1 + adWidth / 4, 0.19), adWidth, adWidth / 2, yaw, undefined, delay)
+  const upperY = crown + rise / 2 + 0.35 + adWidth / 4
+  c.panel(upper, ...f.p(0, upperY, 0.19), adWidth, adWidth / 2, yaw, undefined, delay)
   c.panel(lower, ...f.p(0, -rim - 0.65 - adWidth / 4, 0.19), adWidth, adWidth / 2, yaw, undefined, delay + 3.6)
 }
 
