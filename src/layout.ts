@@ -51,12 +51,17 @@ export const kiosks = {
   adNorth: [-2.05, 1.35, -23],
 } satisfies Record<string, Point>
 
-export const ghostSeats = [7.38, 9.24].flatMap((x) => [-1, 1].map((s) => ({ x, z: -2 + 1.773 * s, s })))
+export const ghostSeats = [7.38, 9.24].flatMap((x) =>
+  [-1, 1].map((s) => ({ x, z: -2 + 1.773 * s, s, yaw: Math.PI / 2 + s * 0.776 })),
+)
 // Full dimensions. Leave a walkable recess between the displays in each shop.
 const eyeZ = shopCenter(eyeShop.bay)
 const guitarZ = shopCenter(guitarShop.bay)
 const shopWall = (side: number, start: number, end: number): Wall => [side * 5.68, 4, (start + end) / 2, 0.5, 8, end - start]
 export const kioskWalls = {
+  workbench: [7.35, 4, guitarZ, 0.4, 8, 1.84],
+  cart: [4.32, 1.4, 3.67, 2.47, 2.8, 4.23],
+  examination: shopWall(-1, -28.03, eyeZ - eyeShop.opening / 2),
   door: [5.12, 1.14, kiosks.band[2], 0.38, 2.28, 2.18],
   stage: [10.62, 0.798, kiosks.mix[2], 0.87, 1.596, 1.31],
   ad: [kiosks.ad[0], 0.85, kiosks.ad[2], 1.12, 1.71, 0.33],
@@ -70,13 +75,11 @@ export const streetWalls: Wall[] = [
   [9.1, -3, -2, 6.8, 6, 5.55],
   [-8.5, -3, -2, 5.65, 6, 5.55],
   [5.68, 4, -16.23, 0.5, 8, 23.6],
-  shopWall(-1, -28.03, eyeZ - eyeShop.opening / 2),
   shopWall(-1, eyeZ + eyeShop.opening / 2, -4.43),
   shopWall(-1, 0.46, 13.22),
   shopWall(1, 0.46, guitarZ - guitarShop.opening / 2),
   shopWall(1, guitarZ + guitarShop.opening / 2, 13.22),
   [6.35, -3, guitarZ, 1.86, 6, guitarShop.opening],
-  [7.35, 4, guitarZ, 0.4, 8, 1.84],
   [6.34, 5.2, guitarZ, 1.84, 5.6, 1.84],
   [-6.55, -3, eyeZ, 1.8, 6, 1.6],
   [-7.42, 4, eyeZ, 0.4, 8, 1.6],
@@ -86,7 +89,6 @@ export const streetWalls: Wall[] = [
   [-11, 4, -2, 0.23, 8, 5.75],
   [12.19, 4, -2, 0.16, 8, 5.75],
   stationEntrance,
-  [4.32, 1.4, 3.67, 2.47, 2.8, 4.23],
   streetAmp,
   ...machines.map(([x, z]): Wall => [x, 1.05, z, 1, 2.1, 1.65]),
   // Deliveries, refuse and switch cabinets along the street and promenade.

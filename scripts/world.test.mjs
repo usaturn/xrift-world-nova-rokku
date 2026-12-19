@@ -6,6 +6,39 @@ import { arrival, clothingShop, kiosks, machines, poles, shopCenter, stationEntr
 import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
+import { firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
+
+test('street conversations unlock for one visit, replay and leave the ordering cycle available', () => {
+  let visit = firstVisit
+  const act = (action) => {
+    visit = talk(visit, action)
+    return visit.page
+  }
+  assert.equal(act('baker'), null)
+  for (let i = 0; i < 3; i++) assert.equal(act('order'), null)
+  assert.equal(act('baker'), null)
+  const first = act('order')
+  assert.ok(first)
+  assert.notDeepEqual(act('baker'), first)
+  act('close')
+  assert.equal(act('order'), null)
+  assert.deepEqual(act('baker'), first)
+  const automaticReply = act('exchange')
+  const conversation = act('exchange')
+  assert.notDeepEqual(automaticReply, conversation)
+  assert.ok(conversation)
+  act('close')
+  assert.deepEqual(act('exchange'), conversation)
+  act('close')
+  assert.equal(act('eye'), null)
+  act('examined')
+  const record = act('eye')
+  assert.ok(record)
+  for (const _ of stories.eye) act('next')
+  assert.equal(visit.page, null)
+  assert.deepEqual(act('eye'), record)
+  assert.equal(talk(firstVisit, 'eye').page, null)
+})
 
 test('walk from spawn to the lookouts, terminals, club, passage and shops without falling', () => {
   const floors = walls.filter((w) => w[1] < 0),
@@ -125,6 +158,13 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
+function worldServerWithSdk() {
+  return worldServer({}, {
+    ssr: { noExternal: ['@xrift/world-components'] },
+    logLevel: 'error', // The SDK ships sourcemaps without the original TypeScript files.
+  })
+}
+
 test('street and STREAM buttons are reachable past their own housing but not through walls', async () => {
   const { createElement: h, Suspense, useEffect } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
@@ -133,19 +173,14 @@ test('street and STREAM buttons are reachable past their own housing but not thr
   const { drawPanel, width, height } = await import('../src/stream/panel.ts')
   const three = await import('three')
   extend(three)
-  const vite = await worldServer(
-    {},
-    {
-      ssr: { noExternal: ['@xrift/world-components'] },
-      logLevel: 'error', // The SDK ships sourcemaps without the original TypeScript files.
-    },
-  )
+  const vite = await worldServerWithSdk()
   const root = createRoot({})
   try {
     const { XRiftContext, LAYERS } = await vite.ssrLoadModule('@xrift/world-components')
     const { StreetPhysics } = await vite.ssrLoadModule('/src/Colliders.tsx')
     const { StreetTerminals } = await vite.ssrLoadModule('/src/World.tsx')
     const { CyberEye } = await vite.ssrLoadModule('/src/CyberEye.tsx')
+    const { StreetRumors } = await vite.ssrLoadModule('/src/rumors/StreetRumors.tsx')
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
@@ -165,7 +200,21 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     }
     await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
     const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
-    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), h(CyberEye, { enabled: true }), h(Probe))
+    const rumors = h(StreetRumors, {
+      visit: { ...firstVisit, orders: 4, examined: true },
+      dispatch() {},
+      online: true,
+      sound: false,
+      playing: false,
+    })
+    let examined = false
+    const eye = h(CyberEye, {
+      enabled: true,
+      onFinish() {
+        examined = true
+      },
+    })
+    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), rumors, eye, h(Probe))
     const physics = h(Physics, null, street)
     const store = root.render(h(XRiftContext.Provider, { value: context }, h(Suspense, null, physics)))
     const { scene, advance } = store.getState()
@@ -204,6 +253,14 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     assert.ok(deck.state.volume < volume)
     assert.ok(!click('rokku-ad', -4, 6.8), 'the station entrance must still block the ray')
 
+    // The solid cart, workbench, seat shells and shop windows must not swallow the ray.
+    assert.ok(click('rokku-pedal', 6.6, 10))
+    assert.ok(click('rokku-baker', 2.4, 4.8))
+    assert.ok(click('rokku-guest-0', 7.5, -2, false))
+    assert.ok(click('rokku-call', 4.1, -14.5, false))
+    assert.ok(click('rokku-record', -4.2, -21.1))
+    assert.ok(click('rokku-monitor', -4.2, -21.5))
+
     // Use the actual interaction surface: the larger spinning lens must stay clickable, then settle.
     const lens = [...targets].find((o) => o.userData.id === 'rokku-cyber-eye')
     const diameter = () => new three.Box3().setFromObject(lens).getSize(new three.Vector3()).y
@@ -218,7 +275,10 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     advance(0.85)
     assert.ok(Math.abs(first.cross(gaze.value)) > 0)
     assert.ok(click(lens.userData.id, -4.4, -20, false))
+    advance(4.1)
+    assert.ok(!examined, 'restarting the lens must delay playback until it settles')
     advance(6)
+    assert.ok(examined)
     scene.updateMatrixWorld()
     assert.equal(diameter(), rest)
     assert.equal(power.value, 0)
@@ -261,12 +321,12 @@ test('the walk cursor lets the center ray through and hides only while in VR', a
   }
 })
 
-test('weather, clothing and arcade shaders update between frames without a React re-render', async () => {
+test('weather, clothing, shop and arcade shaders update between frames without a React re-render', async () => {
   const { createElement: h, Fragment } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
   const three = await import('three')
   extend(three)
-  const vite = await worldServer()
+  const vite = await worldServerWithSdk()
   const root = createRoot({})
   const texture = new three.Texture()
   try {
@@ -275,6 +335,7 @@ test('weather, clothing and arcade shaders update between frames without a React
     const { Weather } = await vite.ssrLoadModule('/src/Weather.tsx')
     const { Surface } = await vite.ssrLoadModule('/src/Surfaces.tsx')
     const { BoutiqueSurface } = await vite.ssrLoadModule('/src/BoutiqueSurface.tsx')
+    const { ControlGlow } = await vite.ssrLoadModule('/src/rumors/Cues.tsx')
     // Mount real R3F materials and run useFrame, skipping only the GPU draw.
     await root.configure({
       frameloop: 'never',
@@ -287,6 +348,8 @@ test('weather, clothing and arcade shaders update between frames without a React
         h(Weather),
         h('mesh', { name: 'grove' }, h(Surface, { textures: texture, kind: 'leaves' })),
         h('mesh', { name: 'boutique' }, h(BoutiqueSurface, { map: texture })),
+        h('group', { name: 'idle' }, h(ControlGlow, { color: 'cyan', size: 1, active: false })),
+        h('group', { name: 'talking' }, h(ControlGlow, { color: 'cyan', size: 1, active: true })),
         h('group', { name: 'arcade' }, h(Pistol, { state })),
       ),
     )
@@ -295,6 +358,7 @@ test('weather, clothing and arcade shaders update between frames without a React
     const grove = scene.getObjectByName('grove').material
     const boutique = scene.getObjectByName('boutique').material
     const pistol = scene.getObjectByName('arcade').children[0].material
+    const glow = (name) => scene.getObjectByName(name).children[0].material.uniforms.pulse.value
     const sample = (seconds) => {
       advance(seconds)
       return {
@@ -302,12 +366,16 @@ test('weather, clothing and arcade shaders update between frames without a React
         grove: grove.uniforms.gust.value,
         boutique: boutique.uniforms.time.value,
         boost: pistol.uniforms.power.value,
+        idle: glow('idle'),
+        talking: glow('talking'),
       }
     }
     const start = sample(0.2)
     const initial = pistol.uniforms.accent.value.clone()
     state.bank += pointsPerGrade
-    sample(0.8)
+    const middle = sample(0.8)
+    assert.notEqual(middle.idle, start.idle)
+    assert.equal(middle.talking, start.talking)
     assert.ok(!initial.equals(pistol.uniforms.accent.value), 'arcade finish did not change on upgrade')
     state.boost = 3
     const end = sample(1.6)

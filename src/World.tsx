@@ -15,7 +15,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 import { Interactable, SpawnPoint, useUsers, useXRift } from '@xrift/world-components'
 import { useFrame, useLoader } from '@react-three/fiber'
-import { useEffect, useMemo, useRef, useState, Suspense } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, Suspense } from 'react'
 import * as T from 'three'
 import { district } from './street'
 import { Batch, side, type Tile } from './build'
@@ -25,6 +25,8 @@ import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
 import { CyberEye } from './CyberEye'
+import { StreetGraffiti, StreetRumors } from './rumors/StreetRumors'
+import { firstVisit, stories, talk } from './rumors/dialogue'
 import { BoutiqueSurface } from './BoutiqueSurface'
 import { Outfits } from './Outfits'
 import { Instruments } from './Instruments'
@@ -186,8 +188,10 @@ function Rokku({ position, scale }: Required<WorldProps>) {
     clip(camera.matrixWorldInverse, camera.projectionMatrix, source.current.matrixWorld, gl.xr.isPresenting)
   })
   const [online, setOnline] = useState(true),
-    [sound, setSound] = useState(true),
-    [order, setOrder] = useState(0)
+    [sound, setSound] = useState(true)
+  const [visit, dispatch] = useReducer(talk, firstVisit)
+  const order = visit.orders ? ((visit.orders - 1) % 3) + 1 : 0
+  const chatting = visit.page?.story === 'guests'
   const [chime, setChime] = useState(0)
   const { getLocalMovement } = useUsers()
   const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
@@ -198,7 +202,10 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
   const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
-  const dak = useStreetDak(city.dak, city.solid, !playing)
+  const dak = useStreetDak(city.dak, city.solid, !playing && !visit.page)
+  useEffect(() => {
+    if (playing || (chatting && !online)) dispatch('close')
+  }, [playing, chatting, online])
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position
@@ -286,7 +293,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
               <Surface textures={rain} kind="canopy" />
             </mesh>
             <mesh geometry={city.web} visible={!playing}>
-              <Surface textures={rain} kind="ghost" />
+              <Surface textures={rain} kind="ghost" noticed={chatting && visit.page?.index === stories.guests.length - 1} />
             </mesh>
             <mesh geometry={city.ads}>
               <Lightbox map={atlas} />
@@ -301,7 +308,9 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         )}
       </group>
       <StarLights lit={lit} />
-      <CyberEye enabled={!playing} />
+      <CyberEye enabled={!playing} onFinish={() => dispatch('examined')} />
+      <StreetGraffiti />
+      <StreetRumors visit={visit} dispatch={dispatch} online={online} sound={sound} playing={playing} />
       <Contact geometry={city.contact} />
       {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>
@@ -329,7 +338,8 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         tile={(['order', 'mint', 'curry', 'bean'] as const)[order]}
         hint="ニンキョウ焼きを頼む"
         action={() => {
-          setOrder((i) => (i % 3) + 1)
+          if (playing) return
+          dispatch('order')
           beep()
         }}
       />
@@ -338,7 +348,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       {arcade}
       {dak.control}
       {!playing && !dak.reading && <WalkCursor />}
-      {!playing && !dak.reading && hud}
+      {!playing && !dak.reading && !visit.page && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
       <Suspense fallback={null}>

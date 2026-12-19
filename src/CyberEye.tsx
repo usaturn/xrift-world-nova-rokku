@@ -75,7 +75,7 @@ const halo = `
     gl_FragColor = vec4(.07,.76,1.,power*glow*(1.-smoothstep(.55,.85,d)));
   }`
 
-export function CyberEye({ enabled }: { enabled: boolean }) {
+export function CyberEye({ enabled, onFinish }: { enabled: boolean; onFinish?: () => void }) {
   const lens = useRef<Group>(null)
   const remaining = useRef(0)
   const params = useMemo(
@@ -88,6 +88,7 @@ export function CyberEye({ enabled }: { enabled: boolean }) {
     time.value = clock.elapsedTime
     if (!remaining.current && !power.value) return
     remaining.current = enabled ? Math.max(0, remaining.current - dt) : 0
+    if (enabled && !remaining.current) onFinish?.()
     // A second click extends the spin without snapping back to the small lens.
     const target = MathUtils.smoothstep(remaining.current, 0, 0.75)
     power.value = Math.min(target, power.value + dt * 2.6)
