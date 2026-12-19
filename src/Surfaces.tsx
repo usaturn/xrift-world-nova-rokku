@@ -2,6 +2,7 @@ import * as T from 'three'
 import atlas from './signs.json'
 import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
+import { ghostSeats } from './layout'
 
 // Shade in local metres so the mirrored copy sees the same light sources.
 // The receiver is kept separate from signage, which emits its own light.
@@ -9,8 +10,25 @@ const vertex = `
  uniform float gust;
  varying vec2 st;
  varying vec3 p, pigment;
+ #ifdef GUESTS
+   uniform vec2 seatA, seatB;
+   uniform float noticed;
+   void turnHead(vec2 seat, float angle){
+     vec2 d=p.xz-seat;
+     if(dot(d,d)>.1) return;
+     float a=angle*smoothstep(1.1,1.23,p.y);
+     p.xz=seat+mat2(cos(a),-sin(a),sin(a),cos(a))*d;
+   }
+ #endif
  void main(){
    st=uv; pigment=color; p=position;
+   #ifdef GUESTS
+     // A leans over to the next seat. B looks back at the eavesdropper.
+     turnHead(seatA,.83*smoothstep(.45,.9,sin(gust*1.18)));
+     vec2 toVisitor=cameraPosition.xz-seatB;
+     float yaw=atan(toVisitor.x,toVisitor.y)-${ghostSeats[1].yaw};
+     turnHead(seatB,clamp(atan(sin(yaw),cos(yaw)),-1.55,1.55)*noticed);
+   #endif
    #ifdef VIRTUAL
      p.x+=.019*p.y*sin(gust*1.82+p.z*1.35);
      p.y+=.01*smoothstep(.81,1.61,p.y)*sin(2.08*gust+p.x);
@@ -128,11 +146,25 @@ const finish = `
     #endif
     #include <colorspace_fragment>
  }`
-const defines = { metal: {}, leaves: { PLANT: 1 }, ghost: { VIRTUAL: 1 }, canopy: { VIRTUAL: 1, CANOPY: 1 } }
-export function Surface({ textures, kind = 'metal' }: { textures: T.Texture; kind?: keyof typeof defines }) {
-  const parameters = useMemo(() => ({ uniforms: { textures: { value: textures }, gust: { value: 0 } } }), [textures])
-  useFrame(({ clock }) => {
+const defines = { metal: {}, leaves: { PLANT: 1 }, ghost: { VIRTUAL: 1, GUESTS: 1 }, canopy: { VIRTUAL: 1, CANOPY: 1 } }
+export function Surface({ textures, kind = 'metal', noticed = false }: { textures: T.Texture; kind?: keyof typeof defines; noticed?: boolean }) {
+  const parameters = useMemo(
+    () => ({
+      uniforms: {
+        textures: { value: textures },
+        gust: { value: 0 },
+        noticed: { value: 0 },
+        seatA: { value: new T.Vector2(ghostSeats[0].x, ghostSeats[0].z) },
+        seatB: { value: new T.Vector2(ghostSeats[1].x, ghostSeats[1].z) },
+      },
+    }),
+    [textures],
+  )
+  useFrame(({ clock }, dt) => {
     parameters.uniforms.gust.value = clock.elapsedTime
+    if (kind !== 'ghost') return
+    const turn = parameters.uniforms.noticed
+    turn.value = T.MathUtils.damp(turn.value, noticed ? 1 : 0, 6, dt)
   })
   return (
     <shaderMaterial
