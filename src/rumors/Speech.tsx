@@ -61,16 +61,16 @@ export function SpeechInput({ children }: { children: ReactNode }) {
   const dismiss = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     const close = () => dismiss.current?.()
-    let locking = false
-    const click = () => {
-      locking = !document.pointerLockElement
+    let unlockedClick: { x: number; y: number } | null = null
+    const click = (event: MouseEvent) => {
+      unlockedClick = document.pointerLockElement ? null : { x: event.clientX, y: event.clientY }
     }
     const move = (event: MouseEvent) => {
       if (!event.movementX && !event.movementY) return
-      // Chromium can report a cursor warp to (0, 0) between the first click
-      // and pointerlockchange. It does not turn the camera.
-      const warp = locking && !document.pointerLockElement && event.clientX === 0 && event.clientY === 0
-      locking = false
+      // Chromium may reset the cursor to the origin as pointer lock starts.
+      // The delta reports the reset even when clientX/Y stay at the click.
+      const warp = unlockedClick && event.movementX === -unlockedClick.x && event.movementY === -unlockedClick.y
+      unlockedClick = null
       if (!warp) close()
     }
     const controller = new AbortController()
