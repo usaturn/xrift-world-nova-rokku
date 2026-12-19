@@ -26,6 +26,7 @@ import { FixtureSurfaces } from './FixtureSurfaces'
 import { CyberEye } from './CyberEye'
 import { StreetGraffiti, StreetRumors } from './rumors/StreetRumors'
 import { firstVisit, stories, talk } from './rumors/dialogue'
+import { isPerson } from './rumors/people'
 import { BoutiqueSurface } from './BoutiqueSurface'
 import { Outfits } from './Outfits'
 import { Instruments } from './Instruments'
@@ -191,6 +192,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const [visit, dispatch] = useReducer(talk, firstVisit)
   const order = visit.orders ? ((visit.orders - 1) % 3) + 1 : 0
   const chatting = visit.page?.story === 'guests'
+  const needsAds = chatting || isPerson(visit.page?.story)
   const [chime, setChime] = useState(0)
   const { getLocalMovement } = useUsers()
   const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
@@ -202,8 +204,8 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const previous = useRef<T.Vector3 | undefined>(undefined)
   const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
   useEffect(() => {
-    if (playing || (chatting && !online)) dispatch('close')
-  }, [playing, chatting, online])
+    if (playing || (needsAds && !online)) dispatch('close')
+  }, [playing, needsAds, online])
   useFrame(() => {
     if (!source.current) return
     const { x, y, z } = getLocalMovement().position
@@ -313,7 +315,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       <mesh geometry={city.air}>
         <Vapour />
       </mesh>
-      {online && !playing && <Passersby rain={rain} />}
+      {online && !playing && <Passersby rain={rain} page={visit.page} dispatch={dispatch} />}
       <Pavement rain={rain} asphalt={asphalt} source={source} online={online} playing={playing} />
       <StreetTerminals
         atlas={atlas}

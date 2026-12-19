@@ -1,12 +1,13 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { CanvasTexture, MathUtils, SRGBColorSpace, Vector3, type Mesh } from 'three'
+import { CanvasTexture, MathUtils, Quaternion, SRGBColorSpace, Vector3, type Mesh } from 'three'
 import { ghostSeats, type Point } from '../layout'
 import { plate, surface, text } from '../stream/art'
 import { drawBio } from '../stream/notes'
-import { currentLine, stories, type Page, type Story } from './dialogue'
+import { currentLine, stories, type Page, type FixedStory } from './dialogue'
+import { isPerson } from './people'
 
-const colors: Record<Story, string> = {
+const colors: Record<FixedStory, string> = {
   guitar: '#71ffb1',
   baker: '#ff88ca',
   guests: '#ff7c91',
@@ -18,7 +19,7 @@ const colors: Record<Story, string> = {
 function balloon(page: Page) {
   const { story, index } = page
   const [speaker, speech, seat] = currentLine(page)
-  const accent = seat !== undefined && seat % 2 ? '#68f5ff' : colors[story]
+  const accent = isPerson(story) ? '#75ffe3' : seat !== undefined && seat % 2 ? '#68f5ff' : colors[story]
   const c = surface(960, 336)
   const bg = c.createLinearGradient(0, 0, 960, 300)
   bg.addColorStop(0, '#091222fa')
@@ -54,6 +55,7 @@ export function Speech({ page, origin, next, close }: Props) {
   const map = useMemo(() => balloon(page), [page])
   useEffect(() => () => map.dispose(), [map])
   const point = useMemo(() => new Vector3(), [])
+  const rotation = useMemo(() => new Quaternion(), [])
   const [, line, seat] = currentLine(page)
   const anchor = seat === undefined ? null : ghostSeats[seat]
   const elapsed = useRef(0)
@@ -82,7 +84,8 @@ export function Speech({ page, origin, next, close }: Props) {
     const x = MathUtils.clamp(point.x * factor, -range, range)
     const y = MathUtils.clamp(point.y * factor + h / 2, h / 2 + halfH * 0.09, halfH * 0.87 - h / 2)
     bubble.position.copy(parent.worldToLocal(point.set(x, y, -depth).applyMatrix4(camera.matrixWorld)))
-    bubble.quaternion.setFromRotationMatrix(camera.matrixWorld)
+    // A walking speaker can face either way. Cancel its rotation before facing the camera.
+    bubble.quaternion.setFromRotationMatrix(camera.matrixWorld).premultiply(parent.getWorldQuaternion(rotation).invert())
     bubble.scale.set(w, h, 1).divideScalar(parent.getWorldScale(point).x)
     // Keep a line visible after returning from a background tab.
     elapsed.current += Math.min(dt, 0.5)

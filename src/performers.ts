@@ -1,24 +1,28 @@
 import { Color } from 'three'
 import { type Batch, City, type XYZ } from './build'
 import { streetAmp } from './layout'
+import type { Person } from './rumors/people'
+
+// The visual batch and the interaction targets share the same placements.
+export const streetCast = [
+  [-2.9, -9.67, 0.81, 1.09, '#ff3269', 'guitarist'],
+  // Face the guitarist from either side of the boutique, keeping the sign clear of umbrellas.
+  [-1.34, -5.51, -2.78, 0.97, '#52f5ff', 'regular'],
+  [-1.61, -11.36, -0.65, 1.03, '#ffb43c', 'fan'],
+  [2.76, -14.27, -1.33, 1.07, '#e093ff', 'singer'],
+  [2.07, -13.02, 2.51, 1.11, '#ff7455', 'bassist'],
+  [-3.14, -17.35, -1.34, 0.98, '#63fffc', 'listener'],
+  [3.37, -22.51, 1.45, 1.04, '#fa57af', 'reporter'],
+  [3.74, -17.55, 1.65, 0.92, '#8ce9ff', 'keys'],
+  [-2.92, -0.44, 1.69, 1.06, '#6bfeff', 'oldtimer'],
+  [3.87, -3.73, -1.41, 1.0, '#ff6585', 'diner'],
+] as const satisfies readonly [number, number, number, number, string, Person][]
 
 // A street set and a scattered audience of virtual visitors. The physical
 // amplifier and chalk marks remain after the IANUS feed is disconnected.
 export function crowd(c: City) {
   const b = c.web
-  for (const [x, z, yaw, s, hue] of [
-    [-2.9, -9.67, 0.81, 1.09, '#ff3269'],
-    // Face the guitarist from either side of the boutique, keeping the sign clear of umbrellas.
-    [-1.34, -5.51, -2.78, 0.97, '#52f5ff'],
-    [-1.61, -11.36, -0.65, 1.03, '#ffb43c'],
-    [2.76, -14.27, -1.33, 1.07, '#e093ff'],
-    [2.07, -13.02, 2.51, 1.11, '#ff7455'],
-    [-3.14, -17.35, -1.34, 0.98, '#63fffc'],
-    [3.37, -22.51, 1.45, 1.04, '#fa57af'],
-    [3.74, -17.55, 1.65, 0.92, '#8ce9ff'],
-    [-2.92, -0.44, 1.69, 1.06, '#6bfeff'],
-    [3.87, -3.73, -1.41, 1.0, '#ff6585'],
-  ] as const) {
+  for (const [x, z, yaw, s, hue, person] of streetCast) {
     const p = (a: number, y: number, d: number): XYZ => [
       x + s * (a * Math.cos(yaw) + d * Math.sin(yaw)),
       y * s,
@@ -92,7 +96,7 @@ export function crowd(c: City) {
     b.box(...p(0.0, 1.229, -0.173), 0.303, 0.352, 0.136, denim, yaw)
     b.box(...p(0.0, 1.302, -0.241), 0.32, 0.102, 0.031, '#36414a', yaw)
     for (const k of [-1, 1]) b.box(...p(k * 0.109, 1.268, -0.264), 0.014, 0.134, 0.018, hue, yaw)
-    if (x === -2.9) {
+    if (person === 'guitarist') {
       b.rod(p(-0.12, 0.97, 0.26), p(-0.12, 0.97, 0.342), 0.213, '#882531', 18)
       b.rod(p(0.03, 1.055, 0.27), p(0.03, 1.055, 0.34), 0.157, '#7f2639', 16)
       b.rod(p(-0.072, 1, 0.352), p(0.67, 1.435, 0.352), 0.044, denim)

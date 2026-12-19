@@ -6,7 +6,7 @@ import { arrival, clothingShop, kiosks, machines, poles, shopCenter, stationEntr
 import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
-import { firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
+import { currentLine, firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
 
 test('street conversations unlock for one visit, replay and leave the ordering cycle available', () => {
   let visit = firstVisit
@@ -181,6 +181,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     const { StreetTerminals } = await vite.ssrLoadModule('/src/World.tsx')
     const { CyberEye } = await vite.ssrLoadModule('/src/CyberEye.tsx')
     const { StreetRumors } = await vite.ssrLoadModule('/src/rumors/StreetRumors.tsx')
+    const { streetCast } = await vite.ssrLoadModule('/src/performers.ts')
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
@@ -200,9 +201,12 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     }
     await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
     const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
+    let visit = { ...firstVisit, orders: 4, examined: true }
     const rumors = h(StreetRumors, {
-      visit: { ...firstVisit, orders: 4, examined: true },
-      dispatch() {},
+      visit,
+      dispatch(action) {
+        visit = talk(visit, action)
+      },
       online: true,
       sound: false,
       playing: false,
@@ -260,6 +264,20 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     assert.ok(click('rokku-call', 4.1, -14.5, false))
     assert.ok(click('rokku-record', -4.2, -21.1))
     assert.ok(click('rokku-monitor', -4.2, -21.5))
+
+    // Aim from the roadway. Moving on to another speaker should interrupt the previous story.
+    const voices = new Set()
+    for (const [x, z, , , , person] of streetCast) {
+      const speak = () => click('rokku-person-' + person, x - Math.sign(x) * 1.5, z, false)
+      assert.ok(speak(), person)
+      const opening = currentLine(visit.page)
+      assert.ok(!voices.has(opening[0]), person)
+      voices.add(opening[0])
+      const automatic = talk(visit, 'next')
+      assert.ok(speak())
+      assert.deepEqual(visit, automatic)
+      assert.notEqual(currentLine(visit.page)[1], opening[1])
+    }
 
     // Use the actual interaction surface: the larger spinning lens must stay clickable, then settle.
     const lens = [...targets].find((o) => o.userData.id === 'rokku-cyber-eye')

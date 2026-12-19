@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { Batch } from './build'
 import { umbrella } from './performers'
+import { PersonTalk, type Conversation } from './rumors/PersonTalk'
 import { Surface } from './Surfaces'
 import { riversideBags, riversideCabinet, shelves } from './layout'
 
@@ -152,8 +153,13 @@ const walkerFragment = `
     #include <colorspace_fragment>
   }`
 
-function Walker({ north, rain }: { north: boolean; rain: T.Texture }) {
+type WalkProps = Conversation & { rain: T.Texture }
+
+function Walker({ north, rain, page, dispatch }: WalkProps & { north: boolean }) {
   const { baseUrl } = useXRift()
+  const person = north ? 'commuter' : 'scout'
+  const talking = page?.story === person
+  const progress = useRef<number | null>(null)
   const file = north ? 'visitor' : 'walker'
   const model = useLoader(GLTFLoader, baseUrl + 'valley/' + file + '.glb')
   const root = useRef<T.Group>(null)
@@ -201,10 +207,12 @@ function Walker({ north, rain }: { north: boolean; rain: T.Texture }) {
     },
     [actor],
   )
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, dt) => {
     if (!root.current) return
     const { mixer, head, uniforms } = actor
-    const distance = (clock.elapsedTime * (north ? 1.32 : 1.19) + (north ? 33.9 : 13.8)) % 38
+    if (progress.current === null) progress.current = clock.elapsedTime
+    else if (!talking) progress.current += dt
+    const distance = (progress.current * (north ? 1.32 : 1.19) + (north ? 33.9 : 13.8)) % 38
     const z = north ? 13.7 - distance : distance - 24.3
     const fade = T.MathUtils.smoothstep(Math.min(distance, 38 - distance), 0, 2.8)
     root.current.position.set(north ? -0.81 : 1.17, 0.016, z)
@@ -223,6 +231,7 @@ function Walker({ north, rain }: { north: boolean; rain: T.Texture }) {
   })
   return (
     <group ref={root} rotation-y={north ? Math.PI : 0}>
+      <PersonTalk person={person} page={page} dispatch={dispatch} available={() => actor.uniforms.fade.value > 0.25} />
       <primitive object={actor.body} />
       {!north && (
         <group ref={parasol} rotation={[-0.25, 0, -0.11]}>
@@ -237,11 +246,11 @@ function Walker({ north, rain }: { north: boolean; rain: T.Texture }) {
   )
 }
 
-export function Passersby({ rain }: { rain: T.Texture }) {
+export function Passersby(props: WalkProps) {
   return (
     <>
-      <Walker north rain={rain} />
-      <Walker north={false} rain={rain} />
+      <Walker north {...props} />
+      <Walker north={false} {...props} />
     </>
   )
 }

@@ -1,6 +1,9 @@
+import { people, type Person } from './people.ts'
+
 // The street only shares stories. Starting a game still checks the pavement alone.
 type Line = readonly [speaker: string, speech: string, seat?: number]
 export const stories = {
+  ...people,
   guitar: [
     ['楽器店の店主', 'おっ、そいつが気になるかい？'],
     ['楽器店の店主', 'クインシー・ジョーンズの音を再現したブースターだ。いい伸びだろ？'],
@@ -52,6 +55,7 @@ export const stories = {
 } as const satisfies Record<string, readonly Line[]>
 
 export type Story = keyof typeof stories
+export type FixedStory = Exclude<Story, Person>
 export type Page = { story: Story; index: number }
 export function currentLine({ story, index }: Page): Line {
   return stories[story][index]
