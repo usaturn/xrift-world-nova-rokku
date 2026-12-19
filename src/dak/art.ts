@@ -1,4 +1,5 @@
-import { storyCount, type Page } from './programme'
+import { tileRect } from './atlas'
+import { storyCount, typeset, type Page } from './programme'
 
 type Pen = CanvasRenderingContext2D
 const ink = '#08091e'
@@ -21,13 +22,6 @@ function polygon(c: Pen, fill: string, ...points: number[]) {
   c.fill()
 }
 
-function disc(c: Pen, x: number, y: number, r: number, color: string) {
-  c.fillStyle = color
-  c.beginPath()
-  c.arc(x, y, r, 0, Math.PI * 2)
-  c.fill()
-}
-
 function star(c: Pen, x: number, y: number, r: number, color: string) {
   const points: number[] = []
   for (let i = 0; i < 10; i++) {
@@ -36,82 +30,6 @@ function star(c: Pen, x: number, y: number, r: number, color: string) {
     points.push(x + d * Math.sin(a), y - d * Math.cos(a))
   }
   polygon(c, color, ...points)
-}
-
-// A backlit enamel badge for each desk. Kept in silhouette so it reads from the pedestrian rail.
-function badge(c: Pen, section: string, accent: string, bright: string) {
-  c.save()
-  c.translate(144, 212)
-  c.rotate(-0.13)
-  disc(c, 0, 0, 109, ink)
-  disc(c, 0, 0, 101, accent)
-  disc(c, 0, 0, 95, ink)
-  c.fillStyle = accent
-  switch (section) {
-    case '怪奇':
-      c.beginPath()
-      c.moveTo(-84, 0)
-      c.quadraticCurveTo(0, -96, 84, 0)
-      c.quadraticCurveTo(0, 96, -84, 0)
-      c.fill()
-      disc(c, 0, 0, 39, ink)
-      disc(c, 0, 0, 29, bright)
-      disc(c, 0, 0, 15, ink)
-      disc(c, -12, -12, 9, white)
-      for (let x = -1; x <= 1; x++) polygon(c, accent, x * 38 - 8, -48, x * 53, -82 + Math.abs(x) * 14, x * 38 + 8, -48)
-      break
-    case '事件':
-      disc(c, 0, -6, 45, bright)
-      c.fillRect(-45, -6, 90, 40)
-      c.fillStyle = white
-      c.fillRect(-27, -22, 14, 42)
-      c.fillRect(-63, 43, 126, 12)
-      for (let i = -2; i <= 2; i++) {
-        c.save()
-        c.rotate(i * 0.64)
-        c.fillRect(-5, -86, 10, 21)
-        c.restore()
-      }
-      break
-    case '美食':
-      c.beginPath()
-      c.arc(0, 3, 70, 0, Math.PI)
-      c.fill()
-      c.fillStyle = ink
-      c.fillRect(-70, 16, 140, 8)
-      c.strokeStyle = white
-      c.lineWidth = 10
-      for (const x of [-35, 0, 35]) {
-        c.beginPath()
-        c.moveTo(x, -11)
-        c.bezierCurveTo(x + 21, -35, x - 15, -37, x, -65)
-        c.stroke()
-      }
-      break
-    case '話題':
-      star(c, 0, 5, 89, accent)
-      star(c, 0, 5, 56, bright)
-      star(c, 0, 5, 32, white)
-      break
-    case '社会':
-      for (const x of [-45, 0, 45]) {
-        const top = x === 0 ? -68 : x < 0 ? -31 : -9
-        c.fillStyle = accent
-        c.fillRect(x - 18, top, 36, 54 - top)
-        c.fillStyle = ink
-        for (let y = top + 12; y < 44; y += 19) c.fillRect(x - 11, y, 22, 7)
-      }
-      break
-    case '電脳':
-      for (let i = -2; i <= 2; i++) {
-        c.fillRect(i * 20 - 5, -73, 10, 146)
-        c.fillRect(-73, i * 20 - 5, 146, 10)
-      }
-      c.fillStyle = ink
-      c.fillRect(-46, -46, 92, 92)
-      polygon(c, white, -30, 8, 14, -40, 5, -7, 30, -7, -15, 40, -5, 8)
-  }
-  c.restore()
 }
 
 function lettering(c: Pen, text: string, x: number, y: number, size: number, width: number, fill: string, outline = 0) {
@@ -130,8 +48,8 @@ function lettering(c: Pen, text: string, x: number, y: number, size: number, wid
 }
 
 export const width = 1280
-export const height = 864
-const glass = 720
+const glass = width
+export const height = glass + 144
 export const glassFraction = glass / height
 
 // This strip is mapped onto the gold crown, outside the changing picture.
@@ -155,73 +73,102 @@ export function drawSponsor(c: Pen) {
   c.restore()
 }
 
-export function drawPage(c: Pen, page: Page) {
-  const { article, issue, number, pages, lines } = page
-  const [base, bright, accent] = channels[article.section]
-  const cover = number === 0
-  const fold = cover ? 340 : 209
-  c.save()
-  c.beginPath()
-  c.rect(0, 0, width, glass)
-  c.clip()
-  c.fillStyle = ink
-  c.fillRect(0, 0, width, glass)
-  const sky = c.createLinearGradient(0, 0, width, fold)
-  sky.addColorStop(0, bright)
-  sky.addColorStop(0.83, base)
-  c.fillStyle = sky
-  c.fillRect(0, 0, width, fold)
+type Atlas = CanvasImageSource & { width: number; height: number }
 
-  // A fan of print rays behind the headline and a slanted news ticker.
+function illustration(c: Pen, atlas: Atlas, image: number, x: number, y: number, w: number, h: number) {
+  const tile = tileRect(image, atlas.width)
+  // Trim from the lower edge for the street headline, keeping faces near the top in view.
+  c.drawImage(atlas, tile.x, tile.y, tile.size, tile.size * h / w, x, y, w, h)
+}
+
+function body(c: Pen, text: string, x: number, y: number, w: number, h: number) {
+  const { size, step, lines } = typeset(text, w, h)
+  c.font = '500 ' + size + 'px ' + font
+  c.textAlign = 'left'
+  c.textBaseline = 'middle'
+  c.fillStyle = white
+  const first = y + (h - (lines.length - 1) * step) / 2
+  lines.forEach((line, i) => c.fillText(line, x, first + step * i, w))
+}
+
+// The street screen is square. The floating edition can set the copy beside the art.
+export function readerSize(aspect: number) {
+  if (aspect >= 1.25) return { w: 1920, h: Math.round(1920 / Math.min(aspect, 1.8)) }
+  return { w: width, h: Math.round(width / Math.max(0.57, Math.min(aspect, 1))) }
+}
+
+export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number; h: number }) {
+  const { article, issue } = page
+  const [base, bright, accent] = channels[article.section]
+  const { w, h } = reader ?? { w: width, h: glass }
+  const wide = w > h
+  const top = wide ? 100 : 80
+  const bottom = h - (wide ? 98 : 86)
   c.save()
-  c.translate(144, 212)
-  c.globalAlpha = 0.29
-  for (let i = 0; i < 32; i++) {
-    polygon(c, bright, 0, 0, 1300, -52, 1300, 52)
-    c.rotate(Math.PI / 16)
-  }
-  c.restore()
   c.fillStyle = ink
-  c.fillRect(0, fold, width, glass - fold)
-  polygon(c, ink, 0, 0, 965, 0, 915, 78, 0, 78)
-  polygon(c, accent, 0, 0, 243, 0, 200, 78, 0, 78)
-  lettering(c, article.section, 108, 42, 62, 164, ink)
+  c.fillRect(0, 0, w, h)
+  const sky = c.createLinearGradient(0, 0, w, 0)
+  sky.addColorStop(0, bright)
+  sky.addColorStop(0.7, base)
+  sky.addColorStop(1, bright)
+  c.fillStyle = sky
+  c.fillRect(0, 0, w, top)
+  polygon(c, ink, 0, 0, 984, 0, 928, top, 0, top)
+  polygon(c, accent, 0, 0, 250, 0, 209, top, 0, top)
+  lettering(c, article.section, 113, top / 2 + 3, 58, 164, ink)
   c.save()
   c.transform(1, 0, -0.2, 1, 0, 0)
-  lettering(c, 'NEURO AGE NOW', 537, 45, 65, 555, white)
+  lettering(c, 'NEURO AGE NOW', 540, top / 2 + 4, 63, 550, white)
   for (let i = 0; i < 3; i++) {
     c.fillStyle = i === 0 ? white : accent
-    c.fillRect(839 + i * 29, 13, 17, 51)
+    c.fillRect(844 + i * 29, (top - 50) / 2, 17, 50)
   }
   c.restore()
-  lettering(c, String(issue).padStart(3, '0') + ' / ' + storyCount, 1118, 44, 51, 277, white, 6)
-  if (cover) badge(c, article.section, accent, bright)
-  lettering(
-    c,
-    article.headline,
-    cover ? 762 : 640,
-    cover ? 211 : 142,
-    cover ? 154 : 100,
-    cover ? 947 : 1180,
-    white,
-    cover ? 21 : 13,
-  )
-  c.fillStyle = accent
-  c.fillRect(0, fold, width, 10)
-  const step = (641 - fold) / lines.length
-  const size = Math.min(cover ? 89 : 75, step * 0.84)
-  for (const [i, line] of lines.entries()) {
-    const y = fold + 11 + step * (i + 0.5)
-    if (cover) lettering(c, line.trim(), 640, y, size, 1196, i === 0 ? accent : white)
-    else {
-      c.font = 'bold ' + size + 'px ' + font
-      c.textAlign = 'left'
-      c.fillStyle = white
-      c.fillText(line, 38, y, 1204)
-    }
+  if (wide) lettering(c, '街頭 DAK   //   マリオネット提供', 1290, top / 2 + 3, 36, 595, white)
+  lettering(c, String(issue).padStart(3, '0') + ' / ' + storyCount, w - 158, top / 2 + 4, 49, 270, white, 6)
+
+  const x = wide ? 38 : 0
+  const photoW = wide ? 800 : w
+  const photoH = wide ? 400 : Math.min(620, Math.round(h * 0.39))
+  const title = article.title.split('\n')
+  const step = wide ? 67 : h > 1500 ? 75 : 52
+  const y = wide ? top + (bottom - top - photoH - 150 - step * title.length) / 2 : top
+  const centre = x + photoW / 2
+  const edge = y + photoH
+  illustration(c, atlas, article.image, x, y, photoW, photoH)
+
+  if (wide) {
+    c.fillStyle = sky
+    c.fillRect(x, edge, photoW, 135)
+    lettering(c, article.headline, centre, edge + 70, 104, photoW - 40, white, 13)
+    c.fillStyle = accent
+    c.fillRect(x, edge - 5, photoW, 6)
+    c.fillRect(x + photoW + 35, top + 40, 3, bottom - top - 80)
+    body(c, article.body, 913, top + 25, w - 960, bottom - top - 50)
+  } else {
+    const shade = c.createLinearGradient(0, edge - 180, 0, edge)
+    shade.addColorStop(0, 'transparent')
+    shade.addColorStop(1, ink)
+    c.fillStyle = shade
+    c.fillRect(0, edge - 180, w, 180)
+    lettering(c, article.headline, centre, edge - 57, 117, w - 86, white, 17)
+    c.fillStyle = accent
+    c.fillRect(0, edge, w, 7)
   }
-  polygon(c, base, 0, 649, 925, 649, 885, 720, 0, 720)
-  lettering(c, article.via, 442, 682, 49, 832, white)
-  lettering(c, cover ? '街頭 DAK' : number + ' / ' + pages, 1101, 682, 50, 276, accent)
+
+  const start = edge + (wide ? 150 : 16)
+  for (const [i, line] of title.entries()) {
+    lettering(c, line.trim(), centre, start + (i + 0.5) * step, step * 0.86, photoW - 60, accent)
+  }
+  if (!wide) {
+    const copy = start + step * title.length + 12
+    body(c, article.body, 42, copy, w - 84, bottom - copy - 15)
+  }
+  c.fillStyle = sky
+  c.fillRect(0, bottom, w, 5)
+  polygon(c, base, 0, bottom, w - 460, bottom, w - 510, h, 0, h)
+  const mid = (bottom + h) / 2
+  lettering(c, article.via, (w - 510) / 2, mid, 45, w - 565, white)
+  lettering(c, reader ? '×  もう一度押して閉じる' : '＋  クリックで拡大', w - 237, mid, 44, 428, accent)
   c.restore()
 }

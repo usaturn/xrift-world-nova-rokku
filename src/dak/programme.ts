@@ -1,14 +1,13 @@
 import articles from './articles.json'
 
-export const pageSeconds = 9
+export const pageSeconds = 30
 export const storyCount = articles.length
 
-export interface Page {
-  article: (typeof articles)[number]
-  issue: number
-  number: number // 0 is the cover
-  pages: number
-  lines: string[]
+const schedule = articles.map((article, index) => ({ article, issue: index + 1 }))
+export type Page = (typeof schedule)[number]
+
+export function pageAt(seconds: number) {
+  return schedule[Math.floor(seconds / pageSeconds) % schedule.length]
 }
 
 // Avoid stranded punctuation, split Latin words and breaks inside short Japanese compounds.
@@ -18,8 +17,8 @@ function canBreak(left: string, right: string) {
   return !/[A-Za-z0-9]{2}|[ァ-ヺー]{2}|[一-龯]{2}/.test(left + right)
 }
 
-// Keep line and page breaks independent of the device's Japanese font.
-function wrap(paragraph: string) {
+// Keep line breaks independent of the device's Japanese font.
+function wrap(paragraph: string, columns: number) {
   const lines: string[] = []
   const chars = Array.from(paragraph)
   for (let start = 0; start < chars.length;) {
@@ -27,7 +26,7 @@ function wrap(paragraph: string) {
     let width = 0
     while (end < chars.length) {
       width += /[ -~]/.test(chars[end]) ? 0.6 : 1
-      if (width > 18) break
+      if (width > columns) break
       end++
     }
     if (end < chars.length) {
@@ -42,21 +41,16 @@ function wrap(paragraph: string) {
   return lines
 }
 
-const schedule: Page[] = articles.flatMap((article, i) => {
-  const body = article.body.split(/\n+/).flatMap(wrap)
-  const pages = Math.ceil(body.length / 4)
-  const story = { article, issue: i + 1, pages }
-  const parts = [{ ...story, number: 0, lines: article.title.split('\n') }]
-  // Balance the body pages so the last screen doesn't hold a lone line.
-  let start = 0
-  for (let number = 1; number <= pages; number++) {
-    const end = Math.ceil((number * body.length) / pages)
-    parts.push({ ...story, number, lines: body.slice(start, end) })
-    start = end
+// Start with the largest type that could fit the available area. Account for
+// paragraph endings and punctuation when fitting the actual lines.
+export function typeset(text: string, width: number, height: number) {
+  const paragraphs = text.split(/\n+/)
+  const leading = 1.38
+  const start = Math.ceil(Math.sqrt((width * height) / (text.length * leading))) + 3
+  for (let size = start; ; size--) {
+    const columns = Math.max(1, Math.floor(width / size))
+    const lines = paragraphs.flatMap((p) => wrap(p, columns))
+    const step = Math.round(size * leading)
+    if (lines.length * step <= height || size === 1) return { lines, size, step }
   }
-  return parts
-})
-
-export function pageAt(seconds: number) {
-  return schedule[Math.floor(seconds / pageSeconds) % schedule.length]
 }

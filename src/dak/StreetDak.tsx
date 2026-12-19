@@ -1,10 +1,17 @@
-import { useEffect, useMemo } from 'react'
-import { useFrame } from '@react-three/fiber'
-import { CanvasTexture, SRGBColorSpace, type BufferGeometry } from 'three'
+import { useEffect, useMemo, useState } from 'react'
+import { Interactable, useXRift } from '@xrift/world-components'
+import { useFrame, useLoader } from '@react-three/fiber'
+import { CanvasTexture, ImageLoader, SRGBColorSpace, type BufferGeometry } from 'three'
 import { drawPage, drawSponsor, width, height, glassFraction } from './art'
-import { pageAt, pageSeconds } from './programme'
+import { Reader } from './Reader'
+import { screenControl } from './tower'
+import { pageAt, pageSeconds, type Page } from './programme'
 
-export function StreetDak({ geometry }: { geometry: BufferGeometry }) {
+export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry, enabled: boolean) {
+  const { baseUrl } = useXRift()
+  const atlas = useLoader(ImageLoader, baseUrl + 'neuro.webp')
+  const [reading, setReading] = useState<Page | null>(null)
+  const pick = useMemo(() => screenControl(buildings), [buildings])
   const display = useMemo(() => {
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -12,13 +19,13 @@ export function StreetDak({ geometry }: { geometry: BufferGeometry }) {
     const context = canvas.getContext('2d')!
     drawSponsor(context)
     const current = pageAt(0)
-    drawPage(context, current)
+    drawPage(context, current, atlas)
     const picture = new CanvasTexture(canvas)
     picture.colorSpace = SRGBColorSpace
     picture.anisotropy = 4
     const material = { uniforms: { picture: { value: picture }, progress: { value: 0 } } }
     return { context, current, picture, material }
-  }, [])
+  }, [atlas])
   useEffect(() => () => display.picture.dispose(), [display])
 
   // Update the shared picture before the pavement mirror samples it.
@@ -26,13 +33,22 @@ export function StreetDak({ geometry }: { geometry: BufferGeometry }) {
     const page = pageAt(clock.elapsedTime)
     if (page !== display.current) {
       display.current = page
-      drawPage(display.context, page)
+      drawPage(display.context, page, atlas)
       display.picture.needsUpdate = true
     }
     display.material.uniforms.progress.value = (clock.elapsedTime % pageSeconds) / pageSeconds
   }, -1)
 
-  return (
+  const control = !enabled ? null : reading ? (
+    <Reader page={reading} atlas={atlas} close={() => setReading(null)} />
+  ) : (
+    <Interactable id="rokku-dak" interactionText="街頭 DAK の記事を拡大" onInteract={() => setReading(display.current)}>
+      <mesh geometry={geometry} raycast={pick}>
+        <meshBasicMaterial visible={false} />
+      </mesh>
+    </Interactable>
+  )
+  const screen = (
     <mesh geometry={geometry}>
       <shaderMaterial
         args={[display.material]}
@@ -60,4 +76,5 @@ export function StreetDak({ geometry }: { geometry: BufferGeometry }) {
       />
     </mesh>
   )
+  return { screen, control, reading: enabled && !!reading }
 }

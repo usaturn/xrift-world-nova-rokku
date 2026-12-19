@@ -1,3 +1,4 @@
+import { Mesh, Raycaster, type BufferGeometry, type Intersection } from 'three'
 import { side, type City, type Reel, type XYZ } from '../build'
 import { Fixture, art } from '../fixtures'
 import { glassFraction } from './art'
@@ -9,7 +10,7 @@ const lacquer = '#491029',
 
 function facade(c: City, origin: XYZ, yaw: number, width: number, upper: Reel, lower: Reel, delay: number) {
   const f = new Fixture(c, 'entrance', origin, yaw)
-  const height = (width * 9) / 16
+  const height = width
   const rim = height / 2 + 0.16
   const crown = rim + 0.59
 
@@ -62,4 +63,28 @@ export function streetDak(c: City) {
   c.solid.box(8, 10, -50, 9, 20, 7, '#2b3751')
   facade(c, [8, 10, -46.5], 0, 8.08, ['adMarionette', 'adNews', 'adShow'], ['adBun', 'burger', 'adSushi'], 0)
   facade(c, [3.5, 10, -50], -side, 6.08, ['adUniversity', 'diver', 'adCalm'], ['adCar', 'adCat', 'mocha'], 1.8)
+}
+
+// XRift only picks objects within arm's reach. Project the two distant glass
+// surfaces onto a virtual control near the user, along the exact same ray.
+export function screenControl(buildings: BufferGeometry): Mesh['raycast'] {
+  const probe = new Raycaster()
+  const walls = new Mesh(buildings)
+  const hits: Intersection[] = []
+  return function (this: Mesh, ray, result) {
+    probe.ray.copy(ray.ray)
+    probe.far = Infinity
+    hits.length = 0
+    Mesh.prototype.raycast.call(this, probe, hits)
+    const hit = hits[0]
+    if (!hit) return
+    walls.matrixWorld.copy(this.matrixWorld)
+    probe.far = hit.distance
+    hits.length = 0
+    walls.raycast(probe, hits)
+    if (hits.length) return
+    hit.distance = 0.3
+    ray.ray.at(hit.distance, hit.point)
+    result.push(hit)
+  }
 }

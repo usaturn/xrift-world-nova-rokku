@@ -169,7 +169,9 @@ npm run dev
 
 花やしきの右奥にあるビルの南面と西面で、金縁の「マリオネット提供」の銘板が街頭 DAK の目印です。通りの北端で案内板の少し左から見上げると、両面が見えます。上下の広告は通りの壁面と同じ方式で切り替わります。
 
-両面に「NEURO AGE NOW」の同じ記事が流れます。表紙の後に本文を9秒ごとにページ送りし、全154件を順番に表示して先頭に戻ります。右上は記事番号、本文の右下はページ番号、下端の金色の線は次の切り替えまでの進み具合です。
+両面に「NEURO AGE NOW」の同じ記事が流れます。全154件を30秒ずつ順番に表示して先頭に戻ります。1画面にその記事の挿絵、見出し、本文、配信元が収まります。右上は記事番号、下端の金色の線は次の切り替えまでの進み具合です。
+
+**記事を拡大する**　画面中央の照準を街頭 DAK に合わせてクリックすると、目の前に記事が広がります。スマートフォンでは「インタラクト」、VRではコントローラーのトリガーを使います。拡大した記事は街頭の表示が切り替わっても手元に残ります。同じ操作でもう一度押すと閉じます。
 
 ## 素材の差し替え
 
@@ -199,7 +201,8 @@ npm run dev
 - 電脳服飾のモデルとテクスチャは `public/outfits.glb` に収録しています。`src/boutique.ts` の `collections` で、モデルのノード名と銘板の画像キーを対応付け、陳列順を指定します。背景と銘板の `public/boutique.webp` と `src/boutique.json` は、看板と同じフォント環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets node scripts/boutique.mjs` を実行すると再生成できます。
 - 自販機の形状とガラスの表現は `src/VendingMachine.tsx` にあります。缶や筐体の絵柄は `scripts/vending.mjs` で作画し、看板と同じ環境で `SENSOJI_ASSETS=/path/to/reso-world-sensoji/assets npm run vending` を実行すると `public/vending.webp` と `src/vending.json` を再生成できます。
 - ロックの各パートは `src/music.ts` で作曲・音声合成し、書き出した音源を `public/band/` に収録しています。再生成する場合は Node.js 24 と libmp3lame を使える FFmpeg を用意し、`npm run rock` を実行します。実行ファイルの場所は環境変数 `FFMPEG` で指定できます。
-- 街頭 DAK の記事と掲載順は `src/dak/articles.json`、改ページと表示時間は `src/dak/programme.ts`、画面の作画は `src/dak/art.ts`、外枠と上下の広告は `src/dak/tower.ts` で変更できます。
+- 街頭 DAK の記事と掲載順は `src/dak/articles.json`、表示時間と本文の折り返しは `src/dak/programme.ts`、紙面は `src/dak/art.ts`、拡大表示は `src/dak/Reader.tsx`、外枠と上下の広告は `src/dak/tower.ts` で変更できます。
+- 挿絵は `public/neuro.webp` にまとめ、左上から行ごとに1から数えた番号を各記事の `image` に指定します。再生成する場合は、別管理の原画（3列4段の `1.png` 〜 `13.png` と、差し替え用の2列3段の `special.png`）を用意し、`node scripts/neuro.mjs <原画ディレクトリ>` を実行してください。
 - 看板の作画は `scripts/signs.mjs`、シートからの絵柄選択は `scripts/lettering.mjs` にあります。広告の組み合わせは壁面と縦看板が `src/street.ts`、店頭が `src/retail.ts` と `src/optics.ts`、路上が `src/performers.ts`、広告機が `src/flight.ts` です。切り替え時間は `src/Surfaces.tsx` で調整できます。
 - 飲食店の奥壁や料理、屋台、街の素材、植物、大型ポスターにはこの作品用に生成した画像を使用しています。建物、捕虫葉、傘などはプログラムで構築しています。書籍のページ画像や本文、既存作品の映像は含めていません。
 - 歩行する2人、街の小物、下草、舗装、雨と川の音には[3D Valley](https://3dvalley.com/)で取得したCC0素材を使用しました。[素材と加工内容](CREDITS.md)を参照してください。`public/local/` の雨と川の音は、入れたものが優先されます。

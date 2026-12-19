@@ -334,29 +334,45 @@ test('a single replacement loop plays at the arcade without the house band', asy
   }
 })
 
-test('street DAK runs each title and its entire story in order, then returns to the first title', async () => {
+test('each DAK slot shows one complete illustrated article on the street and in both reader layouts', async () => {
   const vite = await worldServer()
   try {
     const { pageAt, pageSeconds } = await vite.ssrLoadModule('/src/dak/programme.ts')
+    const { drawPage, readerSize, width } = await vite.ssrLoadModule('/src/dak/art.ts')
     const articles = JSON.parse(readFileSync('src/dak/articles.json', 'utf8'))
+    const atlas = await loadImage('public/neuro.webp')
+    const used = new Set()
+    const c = createCanvas(1, 1).getContext('2d')
+    // Record actual typesetting and source rectangles without rasterising hundreds of large pages.
+    const text = []
+    const images = []
+    c.fillText = (line, x, y) => text.push({ line, x, y, align: c.textAlign })
+    c.drawImage = (_, ...rect) => images.push(rect)
     let time = 0
-    const first = pageAt(time)
     for (const article of articles) {
-      const cover = pageAt(time)
-      assert.equal(cover.lines.join(''), article.title.replaceAll('\n', ''))
-      assert.equal(cover.article.via, article.via)
-      let text = ''
-      for (let i = 1; i <= cover.pages; i++) {
-        time += pageSeconds
-        const page = pageAt(time)
-        assert.equal(page.article, cover.article)
-        assert.equal(pageAt(time + pageSeconds - 0.01), page)
-        text += page.lines.join('')
+      const page = pageAt(time)
+      assert.equal(pageAt(time + pageSeconds - 0.01), page)
+      let picture
+      for (const layout of [undefined, readerSize(16 / 9), readerSize(9 / 19)]) {
+        text.length = images.length = 0
+        drawPage(c, page, atlas, layout)
+        const lines = text.filter((t) => t.align === 'left')
+        assert.equal(lines.map((t) => t.line).join(''), article.body.replaceAll('\n', ''))
+        assert.ok(lines.every((t, i) => t.y > (lines[i - 1]?.y ?? 0) && t.y < (layout?.h ?? width)))
+        const captions = text.filter((t) => t.align !== 'left').map((t) => t.line)
+        assert.ok(captions.join('').includes(article.title.split('\n').map((s) => s.trim()).join('')))
+        assert.ok(captions.includes(article.via))
+        assert.equal(images.length, 1)
+        const [[x, y, w, h]] = images
+        assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= atlas.width && y + h <= atlas.height)
+        picture ??= x + ',' + y
+        assert.equal(x + ',' + y, picture)
       }
-      assert.equal(text, article.body.replaceAll('\n', ''))
+      assert.ok(!used.has(picture), 'reused illustration for article ' + page.issue)
+      used.add(picture)
       time += pageSeconds
     }
-    assert.equal(pageAt(time), first)
+    assert.equal(pageAt(time), pageAt(0))
   } finally {
     await vite.close()
   }
@@ -447,9 +463,19 @@ test('all district meshes have finite coordinates and valid surface indices', as
           for (let j = 1; j < 32; j++) clear(street, corner(0).lerp(corner(1), j / 32).lerp(centre, 0.1))
         }
       }
+      const { screenControl } = await vite.ssrLoadModule('/src/dak/tower.ts')
+      const pick = new Mesh(batches.dak, screen.material)
+      pick.raycast = screenControl(batches.solid)
       for (const face of [south, west]) {
         assert.equal(face.length, 2)
         assert.notEqual(face[0].y, face[1].y)
+        const aim = face[0].clone().sub(eye).normalize()
+        const ray = new Raycaster(eye, aim, 0, 3.5)
+        assert.equal(ray.intersectObject(screen).length, 0)
+        const [hit] = ray.intersectObject(pick)
+        assert.ok(hit && hit.distance <= ray.far && ray.ray.distanceToPoint(hit.point) < 0.0001)
+        ray.ray.direction.set(0, -1, 0)
+        assert.equal(ray.intersectObject(pick).length, 0)
       }
       material.dispose()
       screen.material.dispose()
