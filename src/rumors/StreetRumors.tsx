@@ -4,15 +4,18 @@ import { side } from '../build'
 import { KioskBody } from '../Colliders'
 import { guitarOrigin } from '../guitars'
 import { eyeShop, ghostSeats, kiosks, shopCenter, type Point } from '../layout'
+import { streetCast } from '../performers'
 import { CashCounter, ControlGlow, EyeMonitor, PinkEyes, useShopSound } from './Cues'
-import { type Action, type Story, type Visit, stories } from './dialogue'
+import { type Action, type FixedStory, type Visit, stories } from './dialogue'
+import { isPerson } from './people'
+import { PersonTalk } from './PersonTalk'
 import { Graffiti, Speech } from './Speech'
 
 // Attach recessed targets to their own housing so the user can point at
 // the actual prop, even from the side. The colliders stay during games.
 const changeZ = shopCenter(4)
 const call: Point = [5.36, 1.719, changeZ - 0.34]
-const origins: Record<Story, Point> = {
+const origins: Record<FixedStory, Point> = {
   guitar: [guitarOrigin[0] + 1.808, 0.89, guitarOrigin[2] + 0.195],
   baker: [4.4, 1.86, 3.65 - 0.513],
   guests: [8.31, 1.55, -2],
@@ -52,10 +55,22 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
   const { page, orders, examined } = visit
   const story = page?.story
   useShopSound(story, sound && !playing)
-  const hint = (id: Story, verb: string) =>
+  const hint = (id: FixedStory, verb: string) =>
     page?.story !== id ? verb : page.index + 1 < stories[id].length ? '続きを聞く' : '会話を閉じる'
   return (
     <group name="street-rumors">
+      {!playing &&
+        online &&
+        streetCast.map(([x, z, , scale, , person]) => (
+          <PersonTalk
+            key={person}
+            person={person}
+            position={[x, 0, z]}
+            height={1.84 * scale}
+            page={page}
+            dispatch={dispatch}
+          />
+        ))}
       <KioskBody id="workbench">
         {!playing && (
           <Trigger
@@ -148,7 +163,7 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
           </group>
         )}
       </KioskBody>
-      {!playing && page && (
+      {!playing && page && !isPerson(page.story) && (
         <Speech
           key={page.story + page.index}
           page={page}

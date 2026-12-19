@@ -6,7 +6,27 @@ import { arrival, clothingShop, kiosks, machines, poles, shopCenter, stationEntr
 import { duration, score } from '../src/music.ts'
 import { createNight } from '../src/harpo/night.ts'
 import { pointsPerGrade } from '../src/harpo/grades.ts'
-import { firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
+import { currentLine, firstVisit, stories, talk } from '../src/rumors/dialogue.ts'
+import { people } from '../src/rumors/people.ts'
+
+test('each passerby alternates independently on contact, never on a speech timeout', () => {
+  let visit = firstVisit
+  const openings = new Map()
+  for (const person of Object.keys(people)) {
+    visit = talk(visit, person)
+    openings.set(person, currentLine(visit.page)[1])
+    visit = talk(visit, 'next')
+    assert.equal(visit.page, null)
+  }
+  for (const [person, first] of openings) {
+    visit = talk(visit, person)
+    assert.notEqual(currentLine(visit.page)[1], first)
+    assert.equal(currentLine(talk(firstVisit, person).page)[1], first)
+    visit = talk(visit, person)
+    assert.equal(currentLine(visit.page)[1], first)
+    visit = talk(visit, 'close')
+  }
+})
 
 test('street conversations unlock for one visit, replay and leave the ordering cycle available', () => {
   let visit = firstVisit
@@ -181,6 +201,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     const { StreetTerminals } = await vite.ssrLoadModule('/src/World.tsx')
     const { CyberEye } = await vite.ssrLoadModule('/src/CyberEye.tsx')
     const { StreetRumors } = await vite.ssrLoadModule('/src/rumors/StreetRumors.tsx')
+    const { streetCast } = await vite.ssrLoadModule('/src/performers.ts')
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
@@ -200,9 +221,12 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     }
     await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
     const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
+    let visit = { ...firstVisit, orders: 4, examined: true }
     const rumors = h(StreetRumors, {
-      visit: { ...firstVisit, orders: 4, examined: true },
-      dispatch() {},
+      visit,
+      dispatch(action) {
+        visit = talk(visit, action)
+      },
       online: true,
       sound: false,
       playing: false,
@@ -261,6 +285,19 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     assert.ok(click('rokku-record', -4.2, -21.1))
     assert.ok(click('rokku-monitor', -4.2, -21.5))
 
+    // Aim from the roadway. Moving on to another speaker should interrupt the previous story.
+    const voices = new Set()
+    for (const [x, z, , , , person] of streetCast) {
+      const speak = () => click('rokku-person-' + person, x - Math.sign(x) * 1.5, z, false)
+      assert.ok(speak(), person)
+      const opening = currentLine(visit.page)
+      assert.ok(!voices.has(opening[0]), person)
+      voices.add(opening[0])
+      assert.ok(speak())
+      assert.equal(currentLine(visit.page)[0], opening[0])
+      assert.notEqual(currentLine(visit.page)[1], opening[1])
+    }
+
     // Use the actual interaction surface: the larger spinning lens must stay clickable, then settle.
     const lens = [...targets].find((o) => o.userData.id === 'rokku-cyber-eye')
     const diameter = () => new three.Box3().setFromObject(lens).getSize(new three.Vector3()).y
@@ -284,6 +321,66 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     assert.equal(power.value, 0)
   } finally {
     root.unmount()
+    await vite.close()
+  }
+})
+
+test('speech stays open for a click but closes on input or a change in viewpoint', async () => {
+  const { createElement: h } = await import('react')
+  const { createRoot, extend } = await import('@react-three/fiber')
+  const three = await import('three')
+  extend(three)
+  const vite = await worldServer()
+  const root = createRoot({})
+  const previous = { window: globalThis.window, document: globalThis.document }
+  try {
+    const { Speech, SpeechInput } = await vite.ssrLoadModule('/src/rumors/Speech.tsx')
+    const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
+    await root.configure({
+      size: { width: 800, height: 600, top: 0, left: 0 },
+      frameloop: 'never',
+      gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
+    })
+    globalThis.window = new EventTarget()
+    globalThis.document = { createElement: () => createCanvas(1, 1) }
+    const page = talk(firstVisit, Object.keys(people)[0]).page
+    let closed = 0
+    const props = { page, origin: [0, 1, 0], close: () => closed++, next: () => assert.fail('unexpected page turn') }
+    const { advance, camera } = root.render(h(SpeechInput, null, h(Speech, props))).getState()
+    camera.position.set(0, 1.5, 2)
+    camera.updateMatrixWorld()
+    advance(0)
+    const mouse = (type, clientX, clientY, movementX = 0, movementY = 0) =>
+      window.dispatchEvent(Object.assign(new Event(type), { clientX, clientY, movementX, movementY }))
+    for (const type of ['mousedown', 'mouseup', 'click']) mouse(type, 400, 300)
+    // With pointer lock the cursor may be reset to the origin while clientX/Y stay fixed.
+    globalThis.document.pointerLockElement = {}
+    mouse('mousemove', 400, 300, -400, -300)
+    advance(0.01)
+    assert.equal(closed, 0)
+    camera.rotateY(0.02)
+    camera.updateMatrixWorld()
+    advance(0.02)
+    assert.equal(closed, 1)
+    camera.rotateY(-0.02)
+    camera.position.x += 0.05
+    camera.updateMatrixWorld()
+    advance(0.03)
+    assert.equal(closed, 2)
+    mouse('mousemove', 400, 300, 1, 0)
+    assert.equal(closed, 3)
+    for (const type of ['keydown', 'wheel', 'touchmove']) {
+      const event = new Event(type, { cancelable: true })
+      const before = closed
+      assert.ok(window.dispatchEvent(event))
+      assert.equal(closed, before + 1)
+    }
+  } finally {
+    root.unmount()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
     await vite.close()
   }
 })

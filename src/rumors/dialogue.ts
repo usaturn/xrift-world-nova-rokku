@@ -1,6 +1,9 @@
+import { isPerson, people, type Person } from './people.ts'
+
 // The street only shares stories. Starting a game still checks the pavement alone.
 type Line = readonly [speaker: string, speech: string, seat?: number]
 export const stories = {
+  ...people,
   guitar: [
     ['楽器店の店主', 'おっ、そいつが気になるかい？'],
     ['楽器店の店主', 'クインシー・ジョーンズの音を再現したブースターだ。いい伸びだろ？'],
@@ -52,6 +55,7 @@ export const stories = {
 } as const satisfies Record<string, readonly Line[]>
 
 export type Story = keyof typeof stories
+export type FixedStory = Exclude<Story, Person>
 export type Page = { story: Story; index: number }
 export function currentLine({ story, index }: Page): Line {
   return stories[story][index]
@@ -61,14 +65,24 @@ export type Visit = {
   orders: number
   called: boolean
   examined: boolean
+  nextRumor: Partial<Record<Person, 0 | 1>>
   page: Page | null
 }
 
-export const firstVisit: Visit = { orders: 0, called: false, examined: false, page: null }
+export const firstVisit: Visit = { orders: 0, called: false, examined: false, nextRumor: {}, page: null }
 export type Action = Exclude<Story, 'busy'> | 'order' | 'examined' | 'close' | 'next'
 
 export function talk(state: Visit, action: Action): Visit {
   const { orders, page } = state
+  // Count only direct conversations. A timeout or a walk away must never consume the other rumor.
+  if (isPerson(action)) {
+    const index = state.nextRumor[action] ?? 0
+    return {
+      ...state,
+      page: { story: action, index },
+      nextRumor: { ...state.nextRumor, [action]: index === 0 ? 1 : 0 },
+    }
+  }
   switch (action) {
     case 'order':
       // Keep serving all three fillings even after the droid starts talking.
@@ -79,6 +93,7 @@ export function talk(state: Visit, action: Action): Visit {
       return page ? { ...state, page: null } : state
     case 'next':
       if (!page) return state
+      if (isPerson(page.story)) return { ...state, page: null }
       return { ...state, page: page.index + 1 < stories[page.story].length ? { ...page, index: page.index + 1 } : null }
     case 'exchange':
       if (!state.called) return { ...state, called: true, page: { story: 'busy', index: 0 } }

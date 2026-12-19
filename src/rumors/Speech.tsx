@@ -1,12 +1,13 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
-import { CanvasTexture, MathUtils, SRGBColorSpace, Vector3, type Mesh } from 'three'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
+import { CanvasTexture, MathUtils, Quaternion, SRGBColorSpace, Vector3, type Mesh } from 'three'
 import { ghostSeats, type Point } from '../layout'
 import { plate, surface, text } from '../stream/art'
 import { drawBio } from '../stream/notes'
-import { currentLine, stories, type Page, type Story } from './dialogue'
+import { currentLine, stories, type Page, type FixedStory } from './dialogue'
+import { isPerson } from './people'
 
-const colors: Record<Story, string> = {
+const colors: Record<FixedStory, string> = {
   guitar: '#71ffb1',
   baker: '#ff88ca',
   guests: '#ff7c91',
@@ -18,7 +19,7 @@ const colors: Record<Story, string> = {
 function balloon(page: Page) {
   const { story, index } = page
   const [speaker, speech, seat] = currentLine(page)
-  const accent = seat !== undefined && seat % 2 ? '#68f5ff' : colors[story]
+  const accent = isPerson(story) ? '#75ffe3' : seat !== undefined && seat % 2 ? '#68f5ff' : colors[story]
   const c = surface(960, 336)
   const bg = c.createLinearGradient(0, 0, 960, 300)
   bg.addColorStop(0, '#091222fa')
@@ -37,7 +38,12 @@ function balloon(page: Page) {
   }
   text(c, speaker, 104, 55, 36, accent)
   const total = stories[story].length
-  for (let i = 0; i < total; i++) plate(c, 936 - (total - i) * 28, 49, 20, 8, i <= index ? accent : '#47506a', 4)
+  if (isPerson(story)) {
+    text(c, 'もう一度話すと別の噂', 514, 55, 28, '#c3d1e5', 290)
+    text(c, `${index + 1} / ${total}`, 840, 55, 32, accent, 82)
+  } else {
+    for (let i = 0; i < total; i++) plate(c, 936 - (total - i) * 28, 49, 20, 8, i <= index ? accent : '#47506a', 4)
+  }
   plate(c, 40, 91, 878, 2, '#56607a')
   c.translate(42, 104)
   c.scale(1.2, 1.2)
@@ -47,13 +53,56 @@ function balloon(page: Page) {
   return texture
 }
 
+const Dismiss = createContext<RefObject<(() => void) | null> | null>(null)
+
+// Mount before the player takes key events in the capture phase. Leave clicks and taps
+// to Interactable, and never prevent movement or other platform controls.
+export function SpeechInput({ children }: { children: ReactNode }) {
+  const dismiss = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    const close = () => dismiss.current?.()
+    let unlockedClick: { x: number; y: number } | null = null
+    const click = (event: MouseEvent) => {
+      unlockedClick = document.pointerLockElement ? null : { x: event.clientX, y: event.clientY }
+    }
+    const move = (event: MouseEvent) => {
+      if (!event.movementX && !event.movementY) return
+      // Chromium may reset the cursor to the origin as pointer lock starts.
+      // The delta reports the reset even when clientX/Y stay at the click.
+      const warp = unlockedClick && event.movementX === -unlockedClick.x && event.movementY === -unlockedClick.y
+      unlockedClick = null
+      if (!warp) close()
+    }
+    const controller = new AbortController()
+    const options = { capture: true, passive: true, signal: controller.signal }
+    window.addEventListener('keydown', close, options)
+    window.addEventListener('click', click, options)
+    window.addEventListener('mousemove', move, options)
+    window.addEventListener('wheel', close, options)
+    window.addEventListener('touchmove', close, options)
+    window.addEventListener('blur', close, { signal: controller.signal })
+    return () => controller.abort()
+  }, [])
+  return <Dismiss.Provider value={dismiss}>{children}</Dismiss.Provider>
+}
+
 type Props = { page: Page; origin: Point; next: () => void; close: () => void }
 
 export function Speech({ page, origin, next, close }: Props) {
+  const dismiss = useContext(Dismiss)
+  useLayoutEffect(() => {
+    if (!dismiss) return
+    dismiss.current = close
+    return () => {
+      dismiss.current = null
+    }
+  }, [dismiss, close])
+  const initial = useRef<{ position: Vector3; rotation: Quaternion } | null>(null)
   const mesh = useRef<Mesh>(null)
   const map = useMemo(() => balloon(page), [page])
   useEffect(() => () => map.dispose(), [map])
   const point = useMemo(() => new Vector3(), [])
+  const rotation = useMemo(() => new Quaternion(), [])
   const [, line, seat] = currentLine(page)
   const anchor = seat === undefined ? null : ghostSeats[seat]
   const elapsed = useRef(0)
@@ -61,7 +110,22 @@ export function Speech({ page, origin, next, close }: Props) {
     const bubble = mesh.current
     if (!bubble?.parent) return
     const parent = bubble.parent
-    parent.worldToLocal(point.setFromMatrixPosition(camera.matrixWorld))
+    // Also catch held keys, controller input and head turns. Compare to the opening
+    // pose so slow movement adds up, allowing for physics and headset jitter.
+    point.setFromMatrixPosition(camera.matrixWorld)
+    rotation.setFromRotationMatrix(camera.matrixWorld)
+    initial.current ??= { position: point.clone(), rotation: rotation.clone() }
+    const start = initial.current
+    const xr = gl.xr.isPresenting
+    if (
+      point.distanceTo(start.position) > (xr ? 0.02 : 0.005) ||
+      rotation.angleTo(start.rotation) > MathUtils.degToRad(xr ? 1 : 0.05)
+    ) {
+      bubble.visible = false
+      close()
+      return
+    }
+    parent.worldToLocal(point)
     if (Math.hypot(point.x - origin[0], point.z - origin[2]) > (anchor ? 5.8 : 4.5)) {
       close()
       return
@@ -82,7 +146,8 @@ export function Speech({ page, origin, next, close }: Props) {
     const x = MathUtils.clamp(point.x * factor, -range, range)
     const y = MathUtils.clamp(point.y * factor + h / 2, h / 2 + halfH * 0.09, halfH * 0.87 - h / 2)
     bubble.position.copy(parent.worldToLocal(point.set(x, y, -depth).applyMatrix4(camera.matrixWorld)))
-    bubble.quaternion.setFromRotationMatrix(camera.matrixWorld)
+    // A walking speaker can face either way. Cancel its rotation before facing the camera.
+    bubble.quaternion.setFromRotationMatrix(camera.matrixWorld).premultiply(parent.getWorldQuaternion(rotation).invert())
     bubble.scale.set(w, h, 1).divideScalar(parent.getWorldScale(point).x)
     // Keep a line visible after returning from a background tab.
     elapsed.current += Math.min(dt, 0.5)
