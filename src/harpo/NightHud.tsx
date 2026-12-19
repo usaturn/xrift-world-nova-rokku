@@ -37,6 +37,7 @@ const mint = '#6bffdf',
   gold = '#ffcb5f'
 const metal = ['#fc9c61', '#c4d4eb', gold, '#80ffff']
 const names = ['カッパー', 'シルバー', 'ゴールド', 'プラチナム']
+const radarColors = { walker: red, runner: '#ff86de', brute: gold, titan: violet, armored: '#ff781c', dasher: cyan }
 
 function wallet(c: Pen, bank: number, center: number, y: number) {
   const values = Object.values(coins(bank))
@@ -88,17 +89,10 @@ function radar(c: Pen, state: Night, player: Ground, look: Vector3, x: number, y
       dz = z.z - player.z
     const angle = yaw - Math.atan2(dx, dz)
     const r = Math.min(60, 4 * Math.hypot(dx, dz))
-    c.fillStyle = z.attack
-      ? white
-      : z.kind === 'titan'
-        ? violet
-        : z.kind === 'runner'
-          ? '#ff86de'
-          : z.kind === 'brute'
-            ? gold
-            : red
+    c.fillStyle = z.attack ? white : radarColors[z.kind]
+    const radius = z.kind === 'titan' ? 8 : z.attack ? 7 : z.kind === 'armored' ? 6 : 3.7
     c.beginPath()
-    c.arc(Math.sin(angle) * r, -Math.cos(angle) * r, z.kind === 'titan' ? 8 : z.attack ? 7 : 3.7, 0, 2 * Math.PI)
+    c.arc(Math.sin(angle) * r, -Math.cos(angle) * r, radius, 0, 2 * Math.PI)
     c.fill()
   }
   c.restore()
@@ -158,10 +152,10 @@ function loadout(c: Pen, state: Night, mid: number, y: number) {
   const change = state.grenadeChange
   if (change.time > 0) {
     const spent = change.spent ? '1回使用' : ''
-    const supply = change.added ? change.added + '回分補充' : !state.grenades ? 'ピストルに切替' : ''
+    const supply = change.added ? change.added + '回分補充' : !state.grenades ? weaponNames.pistol + 'に切替' : ''
     const detail = spent && supply ? spent + ' → ' + supply : spent || supply
     plate(c, left, y - 126, width, 38, '#35152bf5', 6)
-    text(c, 'グレネード  ' + detail, mid, y - 107, 21, gold, width - 17, true)
+    text(c, weaponNames.grenade + '  ' + detail, mid, y - 107, 21, gold, width - 17, true)
   } else if (state.chain) text(c, 'CHAIN   ' + state.chain + ' / 5', mid, y - 104, 22, gold, 214, true)
 }
 
@@ -336,12 +330,13 @@ function paint(c: Pen, state: Night, player: Ground, look: Vector3, logo: HTMLIm
   const hasTitan = titanHealth(c, state, player, Math.max(330, mid), top)
   const grade = 'Lv.' + state.grade
   // The clear banner speaks for itself; only a danger warning may still cut in.
+  const locked = danger && state.zombies.some((z) => z.kind === 'armored' && z.attack)
   const message = danger
-    ? '危険 ！'
+    ? (locked ? '鉄鬼 ロックオン！' : '危険 ！')
     : state.clear
       ? ''
       : state.upgraded
-        ? grade + (state.grade === grenadeGrade ? '  グレネード解禁' : '  強化！')
+        ? grade + (state.grade === grenadeGrade ? '  ' + weaponNames.grenade + '解禁' : '  強化！')
         : state.intermission
           ? 'WAVE CLEAR'
           : state.intro && !opening

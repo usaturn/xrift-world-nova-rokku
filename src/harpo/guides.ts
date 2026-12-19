@@ -1,3 +1,5 @@
+import { weaponNames } from './night.ts'
+
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
 export type GuideItem = string | readonly [label: string, text: string]
 /** A figure drawn beside a section: 'route' is CANNONBALL's map of tonight's run */
@@ -22,7 +24,7 @@ export const deadSignalGuide: GuideSection[] = [
     items: [
       '歩き方と見回し方は散策と同じ。画面中央の照準を敵に重ねて攻撃する。',
       ['攻撃', 'PC はクリック、スマホはインタラクト、VR はトリガー。'],
-      ['武器を替える', '真上を向いて攻撃。ピストル → グレネード → 紫電 の順に替わる。'],
+      ['武器を替える', `真上を向いて攻撃。${weaponNames.pistol} → ${weaponNames.grenade} → 紫電 の順に替わる。`],
       ['一時停止', 'Space キー、または足元を向いてすぐに攻撃。もう一度攻撃すると再開。'],
       ['途中でやめる', '足元を 0.7 秒見続け、案内が出てから攻撃。そこまでの得点を記録して店頭に戻る。'],
     ],
@@ -30,8 +32,8 @@ export const deadSignalGuide: GuideSection[] = [
   {
     heading: '武器',
     items: [
-      ['ピストル', '12 発撃つと自動で再装填する。'],
-      ['グレネード', 'Lv.2 で解禁。当たった所で爆ぜて、周りの敵をまとめて吹き飛ばす。'],
+      [weaponNames.pistol, '12 発撃つと自動で再装填する。'],
+      [weaponNames.grenade, 'Lv.2 で解禁。当たった所で爆ぜて、周りの敵をまとめて吹き飛ばす。'],
       ['紫電', '目の前をなぎ払う光の刃。弾は要らず、とどめを刺せば得点 3 倍。'],
     ],
   },
@@ -39,7 +41,11 @@ export const deadSignalGuide: GuideSection[] = [
     heading: '敵',
     items: [
       'レーダーの赤い点は通常、ピンクは俊足、黄色は大型。Lv.3 に届くと、紫に光る角の巨鬼が現れる。',
-      '近くのゾンビが赤く光ったら攻撃の前ぶれ。すぐ離れるか、撃って動きを止める。',
+      [
+        'WAVE 3 から',
+        '橙色の鉄鬼は間合いが通常の 5 倍で、狙いをつけたらすぐに攻撃する。紫電なら 2 撃で倒せる。水色の疾風は俊足の 2 倍の速さで迫る。',
+      ],
+      'ゾンビが赤く光ったら攻撃の前ぶれ。すぐに物陰へ逃げるか、撃って動きを止める。',
       '2.6 秒以内に次々と倒して 5 体連続にすると、5 秒間は弾が尽きず敵を貫通する。',
     ],
   },
@@ -48,7 +54,7 @@ export const deadSignalGuide: GuideSection[] = [
     items: [
       '1 体 1 点、紫電でとどめなら 3 点。10 C = 1 S、5 S = 1 G、10 S = 1 P と自動で繰り上がる。',
       '滞在中の累計が 10 点増えるごとにレベルが上がり、銃が速く強くなる。強化はワールドを出るまで続く。',
-      ['必殺技', '紫電を振るたび 1% で《死の舞踏》、ピストルを撃つたび 1% で《とどめの一撃》。周りの敵が一掃される。'],
+      ['必殺技', `紫電を振るたび 1% で《死の舞踏》、${weaponNames.pistol} を撃つたび 1% で《とどめの一撃》。周りの敵が一掃される。`],
     ],
   },
 ]
@@ -57,8 +63,7 @@ export const cannonballGuide: GuideSection[] = [
   {
     heading: 'ストーリー',
     items: [
-      '深夜、キャノンボールのリーダー“アフター・ピリオド”大善寺京平から無線が入る。',
-      '「新型の〈サイフォン・リーチ〉を積んだ。隣を走るヴィークルからキャッシュを抜ける。今夜はお前が試せ。手ぶらで帰るなよ」',
+      '改造型のモータルゲイズをロールアウトした。こいつはヴィークルに向けるとレーザーで焼く代わりに電制をぶち抜いて搭乗者のIANUSを含むキャッシュ情報にアクセスし金を吸い上げる。今夜の試運転を任せる。手ぶらで帰るなよ。',
     ],
   },
   {

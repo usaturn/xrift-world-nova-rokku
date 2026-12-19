@@ -145,6 +145,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     const { XRiftContext, LAYERS } = await vite.ssrLoadModule('@xrift/world-components')
     const { StreetPhysics } = await vite.ssrLoadModule('/src/Colliders.tsx')
     const { StreetTerminals } = await vite.ssrLoadModule('/src/World.tsx')
+    const { CyberEye } = await vite.ssrLoadModule('/src/CyberEye.tsx')
     const { Stream } = await vite.ssrLoadModule('/src/stream/Stream.tsx')
     const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
     const deck = createDeck(tracks, '/', {}, () => {})
@@ -164,14 +165,16 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     }
     await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
     const terminals = h(StreetTerminals, { atlas: map, online: true, sound: true, toggleAds() {}, toggleSound() {} })
-    const physics = h(Physics, null, h(StreetPhysics, null, terminals, h(Stream, { face }), h(Probe)))
-    const { scene } = root.render(h(XRiftContext.Provider, { value: context }, h(Suspense, null, physics))).getState()
+    const street = h(StreetPhysics, null, terminals, h(Stream, { face }), h(CyberEye, { enabled: true }), h(Probe))
+    const physics = h(Physics, null, street)
+    const store = root.render(h(XRiftContext.Provider, { value: context }, h(Suspense, null, physics)))
+    const { scene, advance } = store.getState()
     const { world, rapier, rigidBodyStates } = await ready.promise
     world.step()
     scene.updateMatrixWorld()
 
     // The published XRift client ignores the target's own fixed body when testing for obstructions.
-    function click(id, x, z) {
+    function click(id, x, z, hasHousing = true) {
       const target = [...targets].find((o) => o.userData.id === id)
       assert.ok(target?.userData.onInteract, id)
       const eye = new three.Vector3(x, 1.44, z)
@@ -183,7 +186,7 @@ test('street and STREAM buttons are reachable past their own housing but not thr
       assert.ok(hit && target.getObjectById(hit.object.id), id)
       const sight = new rapier.Ray(eye, direction)
       const flags = rapier.QueryFilterFlags.EXCLUDE_SENSORS
-      assert.ok(world.castRay(sight, hit.distance, false, flags), 'missing physical obstacle at ' + id)
+      if (hasHousing) assert.ok(world.castRay(sight, hit.distance, false, flags), 'missing physical obstacle at ' + id)
       const otherBody = (c) => !rigidBodyStates.get(c.parent().handle).object.getObjectById(target.id)
       const wall = world.castRay(sight, hit.distance, false, flags, undefined, undefined, undefined, otherBody)
       if (wall && wall.timeOfImpact < hit.distance - 0.1) return false
@@ -200,6 +203,25 @@ test('street and STREAM buttons are reachable past their own housing but not thr
     assert.ok(click('stream-stage-quieter', 9.02, -1.46))
     assert.ok(deck.state.volume < volume)
     assert.ok(!click('rokku-ad', -4, 6.8), 'the station entrance must still block the ray')
+
+    // Use the actual interaction surface: the larger spinning lens must stay clickable, then settle.
+    const lens = [...targets].find((o) => o.userData.id === 'rokku-cyber-eye')
+    const diameter = () => new three.Box3().setFromObject(lens).getSize(new three.Vector3()).y
+    const rest = diameter()
+    const { power, gaze } = lens.getObjectByProperty('isMesh', true).material.uniforms
+    advance(0)
+    assert.ok(click(lens.userData.id, -4.4, -20, false))
+    advance(0.6)
+    scene.updateMatrixWorld()
+    assert.ok(diameter() > rest * 2 && power.value > 0)
+    const first = gaze.value.clone()
+    advance(0.85)
+    assert.ok(Math.abs(first.cross(gaze.value)) > 0)
+    assert.ok(click(lens.userData.id, -4.4, -20, false))
+    advance(6)
+    scene.updateMatrixWorld()
+    assert.equal(diameter(), rest)
+    assert.equal(power.value, 0)
   } finally {
     root.unmount()
     await vite.close()
@@ -623,26 +645,18 @@ test('all district meshes have finite coordinates and valid surface indices', as
     })
     await t.test('the central iris is visible through the doorway with advertising enabled', async () => {
       const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster } = await import('three')
+      const { wallLens } = await vite.ssrLoadModule('/src/optics.ts')
       const mat = new MeshBasicMaterial({ side: DoubleSide })
       const shop = new Mesh(batches.optics, mat)
       const scene = [
         shop,
         ...['solid', 'screens', 'ar', 'ads', 'web', 'shield'].map((key) => new Mesh(batches[key], mat)),
       ]
-      const { finishId, position } = batches.optics.attributes
-      // Identify the largest actual lens, independently of its position and the ad schedule.
-      const lenses = []
-      for (let i = 0; i < finishId.count; i += 4) {
-        if (finishId.getX(i) !== art.iris) continue
-        const a = new Vector3().fromBufferAttribute(position, i)
-        const b = new Vector3().fromBufferAttribute(position, i + 2)
-        lenses.push({ i, diameter: b.y - a.y, center: a.lerp(b, 0.5) })
-      }
-      const lens = lenses.sort((a, b) => b.diameter - a.diameter)[0]
+      const center = new Vector3(...wallLens.center)
       for (const x of [-1, -4.2]) {
         const eye = new Vector3(x, 1.6, -20)
-        const hit = new Raycaster(eye, lens.center.clone().sub(eye).normalize()).intersectObjects(scene)[0]
-        assert.ok(hit?.object === shop && hit.face.a === lens.i, 'entrance blocked from ' + eye.toArray())
+        const ray = new Raycaster(eye, center.clone().sub(eye).normalize(), 0, center.distanceTo(eye))
+        assert.equal(ray.intersectObjects(scene).length, 0, 'entrance blocked from ' + eye.toArray())
       }
       mat.dispose()
     })

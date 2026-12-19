@@ -10,7 +10,7 @@ import {
   ShaderMaterial,
 } from 'three'
 import { Batch, type XYZ } from '../build'
-import { attackTime, capacity, dissolve, type Night, type Zombie } from './night'
+import { attackDuration, capacity, dissolve, type Night, type Zombie } from './night'
 
 // Surface ids. The shader lights each one differently and dresses the garments per kind.
 const CLOTH = 0,
@@ -23,11 +23,13 @@ const CLOTH = 0,
   GORE = 7,
   PANTS = 8
 // Kind masks. 0 is drawn for every kind; otherwise only the listed kinds see the triangles.
-// The titan (kyoki) also sees the brute's triangles and wears its own armour over them.
+// The titan and armored enemy wear the brute's outfit; the dasher wears the runner's.
 const WALKER = 1,
   RUNNER = 2,
   BRUTE = 4,
-  TITAN = 8
+  TITAN = 8,
+  ARMORED = 16,
+  DASHER = 32
 
 // One ring of a lofted form: height, centre depth, half width, front depth, back depth.
 type Ring = [y: number, z: number, rx: number, front: number, back: number]
@@ -216,6 +218,14 @@ function head() {
       4,
     )
   }
+  // An iron faceplate with a single hot sight, and the dasher's swept-back light fins.
+  b.use(DARK, '#293549', ARMORED).cube(0, 0.045, 0.09, 0.225, 0.138, 0.077)
+  b.use(TRIM, '#ffffff', ARMORED).cube(0, 0.049, 0.133, 0.194, 0.018, 0.012)
+  b.ball(0, 0.049, 0.138, 0.031)
+  for (const s of [-1, 1]) {
+    b.use(DARK, '#15273a', DASHER).limb([s * 0.124, 0.06, 0.02], [s * 0.18, 0.25, -0.29], 0.053, 0.004)
+    b.use(TRIM, '#ffffff', DASHER).limb([s * 0.14, 0.06, 0.05], [s * 0.18, 0.25, -0.29], 0.033, 0.003)
+  }
   // Jaw bends open with the strike and chatters while walking.
   b.joint = -0.03
   b.use(SKIN, '#d2d2d2', 0, 1).loft(
@@ -351,6 +361,11 @@ function torso() {
   b.use(DARK, '#160a0e', BRUTE)
   for (let i = 0; i < 5; i++) b.cube(-0.01 + i * 0.008, 0.2 + i * 0.028, 0.164, 0.03, 0.004, 0.006, 0.4)
 
+  // Overlapping breastplate with a luminous chevron.
+  for (const s of [-1, 1]) {
+    b.use(DARK, '#34394b', ARMORED).cube(s * 0.098, 0.34, 0.157, 0.195, 0.29, 0.078, s * 0.16)
+    b.use(TRIM, '#ffffff', ARMORED).limb([0, 0.27, 0.22], [s * 0.18, 0.41, 0.192], 0.015)
+  }
   // Titan: violet curse cracks along the scar and lamellar tassets hung from the belt.
   b.use(TRIM, '#ffffff', TITAN)
   b.path(
@@ -394,6 +409,11 @@ function arm(side: number) {
     b.use(TRIM, '#ffffff', TITAN).cube(side * (0.12 + i * 0.01), y - 0.036, 0, 0.012, 0.01, 0.214 + i * 0.02)
   }
   b.joint = -0.29
+  // Paired forearm cannons point forward as the lock completes.
+  b.use(DARK, '#262d42', ARMORED, 1).limb([0, -0.3, 0], [0, -0.72, 0], 0.11, 0.086, 8, true)
+  b.use(TRIM, '#ffffff', ARMORED, 1)
+  for (const y of [-0.36, -0.65]) b.limb([0, y, 0], [0, y - 0.027, 0], 0.113, 0.113, 8)
+  b.limb([0, -0.72, 0], [0, -0.73, 0], 0.059, 0.059, 8, true)
   b.use(CLOTH, '#ffffff', WALKER | RUNNER, 0.5).ball(0, -0.29, 0, 0.056)
   b.use(SKIN, '#d8d8d8', BRUTE, 0.5).ball(0, -0.29, 0, 0.062)
   b.use(CLOTH, '#ffffff', WALKER | RUNNER, 1).limb([0, -0.29, 0], [0, -0.47, 0.004], 0.054, 0.046, 6)
@@ -478,7 +498,7 @@ function leg(side: number) {
 }
 
 // Gait per kind: lean, stride, knee lift, arm reach, arm swing, elbow, splay, plus body width and hip sway.
-const gaits = {
+const baseGaits = {
   walker: {
     kind: 0,
     lean: 0.06,
@@ -533,6 +553,11 @@ const gaits = {
     sway: 1.7,
   },
 }
+const gaits = {
+  ...baseGaits,
+  armored: { ...baseGaits.brute, kind: 4, reach: -0.72, swing: 0.19, splay: 0.12, wide: 1.32 },
+  dasher: { ...baseGaits.runner, kind: 5, lean: 0.32, stride: 0.64, knee: 1.2, swing: 1, wide: 0.89 },
+}
 const hash = (id: number) => {
   const x = Math.sin(id * 12.9898) * 43758.5453
   return x - Math.floor(x)
@@ -553,10 +578,8 @@ function crowd() {
       void main(){
         status = instanceColor;
         float kind = floor(status.x + .01);
-        float bit = kind < .5 ? 1. : kind < 1.5 ? 2. : kind < 2.5 ? 4. : 8.;
-        bool shown = mod(floor(part.y / bit), 2.) > .5;
-        // The titan wears the brute's body under its own armour.
-        if(kind > 2.5 && mod(floor(part.y / 4.), 2.) > .5) shown = true;
+        float outfit = kind == 5. ? 1. : kind >= 3. ? 2. : kind;
+        bool shown = mod(floor(part.y / exp2(kind)), 2.) > .5 || mod(floor(part.y / exp2(outfit)), 2.) > .5;
         if(part.y > .5 && !shown){
           gl_Position = vec4(0., 0., 2., 1.);
           return;
@@ -579,6 +602,8 @@ function crowd() {
       // Office suit, track hoodie and festival happi: jacket, inner layer, trousers.
       // The titan's happi is soaked near-black violet over a purple sash.
       vec3 dress(float m, float k){
+        if(k == 5.) return m < .5 ? vec3(.012,.25,.38) : vec3(.016,.04,.09);
+        if(k == 4.) return m < .5 ? vec3(.27,.06,.014) : vec3(.07,.055,.045);
         if(k > 2.5) return m < .5 ? vec3(.07,.035,.11) : m < 1.5 ? vec3(.36,.1,.52) : vec3(.035,.025,.055);
         if(m < .5) return k < .5 ? vec3(.05,.06,.1) : k < 1.5 ? vec3(.36,.035,.07) : vec3(.03,.055,.2);
         if(m < 1.5) return k < .5 ? vec3(.6,.58,.5) : k < 1.5 ? vec3(.05,.05,.06) : vec3(.66,.6,.46);
@@ -589,7 +614,9 @@ function crowd() {
         if(noise < status.z) discard;
         float kind = floor(status.x + .01), seed = fract(status.x) / .9;
         vec3 tint = kind < .5 ? vec3(.05,1.,.78) : kind < 1.5 ? vec3(1.,.17,.43) : kind < 2.5 ? vec3(1.,.57,.04) : vec3(.62,.16,1.);
-        float titan = step(2.5, kind);
+        if(kind == 4.) tint = vec3(1.,.19,.008);
+        if(kind == 5.) tint = vec3(.02,.85,1.);
+        float titan = kind == 3. ? 1. : 0.;
         vec3 n = normalize(cross(dFdx(pos), dFdy(pos)));
         vec3 v = normalize(cameraPosition - pos);
         vec3 albedo = rgb;
@@ -657,9 +684,10 @@ function crowd() {
   function animate(z: Zombie, i: number) {
     const g = gaits[z.kind]
     const fall = z.fall ? 1 - z.fall / dissolve : 0
-    const strike = z.attack / attackTime
-    const step = Math.sin(z.stride),
-      phase = Math.cos(z.stride)
+    const strike = Math.min(1, z.attack / attackDuration(z.kind))
+    const stride = z.kind === 'dasher' ? z.stride * 0.75 : z.stride
+    const step = Math.sin(stride),
+      phase = Math.cos(stride)
     const seed = hash(z.id)
     // Negative values distinguish special effects from the usual hit flash (0..1).
     const flash = z.vanish === 'dance' ? -1 : z.vanish === 'finisher' ? -2 : z.hit ? 1 : strike
@@ -670,18 +698,18 @@ function crowd() {
     base.rotation.set(z.vanish ? 0 : -fall * 1.3 - z.hit, z.yaw, step * 0.05 * g.sway, 'YXZ')
     base.scale.set(z.size * g.wide, z.size, z.size)
     base.updateMatrix()
-    const pitch = g.lean + 0.03 * Math.cos(z.stride * 2) + strike * 0.22 - fall * 0.2
+    const pitch = g.lean + 0.03 * Math.cos(stride * 2) + strike * 0.22 - fall * 0.2
     const c = Math.cos(pitch),
       s = Math.sin(pitch)
     pose(0, i, 0, 0, 0, pitch, -step * 0.05)
     // The head rides on the neck and stays inside the hit sphere.
-    const jaw = 0.08 + 0.1 * Math.max(0, Math.sin(z.stride * 0.5 + seed * 6)) + strike * 0.5 + fall * 0.4
+    const jaw = 0.08 + 0.1 * Math.max(0, Math.sin(stride * 0.5 + seed * 6)) + strike * 0.5 + fall * 0.4
     const nod = 0.1 - g.lean * 0.5 + 0.05 * step - strike * 0.35 - z.hit * 2
     pose(1, i, 0, 0.665 * c - 0.03 * s + 0.085, 0.665 * s + 0.03 * c + 0.02, nod, 0.19 * Math.cos(z.id), jaw, 1.14)
     for (let j = 0; j < 2; j++) {
       const side = 2 * j - 1
       const swing = step * side * g.swing
-      const twitch = 0.08 * Math.sin(z.stride * 1.7 + seed * 9 + j * 2)
+      const twitch = 0.08 * Math.sin(stride * 1.7 + seed * 9 + j * 2)
       const reach = (g.reach + swing + twitch) * (1 - strike) + (-1.5 + side * 0.08) * strike - fall * 1.2
       const elbow = (g.elbow + side * 0.08) * (1 - strike) - 0.12 * strike
       pose(2 + j, i, side * 0.2, 0.5 * c - 0.03 * s, 0.5 * s + 0.03 * c, reach, side * g.splay, elbow, g.arm)
