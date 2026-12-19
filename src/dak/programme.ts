@@ -1,13 +1,21 @@
 import articles from './articles.json'
 
-export const pageSeconds = 30
+export const pageSeconds = 15
+export const fadeSeconds = 1.2
 export const storyCount = articles.length
 
 const schedule = articles.map((article, index) => ({ article, issue: index + 1 }))
 export type Page = (typeof schedule)[number]
 
-export function pageAt(seconds: number) {
-  return schedule[Math.floor(seconds / pageSeconds) % schedule.length]
+// Work from the world clock so a suspended tab can resume mid-transition.
+export function broadcastAt(seconds: number) {
+  const index = Math.floor(seconds / pageSeconds) % storyCount
+  const current = schedule[index]
+  const next = schedule[(index + 1) % storyCount]
+  const elapsed = seconds % pageSeconds
+  const t = Math.max(0, 1 - (pageSeconds - elapsed) / fadeSeconds)
+  const fade = t * t * (3 - 2 * t)
+  return { current, next, fade, progress: elapsed / pageSeconds, selected: fade < 0.5 ? current : next }
 }
 
 // Avoid stranded punctuation, split Latin words and breaks inside short Japanese compounds.

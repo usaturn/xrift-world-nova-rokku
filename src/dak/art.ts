@@ -2,66 +2,145 @@ import { tileRect } from './atlas'
 import { storyCount, typeset, type Page } from './programme'
 
 type Pen = CanvasRenderingContext2D
-const ink = '#08091e'
-const white = '#fffdf2'
-const font = '"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif'
-const channels: Record<string, [string, string, string]> = {
-  怪奇: ['#481190', '#bd2fff', '#68ffe6'],
-  事件: ['#990526', '#ff254a', '#ffea43'],
-  美食: ['#ba210f', '#ff8130', '#fff36a'],
-  話題: ['#9e1172', '#ff3794', '#ffef8e'],
-  社会: ['#1124a6', '#0088ff', '#53faff'],
-  電脳: ['#00517c', '#00d0ce', '#dfff37'],
-}
-
-function polygon(c: Pen, fill: string, ...points: number[]) {
-  c.fillStyle = fill
-  c.beginPath()
-  for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1])
-  c.closePath()
-  c.fill()
-}
-
-function lettering(c: Pen, text: string, x: number, y: number, size: number, width: number, fill: string, outline = 0) {
-  c.font = '900 ' + size + 'px ' + font
-  c.textAlign = 'center'
-  c.textBaseline = 'middle'
-  if (outline) {
-    c.lineJoin = 'round'
-    c.lineWidth = outline
-    c.strokeStyle = ink
-    c.strokeText(text, x + 4, y + 7, width)
-    c.strokeText(text, x, y, width)
-  }
-  c.fillStyle = fill
-  c.fillText(text, x, y, width)
+type Atlas = CanvasImageSource & { width: number; height: number }
+const sans = '"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif'
+const serif = 'Georgia,"Times New Roman",serif'
+const ivory = '#fffbf1'
+const ink = '#101d25'
+const gold = '#eaca91'
+const desks: Record<string, [string, string, string]> = {
+  怪奇: ['MYSTERY', '#c4baff', '#493778'],
+  事件: ['CRIME', '#ff9e7c', '#9f3d2b'],
+  美食: ['FOOD', '#ffcf7c', '#92521f'],
+  話題: ['CULTURE', '#ffb5c7', '#953657'],
+  社会: ['SOCIETY', '#9fd5fc', '#234e77'],
+  電脳: ['CYBER', '#7ce8d6', '#116254'],
 }
 
 export const width = 1280
-const glass = width
 export const plateHeight = 180
-export const height = glass + plateHeight
-export const glassFraction = glass / height
+export const height = width + plateHeight
+export const glassFraction = width / height
 
-type Atlas = CanvasImageSource & { width: number; height: number }
-
-function illustration(c: Pen, atlas: Atlas, image: number, x: number, y: number, w: number, h: number) {
-  const tile = tileRect(image, atlas.width)
-  // Trim from the lower edge for the street headline, keeping faces near the top in view.
-  c.drawImage(atlas, tile.x, tile.y, tile.size, tile.size * h / w, x, y, w, h)
+function text(c: Pen, copy: string, x: number, y: number, max: number, font: string, color: string) {
+  c.font = font
+  c.fillStyle = color
+  c.fillText(copy, x, y, max)
 }
 
-function body(c: Pen, text: string, x: number, y: number, w: number, h: number) {
-  const { size, step, lines } = typeset(text, w, h)
-  c.font = '500 ' + size + 'px ' + font
+function rule(c: Pen, x: number, y: number, w: number, h: number, color: string) {
+  c.fillStyle = color
+  c.fillRect(x, y, w, h)
+}
+
+// A brass orbital mark and a two-weight newspaper masthead.
+function masthead(c: Pen, issue: number, w: number) {
+  c.save()
+  c.translate(47, 54)
+  c.strokeStyle = gold
+  c.lineWidth = 4
+  for (const angle of [-0.8, 0, 0.8]) {
+    c.beginPath()
+    c.ellipse(35, 0, 33, 15, angle, 0, 2 * Math.PI)
+    c.stroke()
+  }
+  c.fillStyle = gold
+  c.beginPath()
+  c.arc(35, 0, 6, 0, Math.PI * 2)
+  c.fill()
+  text(c, 'NEURO AGE', 91, 2, 329, 'bold 54px ' + serif, ivory)
+  const end = 91 + Math.min(329, c.measureText('NEURO AGE').width)
+  text(c, 'NOW', end + 13, 2, 148, 'italic bold 54px ' + serif, gold)
+  c.textAlign = 'right'
+  text(c, String(issue).padStart(3, '0'), w - 166, 0, 101, 'bold 48px ' + serif, ivory)
+  text(c, '/  ' + storyCount, w - 94, 2, 71, '29px ' + serif, '#d9dfdf')
+  rule(c, 0, 48, w - 94, 2, '#ffffff59')
+  c.restore()
+}
+
+function photograph(c: Pen, atlas: Atlas, image: number, w: number, h: number) {
+  const tile = tileRect(image, atlas.width)
+  const sw = tile.size * Math.min(1, w / (2 * h))
+  const sh = Math.min(tile.size / 2, tile.size * h / w)
+  c.drawImage(atlas, tile.x + (tile.size - sw) / 2, tile.y, sw, sh, 0, 0, w, h)
+  const shade = c.createLinearGradient(0, 0, 0, h)
+  shade.addColorStop(0, '#07131cf5')
+  shade.addColorStop(0.35, '#07131c08')
+  shade.addColorStop(0.54, '#07131c00')
+  shade.addColorStop(0.8, '#07131cbe')
+  shade.addColorStop(1, '#07131c')
+  c.fillStyle = shade
+  c.fillRect(0, 0, w, h)
+}
+
+function sectionFlag(c: Pen, section: string, desk: string, highlight: string, x: number, y: number) {
+  c.save()
+  c.translate(x, y)
+  c.font = 'bold 30px sans-serif'
+  c.letterSpacing = '5px'
+  const end = 185 + c.measureText(desk).width
+  c.fillStyle = '#07131ce8'
+  c.beginPath()
+  c.moveTo(100, -33)
+  c.lineTo(end + 23, -33)
+  c.lineTo(end, 33)
+  c.lineTo(100, 33)
+  c.fill()
+  c.fillStyle = highlight
+  c.fillText(desk, 156, 2)
+  c.beginPath()
+  c.moveTo(0, -33)
+  c.lineTo(147, -33)
+  c.lineTo(124, 33)
+  c.lineTo(0, 33)
+  c.fill()
+  c.letterSpacing = '0px'
+  text(c, section, 22, 0, 91, 'bold 43px ' + sans, ink)
+  c.restore()
+}
+
+function body(c: Pen, copy: string, x: number, y: number, w: number, h: number) {
+  const { size, step, lines } = typeset(copy, w, h)
+  c.save()
   c.textAlign = 'left'
-  c.textBaseline = 'middle'
-  c.fillStyle = white
+  c.font = '500 ' + size + 'px ' + sans
+  c.fillStyle = ink
   const first = y + (h - (lines.length - 1) * step) / 2
   lines.forEach((line, i) => c.fillText(line, x, first + step * i, w))
+  c.restore()
 }
 
-// The street screen is square. The floating edition can set the copy beside the art.
+function footer(c: Pen, via: string, x: number, bottom: number, w: number, reading: boolean, accent: string) {
+  const y = bottom - 59
+  rule(c, x, y - 47, w, 2, '#a6a8a0')
+  rule(c, x, y - 47, 80, 4, accent)
+  text(c, via, x, y, w - 380, 'bold 36px ' + sans, accent)
+  c.save()
+  c.translate(x + w, y)
+  c.textAlign = 'right'
+  text(c, reading ? 'もう一度押して閉じる' : 'クリックで拡大', -70, 0, 286, 'bold 32px ' + sans, ink)
+  c.strokeStyle = ink
+  c.lineWidth = 4
+  c.translate(-26, 0)
+  c.beginPath()
+  if (reading) {
+    c.arc(0, 0, 24, 0, 2 * Math.PI)
+    c.moveTo(-10, -10)
+    c.lineTo(10, 10)
+    c.moveTo(-10, 10)
+    c.lineTo(10, -10)
+  } else {
+    for (let i = 0; i < 4; i++) {
+      c.moveTo(-5, -21)
+      c.lineTo(-21, -21)
+      c.lineTo(-21, -5)
+      c.rotate(Math.PI / 2)
+    }
+  }
+  c.stroke()
+  c.restore()
+}
+
 export function readerSize(aspect: number) {
   if (aspect >= 1.25) return { w: 1920, h: Math.round(1920 / Math.min(aspect, 1.8)) }
   return { w: width, h: Math.round(width / Math.max(0.57, Math.min(aspect, 1))) }
@@ -69,79 +148,42 @@ export function readerSize(aspect: number) {
 
 export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number; h: number; plate: HTMLImageElement }) {
   const { article, issue } = page
-  const [base, bright, accent] = channels[article.section]
-  const { w, h } = reader ?? { w: width, h: glass }
+  const [desk, highlight, accent] = desks[article.section]
+  const { w, h } = reader ?? { w: width, h: width }
   const wide = w > h
-  const top = wide ? 100 : 80
-  const bottom = h - (wide ? 98 : 86)
+  const cover = wide ? 876 : w
+  const edge = wide ? Math.round(h * 0.6) : Math.min(640, Math.round(h * 0.423))
+  const margin = 52
   c.save()
-  c.fillStyle = ink
+  c.textAlign = 'start'
+  c.textBaseline = 'middle'
+  c.fillStyle = '#f2efe6'
   c.fillRect(0, 0, w, h)
-  const sky = c.createLinearGradient(0, 0, w, 0)
-  sky.addColorStop(0, bright)
-  sky.addColorStop(0.7, base)
-  sky.addColorStop(1, bright)
-  c.fillStyle = sky
-  c.fillRect(0, 0, w, top)
-  const masthead = wide ? 1660 : 984
-  polygon(c, ink, 0, 0, masthead, 0, masthead - 56, top, 0, top)
-  polygon(c, accent, 0, 0, 250, 0, 209, top, 0, top)
-  lettering(c, article.section, 113, top / 2 + 3, 58, 164, ink)
-  c.save()
-  c.transform(1, 0, -0.2, 1, 0, 0)
-  lettering(c, 'NEURO AGE NOW', 540, top / 2 + 4, 63, 550, white)
-  for (let i = 0; i < 3; i++) {
-    c.fillStyle = i === 0 ? white : accent
-    c.fillRect(844 + i * 29, (top - 50) / 2, 17, 50)
-  }
-  c.restore()
-  if (wide && reader) {
-    c.drawImage(reader.plate, 950, 5, width / 2, plateHeight / 2)
-  }
-  lettering(c, String(issue).padStart(3, '0') + ' / ' + storyCount, w - 158, top / 2 + 4, 49, 270, white, 6)
-
-  const x = wide ? 38 : 0
-  const photoW = wide ? 800 : w
-  const photoH = wide ? 400 : Math.min(620, Math.round(h * 0.39))
-  const title = article.title.split('\n')
-  const step = wide ? 67 : h > 1500 ? 75 : 52
-  const y = wide ? top + (bottom - top - photoH - 150 - step * title.length) / 2 : top
-  const centre = x + photoW / 2
-  const edge = y + photoH
-  illustration(c, atlas, article.image, x, y, photoW, photoH)
-
   if (wide) {
-    c.fillStyle = sky
-    c.fillRect(x, edge, photoW, 135)
-    lettering(c, article.headline, centre, edge + 70, 104, photoW - 40, white, 13)
-    c.fillStyle = accent
-    c.fillRect(x, edge - 5, photoW, 6)
-    c.fillRect(x + photoW + 35, top + 40, 3, bottom - top - 80)
-    body(c, article.body, 913, top + 25, w - 960, bottom - top - 50)
-  } else {
-    const shade = c.createLinearGradient(0, edge - 180, 0, edge)
-    shade.addColorStop(0, 'transparent')
-    shade.addColorStop(1, ink)
-    c.fillStyle = shade
-    c.fillRect(0, edge - 180, w, 180)
-    lettering(c, article.headline, centre, edge - 57, 117, w - 86, white, 17)
-    c.fillStyle = accent
-    c.fillRect(0, edge, w, 7)
+    rule(c, 0, 0, cover, h, '#07131c')
+    rule(c, cover, 0, 9, h, highlight)
   }
+  photograph(c, atlas, article.image, cover, edge)
+  masthead(c, issue, cover)
 
-  const start = edge + (wide ? 150 : 16)
+  // The short street headline stays on the photo. The full title runs below it.
+  const headlineSize = wide ? 91 : 113
+  sectionFlag(c, article.section, desk, highlight, margin, edge - headlineSize - 77)
+  text(c, article.headline, margin - 5, edge - headlineSize * 0.62 - 11, cover - 2 * margin, 'bold ' + headlineSize + 'px ' + sans, ivory)
+
+  const title = article.title.split('\n')
+  const step = wide ? 56 : h > 1500 ? 70 : 51
+  const start = edge + (wide ? 26 : 30)
+  rule(c, margin, start, 8, title.length * step, wide ? highlight : accent)
   for (const [i, line] of title.entries()) {
-    lettering(c, line.trim(), centre, start + (i + 0.5) * step, step * 0.86, photoW - 60, accent)
+    text(c, line.trim(), margin + 34, start + (i + 0.5) * step, cover - margin * 2 - 34,
+      'bold ' + Math.round(step * 0.82) + 'px ' + sans, wide ? ivory : accent)
   }
-  if (!wide) {
-    const copy = start + step * title.length + 12
-    body(c, article.body, 42, copy, w - 84, bottom - copy - 15)
-  }
-  c.fillStyle = sky
-  c.fillRect(0, bottom, w, 5)
-  polygon(c, base, 0, bottom, w - 460, bottom, w - 510, h, 0, h)
-  const mid = (bottom + h) / 2
-  lettering(c, article.via, (w - 510) / 2, mid, 45, w - 565, white)
-  lettering(c, reader ? '×  もう一度押して閉じる' : '＋  クリックで拡大', w - 237, mid, 44, 428, accent)
+  if (wide && reader) c.drawImage(reader.plate, (cover - 640) / 2, h - 132, 640, 90)
+  const x = wide ? cover + 68 : margin
+  const y = wide ? 39 : start + title.length * step + 14
+  const measure = w - x - margin
+  body(c, article.body, x, y, measure, h - 125 - y)
+  footer(c, article.via, x, h, measure, !!reader, accent)
   c.restore()
 }

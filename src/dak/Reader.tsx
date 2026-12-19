@@ -75,12 +75,13 @@ export function Reader({ page, atlas, plate, close }: ReaderProps) {
               void main(){
                 vec2 p = min(st, 1. - st);
                 float edge = min(p.x, p.y);
-                vec3 cyan = vec3(.04, .88, 1.);
+                vec3 brass = vec3(.79, .55, .27);
                 vec3 color = texture2D(paper, st).rgb;
-                float corners = 1. - step(.062, max(p.x, p.y));
-                float rim = 1. - smoothstep(.001, .0025 + .004 * corners, edge);
+                float corners = 1. - step(.047, max(p.x, p.y));
+                float rim = 1. - smoothstep(.0006, .002 + .003 * corners, edge);
                 float scan = exp(-52. * abs(st.y - 1.13 + opening * 1.26));
-                color = mix(color, cyan, rim) + cyan * (scan + .28 * exp(-90. * edge));
+                color = mix(color, brass, rim) + brass * .09 * exp(-130. * edge);
+                color += vec3(.45, .9, 1.) * scan;
                 gl_FragColor = vec4(color, opening);
                 #include <colorspace_fragment>
               }`}

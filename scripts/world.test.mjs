@@ -405,7 +405,7 @@ test('a single replacement loop plays at the arcade without the house band', asy
 test('each DAK slot shows one complete illustrated article on the street and in both reader layouts', async () => {
   const vite = await worldServer()
   try {
-    const { pageAt, pageSeconds } = await vite.ssrLoadModule('/src/dak/programme.ts')
+    const { broadcastAt, pageSeconds, fadeSeconds } = await vite.ssrLoadModule('/src/dak/programme.ts')
     const { drawPage, readerSize, width } = await vite.ssrLoadModule('/src/dak/art.ts')
     const articles = JSON.parse(readFileSync('src/dak/articles.json', 'utf8'))
     const atlas = await loadImage('public/neuro.webp')
@@ -421,8 +421,8 @@ test('each DAK slot shows one complete illustrated article on the street and in 
     }
     let time = 0
     for (const article of articles) {
-      const page = pageAt(time)
-      assert.equal(pageAt(time + pageSeconds - 0.01), page)
+      const page = broadcastAt(time).current
+      assert.equal(broadcastAt(time + pageSeconds - 0.01).current, page)
       let picture
       for (const layout of [undefined, readerSize(16 / 9), readerSize(9 / 19)]) {
         text.length = images.length = 0
@@ -436,14 +436,27 @@ test('each DAK slot shows one complete illustrated article on the street and in 
         assert.equal(images.length, 1)
         const [[x, y, w, h]] = images
         assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= atlas.width && y + h <= atlas.height)
-        picture ??= x + ',' + y
-        assert.equal(x + ',' + y, picture)
+        // The wide reader crops the picture around the same horizontal centre.
+        const key = Math.round(x + w / 2) + ',' + y
+        picture ??= key
+        assert.equal(key, picture)
       }
       assert.ok(!used.has(picture), 'reused illustration for article ' + page.issue)
       used.add(picture)
       time += pageSeconds
     }
-    assert.equal(pageAt(time), pageAt(0))
+    // Crossfade back to the first article. A click opens the more visible one.
+    const start = time - fadeSeconds
+    const early = broadcastAt(start + fadeSeconds * 0.25)
+    const late = broadcastAt(start + fadeSeconds * 0.75)
+    const restart = broadcastAt(time)
+    assert.equal(restart.current, broadcastAt(0).current)
+    assert.equal(restart.fade, 0)
+    assert.ok(early.fade > 0 && early.fade < 0.5 && late.fade > 0.5 && late.fade < 1)
+    assert.notEqual(early.current, restart.current)
+    assert.equal(early.selected, early.current)
+    assert.equal(early.next, restart.current)
+    assert.equal(late.selected, restart.current)
   } finally {
     await vite.close()
   }
