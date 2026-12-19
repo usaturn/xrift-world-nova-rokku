@@ -34,11 +34,15 @@ export const clearWave = 5
 export const clearTime = 6
 const restTime = 3
 
+const runnerSpeed = 2.13
+const walkingReach = 1.22
 const types = {
   walker: { speed: 1.02, size: 1, health: 1 },
-  runner: { speed: 2.13, size: 0.91, health: 1 },
+  runner: { speed: runnerSpeed, size: 0.91, health: 1 },
   brute: { speed: 0.83, size: 1.19, health: 3 },
-  titan: { speed: 0.72, size: 1.7, health: 12 },
+  titan: { speed: 0.72, size: 1.7, health: (grade: number) => 12 + Math.min(12, 2 * (grade - titanGrade)) },
+  armored: { speed: 0.94, size: 1.35, health: (grade: number) => 2 * bladeStats(grade).power },
+  dasher: { speed: 2 * runnerSpeed, size: 0.93, health: 1 },
 }
 export interface Zombie extends Ground {
   id: number
@@ -54,7 +58,8 @@ export interface Zombie extends Ground {
   fall: number
   vanish?: Special
 }
-export const weaponNames = { pistol: 'ピストル', grenade: 'グレネード', blade: '紫電' }
+export const attackDuration = (kind: Zombie['kind']) => (kind === 'armored' ? 0.5 : attackTime)
+export const weaponNames = { pistol: 'MP21', grenade: 'G308', blade: '紫電' }
 type Weapon = keyof typeof weaponNames
 
 export function specialHint(kind: Special) {
@@ -149,7 +154,7 @@ export function createNight(
   let leaving = false
   let serial = 0
   let reserve = 0
-  let titans = 0
+  const reinforcements: Zombie['kind'][] = []
   let spawnDelay = 0
   let streakTime = 0
   const { zombies } = state
@@ -162,22 +167,17 @@ export function createNight(
       const dx = player.x - point.x,
         dz = player.z - point.z
       const distance = Math.hypot(dx, dz)
-      if (distance < 6 || distance > 24) continue
+      // Leave time to spot a long-range attacker before it can lock on.
+      if (distance < (reinforcements[0] === 'armored' ? 10 : 6) || distance > 24) continue
       if (opening && (dz > -8 || Math.abs(dx) > -dz * 0.48)) continue
       if (serial < 8 && attempt < 85 && (distance > 16 || !map.canReach(point, player))) continue
       if (zombies.some((other) => Math.hypot(point.x - other.x, point.z - other.z) < 1.05)) continue
       const roll = random()
-      const kind =
-        titans > 0
-          ? 'titan'
-          : state.wave >= 2 && roll < 0.16
-            ? 'brute'
-            : (!opening || distance > 17) && roll > 0.78
-              ? 'runner'
-              : 'walker'
-      const { size, speed } = types[kind]
-      const health = types[kind].health + (kind === 'titan' ? Math.min(12, 2 * (state.grade - titanGrade)) : 0)
-      if (kind === 'titan') titans--
+      const regular =
+        state.wave >= 2 && roll < 0.16 ? 'brute' : (!opening || distance > 17) && roll > 0.78 ? 'runner' : 'walker'
+      const kind = reinforcements.shift() ?? regular
+      const { size, speed, health: hp } = types[kind]
+      const health = typeof hp === 'function' ? hp(state.grade) : hp
       zombies.push({
         ...point,
         id: serial++,
@@ -204,7 +204,9 @@ export function createNight(
     state.reload = 0
     reserve = Math.min(64, 16 + state.wave * 4)
     // Replace regular spawns at the start of a wave, without increasing the crowd limit.
-    titans = state.grade < titanGrade ? 0 : Math.min(3, 1 + Math.floor((state.grade - titanGrade) / 3))
+    const titans = state.grade < titanGrade ? 0 : Math.min(3, 1 + Math.floor((state.grade - titanGrade) / 3))
+    for (let i = 0; i < titans; i++) reinforcements.push('titan')
+    if (state.wave >= 3) reinforcements.push('armored', 'dasher')
     const initial = Math.min(capacity, reserve)
     for (let i = 0; i < initial; i++) summon(player)
     cue('wave')
@@ -308,7 +310,8 @@ export function createNight(
       cue('slash')
       for (const z of zombies) {
         if (!inSweep(ray, z, stats)) continue
-        damageZombie(z, stats.power)
+        // Armor absorbs any extra power earned since this enemy spawned.
+        damageZombie(z, z.kind === 'armored' ? z.maxHealth / 2 : stats.power)
         state.hit = slashTime
       }
       if (state.hit) cue('slice')
@@ -357,7 +360,8 @@ export function createNight(
     const dx = player.x - z.x,
       dz = player.z - z.z
     const distance = Math.hypot(dx, dz)
-    if (distance <= 1.22 * z.size && player.y < 1.65) {
+    const range = walkingReach * (z.kind === 'armored' ? 5 : z.size)
+    if (distance <= range && player.y < 1.65) {
       reach.origin.set(z.x, 1.28 * z.size, z.z)
       reach.direction.set(dx, player.y + 1.1 - reach.origin.y, dz)
       const length = reach.direction.length()
@@ -366,7 +370,7 @@ export function createNight(
         z.yaw = Math.atan2(dx, dz)
         if (!invincible && !z.attack && !zombies.some((other) => other.attack)) cue('danger')
         z.attack += dt
-        if (z.attack >= attackTime) {
+        if (z.attack >= attackDuration(z.kind)) {
           if (invincible) {
             // A blocked attack staggers the attacker without granting a free kill.
             z.attack = 0

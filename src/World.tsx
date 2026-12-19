@@ -23,6 +23,7 @@ import { kiosks, arrival, machines, type Point } from './layout'
 import { Weather, Pavement } from './Weather'
 import { Passersby, StreetProps } from './Valley'
 import { FixtureSurfaces } from './FixtureSurfaces'
+import { CyberEye } from './CyberEye'
 import { BoutiqueSurface } from './BoutiqueSurface'
 import { Outfits } from './Outfits'
 import { Instruments } from './Instruments'
@@ -297,6 +298,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
         )}
       </group>
       <StarLights lit={lit} />
+      <CyberEye enabled={!playing} />
       <Contact geometry={city.contact} />
       {online && !playing && <Contact geometry={city.feet} />}
       <mesh geometry={city.air}>

@@ -719,6 +719,87 @@ test('pause freezes movement, pending attacks, stock, blast, bonus and timers wi
   assert.equal(state.over, 0)
 })
 
+// Empty the first two crowds and let the game handle the intermissions and reinforcements.
+function thirdWave(bank = 0) {
+  const game = launch(bank)
+  const { state } = game
+  for (let i = 0; i < 2; i++) {
+    assert.ok(!state.zombies.some((z) => z.kind === 'armored' || z.kind === 'dasher'))
+    state.zombies.length = 0
+    step(game, 1 / 60)
+    step(game, state.intermission + 0.1)
+  }
+  state.intro = 0
+  return game
+}
+
+test('from wave three the dasher covers twice the distance of the runner pack, allowing for individual speeds', () => {
+  const game = thirdWave()
+  const { zombies } = game.state
+  const dasher = zombies.find((z) => z.kind === 'dasher')
+  const runners = zombies.filter((z) => z.kind === 'runner')
+  assert.ok(dasher && runners.length)
+  function travel(z) {
+    zombies.splice(0, zombies.length, z)
+    z.x = player.x
+    z.z = player.z + 8
+    const start = z.z
+    step(game, 0.5)
+    return start - z.z
+  }
+  const runs = runners.map(travel)
+  const dash = travel(dasher)
+  assert.ok(dash > 0 && dash / 2 >= Math.min(...runs) && dash / 2 <= Math.max(...runs))
+})
+
+test('the armored enemy locks from five times walking reach, loses sight behind cover and strikes sooner', () => {
+  const game = thirdWave()
+  const { state } = game
+  const armored = state.zombies.find((z) => z.kind === 'armored')
+  const walker = state.zombies.find((z) => z.kind === 'walker')
+  assert.ok(armored && walker)
+  function reach(z) {
+    state.zombies.splice(0, state.zombies.length, z)
+    Object.assign(z, { x: player.x, z: player.z + 8, speed: 0 })
+    while (!z.attack && z.z > player.z) {
+      z.z -= 0.05
+      game.tick(player, 1 / 60)
+    }
+    assert.ok(z.attack)
+    return z.z - player.z
+  }
+  const near = reach(walker)
+  const far = reach(armored)
+  assert.ok(Math.abs(far - near * 5) < 0.25)
+  const [x, , z] = kiosks.adNorth
+  Object.assign(armored, { x, z: z + 1 })
+  step(game, attackTime, { x, y: 0, z: z - 2 })
+  assert.equal(armored.attack, 0)
+  Object.assign(armored, { x: player.x, z: player.z + far })
+  step(game, attackTime - 0.1)
+  assert.ok(state.over)
+})
+
+test('a full-health armored enemy needs two ordinary blade hits even after leveling up mid-wave', () => {
+  const game = thirdWave(pointsPerGrade * 4)
+  const { state } = game
+  const armored = state.zombies.find((z) => z.kind === 'armored')
+  assert.ok(armored)
+  state.zombies.splice(0, state.zombies.length, armored)
+  Object.assign(armored, { x: player.x, z: player.z + 2 })
+  state.bank += pointsPerGrade * 10
+  state.weapon = 'blade'
+  step(game, 0.1)
+  assert.ok(armored.attack)
+  game.fire(aim(player.x, player.z))
+  assert.ok(!armored.attack && armored.health > 0 && armored.health < armored.maxHealth)
+  assert.equal(state.kills, 0)
+  step(game, slashTime)
+  game.fire(aim(player.x, player.z))
+  assert.ok(armored.fall)
+  assert.equal(state.kills, 1)
+})
+
 test('on the next wave titans tower over brutes, survive a blast and only award a point on defeat', () => {
   const game = launch(pointsPerGrade * 2 - 1)
   const { state } = game

@@ -1,23 +1,32 @@
 import { type City, side, type XYZ } from './build'
 import { Fixture, art, ink, coal, steel, brass, ivory, aqua } from './fixtures'
+import { eyeShop, shopCenter } from './layout'
 
 const mint = '#60ffda',
   orange = '#ff9438',
   enamel = '#bcd5d0',
   petrol = '#185161'
 
+// The large lens has its own moving surface. Keep its rim flush with the barrel in the static batch.
+const frontage = -5.51
+const barrel = { height: 1.61, depth: -2.018, radius: 0.438 }
+export const wallLens = {
+  center: [frontage + barrel.depth + barrel.radius * 0.64, barrel.height, shopCenter(eyeShop.bay)] as XYZ,
+  radius: barrel.radius * 0.77,
+}
+
 // A stepped lens barrel. Each shoulder hides the edge of the next component.
-function lens(f: Fixture, x: number, y: number, z: number, r: number, hue: string) {
+function lens(f: Fixture, x: number, y: number, z: number, r: number, hue?: string) {
   const n = r > 0.2 ? 36 : 16
   f.button(x, y, z, r, r * 0.42, coal, n, r * 0.96)
   f.button(x, y, z + r * 0.42, r * 0.94, r * 0.12, brass, n)
   f.button(x, y, z + r * 0.54, r * 0.87, r * 0.09, ink, n, r * 0.8)
-  f.face(null, x, y, z + r * 0.64, r * 1.54, r * 1.54, hue, art.iris)
+  if (hue) f.face(null, x, y, z + r * 0.64, r * 1.54, r * 1.54, hue, art.iris)
 }
 
 // Suspended over the back bench, visible through the full height of the central bay.
 function wallEye(f: Fixture) {
-  const y = 1.61
+  const y = barrel.height
   f.box(0, 0.51, -2.08, 1.79, 0.91, 0.47, petrol)
   f.face('mesh', 0, 0.57, -1.84, 1.64, 0.61, '#9aafb5')
   f.box(0, 0.99, -2.07, 1.84, 0.068, 0.54, steel)
@@ -33,7 +42,7 @@ function wallEye(f: Fixture) {
     for (let j = 0; j < 16; j++) f.rod(edge(j), edge(j + 1), 0.019, mint)
   }
   f.button(0, y, -2.31, 0.476, 0.292, steel, 36)
-  lens(f, 0, y, -2.018, 0.438, aqua)
+  lens(f, 0, y, barrel.depth, barrel.radius)
   for (let i = 0; i < 24; i++) {
     const a = (i * Math.PI) / 12
     const at = (r: number): XYZ => [r * Math.cos(a), y + r * Math.sin(a), -2.004]
@@ -121,7 +130,7 @@ function adjustment(f: Fixture) {
 }
 
 export function cyberEye(c: City, z: number) {
-  const f = new Fixture(c, 'optics', [-5.51, 0, z], side)
+  const f = new Fixture(c, 'optics', [frontage, 0, z], side)
   f.box(0, 0.03, -1.15, 5.3, 0.06, 2.39, coal)
   f.top('metal', 0, 0.062, -1.15, 5.21, 2.36, '#607780')
   f.box(0, 2.871, -1.14, 5.32, 0.29, 2.57, ink)
