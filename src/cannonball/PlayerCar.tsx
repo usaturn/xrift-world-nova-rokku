@@ -1,4 +1,4 @@
-// The player's roadster. Its group is moved every tick (sync.current), and the Seat inside it follows,
+// The player's car. Its group is moved every tick (sync.current), and the Seat inside it follows,
 // so the seated player's view rides along. The group only follows the road's position, height and
 // heading plus a small steering yaw (spec 2.5); roll, shake and the wreck's spin go on the body only
 // (in VR the spin stays off the seat too, and the seated body does not shake, so the cabin never jitters next to

@@ -1,4 +1,4 @@
-// Cannonball: the Harpo Drive play component. Seats the local player in the roadster in the Kisara
+// Cannonball: the Harpo Drive play component. Seats the local player in the car in the Kisara
 // Tatara hideout, drives the run from the seat's control input, and hands the take back to the arcade.
 //
 // Order of events (spec 2.2, 2.17):

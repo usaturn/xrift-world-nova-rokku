@@ -13,6 +13,7 @@ export const courseOrigin: Point = [6000, 0, 0]
 /** The game's display name. The internal id stays 'cannonball'. No space in the title: the shop tab breaks the title
  *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
 export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
+export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
 
 // ---------------------------------------------------------------------------
 // Constants that the rules (core) and the overlays (hud) must agree on
