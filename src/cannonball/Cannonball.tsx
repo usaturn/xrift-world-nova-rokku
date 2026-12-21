@@ -4,13 +4,13 @@
 // Order of events (spec 2.2, 2.17):
 //   mount -> sit(seat) (or, after 2 s, a teleport beside the door to board by hand) -> onEnter -> countdown
 //   -> race -> goal / wrecked / busted / timeup -> result, on screen until the player leaves it:
-//        PC Backspace (at once) -> leave() -> finish(earned) once
+//        PC Space or Backspace (at once) -> leave() -> finish(earned) once
 //        standing up (mobile jump, VR A; at once) -> onLeave -> leave() -> finish(earned) once
 //        click, mobile interact or VR trigger (from 2 s, run.ts skipAfter) -> run.done() -> finish(earned) once
 //        (the seat found empty for 1 s without onLeave also counts as standing up)
-//   PC Backspace or standing up mid-run (mobile jump, VR A), paused or not -> leave() -> quit (half the held cash)
+//   PC Space or Backspace, mobile jump or VR A mid-run, paused or not -> leave() -> quit (half the held cash)
 //        -> finish once
-//   pause (countdown and race): PC Space, or the tab hidden -> run.paused; Space again or the action resumes
+//   P on PC or hiding the tab pauses the countdown or race. Press P again or use the action to resume.
 //   before boarding: the "back to the arcade" terminal, 60 s without boarding, or walking 25 m away -> finish(0)
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
@@ -256,9 +256,8 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     run.togglePause()
     holdSound()
   }, [run, holdSound])
-  // PC keys while seated (spec 6): Space pauses (on the result screen it does nothing, and no longer stands up),
-  // Backspace goes back to the arcade. Not seated, both stay with the platform, so Space jumps as usual.
-  useGameKeys(useMemo(() => (seated ? { Space: togglePause, Backspace: leave } : null), [seated, togglePause, leave]))
+  // XRift can handle Space first and stand the player up. Both onLeave and a direct Space press call leave().
+  useGameKeys(useMemo(() => (seated ? { KeyP: togglePause, Space: leave, Backspace: leave } : null), [seated, togglePause, leave]))
   // Leaving the tab pauses the run.
   useEffect(() => {
     const hidden = () => {

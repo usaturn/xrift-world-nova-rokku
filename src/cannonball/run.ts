@@ -115,8 +115,8 @@ export const tuning = {
    *  Nothing is repaired when nothing is held */
   dakRepair: { standard: 40, amount: 0.4, max: 1 },
   countdown: 3,
-  /** The result stays until the player stands up (PC Backspace, mobile jump, VR A: at once) or clicks (mobile interact,
-   *  VR trigger), which counts only this many seconds after the ending so the run's last mashing does not skip it */
+  /** The exit keys and standing up close the result immediately. Delay the click, mobile interact or VR trigger
+   *  so the last action of the run doesn't skip the result. */
   skipAfter: 2,
   popupLife: 2.6,
   /** Least seconds between two marks of the run's hidden mode (《突破》 and the rest): its effect may fire every frame */
@@ -535,8 +535,8 @@ export type Run = {
    */
   action(nitro?: boolean): void
   /**
-   * Added by pause: the run stands still (PC Space, or the tab hidden). tick() and action() do nothing else while it
-   * lasts, so the clock, the countdown, the AI, the popups and the comms log all wait. Mirrored on view.paused
+   * While paused, tick() freezes the clock, countdown, AI, popups and comms log. action() only resumes the run.
+   * Mirrored on view.paused.
    */
   paused: boolean
   /** Pause or resume. Only the countdown and the race pause; on the result screen and after it, nothing happens */
