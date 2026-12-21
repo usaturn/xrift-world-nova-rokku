@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 
-/** The keys a game may claim from the platform (PC): Space and Backspace */
-const claimable = ['Space', 'Backspace'] as const
+/** KeyboardEvent.code values the active game can handle on PC. */
+const claimable = ['KeyP', 'Space', 'Backspace'] as const
 export type GameKey = (typeof claimable)[number]
 /** What each claimed key does. Keys left out stay with the platform (Space jumps or stands up from a seat) */
 export type GameKeys = Partial<Record<GameKey, () => void>>

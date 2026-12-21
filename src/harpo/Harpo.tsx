@@ -78,7 +78,7 @@ const games: Game[] = [
       stops: course.sections.map((section) => section.name),
     },
     subtitle: gameName.subtitle,
-    instructions: '横をかすめて奪え  /  並んで TAP でテザー  /  ゲートで送金  /  Space で一時停止',
+    instructions: 'かすめて奪え / 並んで TAP でテザー / ゲートで送金 / P 一時停止 / Space 中断',
     guide: cannonballGuide,
     // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.
     guard: { artist: 'ジェニファー・ロックウェル', only: true },

@@ -1340,9 +1340,10 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
   }
 }
 
-/** The way out of a run, per device (PC: Backspace; Space pauses instead of standing up) */
+const pcExitKeys = 'SPACE / BACKSPACE'
+
 function quitNote(c: Pen, x: number, y: number, kind: Layout, align: CanvasTextAlign = 'left') {
-  const note = kind === 'pc' ? 'SPACE 一時停止 ／ BACKSPACE で降車＝中断（手持ち半分）' : 'ジャンプで降車＝中断（手持ち半分）'
+  const note = kind === 'pc' ? `P 一時停止 ／ ${pcExitKeys} で中断（手持ち半分）` : 'ジャンプで降車＝中断（手持ち半分）'
   write(c, note, x, y, 13, '#dff6ff99', align)
 }
 
@@ -1449,18 +1450,17 @@ function flatline(c: Pen, x: number, y: number, w: number, a: number) {
   c.stroke()
 }
 
-/** Leaving the result, per device: Backspace (PC) and the seat's stand-up work at once; the click / interact
- *  button / trigger once run.ts takes it (view.action 'skip', 2 s after the ending), so that part is dimmed until
- *  then. On phones the platform's interact button is the click (tapping the screen only looks around) */
+/** Exit keys and standing up work immediately. Dim the action until run.ts allows skipping after 2 s.
+ *  On phones the platform's interact button is the click (tapping the screen only looks around). */
 const backKeys: Record<Layout, [key: string, alt: string]> = {
-  pc: ['BACKSPACE', 'クリック'],
+  pc: [pcExitKeys, 'クリック'],
   landscape: ['ジャンプ', 'インタラクト'],
   portrait: ['ジャンプ', 'インタラクト'],
   dash: ['A ボタン', 'トリガー'],
   banner: ['A ボタン', 'トリガー'],
 }
 
-/** "[BACKSPACE] で店頭に戻る ／クリックでも可" in a blinking frame, centered on (cx, cy), at most maxW wide */
+/** Show the return controls in a blinking frame, centered on (cx, cy), at most maxW wide. */
 function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView, t: number, size = 26, maxW = Infinity) {
   const [key, alt] = backKeys[kind]
   const rest = 'で店頭に戻る'
@@ -1971,10 +1971,9 @@ export function paintCut(c: Pen, B: Box, view: RunView, course: Course, t: numbe
   c.restore()
 }
 
-/** Pause (added by pause), per device: how to resume and how to go back. Only the PC has the Space key; elsewhere
- *  the pause comes from leaving the tab, and the action resumes (run.ts) */
+/** On phones and in VR, leaving the tab pauses the run and the action resumes it. */
 const pauseLines: Record<Layout, [resume: string, back: string]> = {
-  pc: ['SPACE で再開（クリックでも可）', 'BACKSPACE で店頭に戻る（手持ちは半分）'],
+  pc: ['P で再開（クリックでも可）', `${pcExitKeys} で中断（手持ちは半分）`],
   landscape: ['インタラクトで再開', 'ジャンプで店頭に戻る（手持ちは半分）'],
   portrait: ['インタラクトで再開', 'ジャンプで店頭に戻る（手持ちは半分）'],
   dash: ['トリガーで再開', 'A ボタンで店頭に戻る（手持ちは半分）'],

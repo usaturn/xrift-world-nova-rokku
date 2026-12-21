@@ -498,7 +498,7 @@ export interface RunView {
   /** One-line tutorial hint under the crosshair */
   hint: string | null
   stats: RunStats
-  /** Added by pause (optional): the run stands still (PC Space, or the tab hidden) */
+  /** Mirrors the run's pause state for the HUD. */
   paused?: boolean
   /** Added by hud (optional): seconds left to board before the run is called off, shown while 'boarding' */
   boardLeft?: number
