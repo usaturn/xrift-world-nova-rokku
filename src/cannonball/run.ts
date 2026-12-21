@@ -136,7 +136,7 @@ export const tuning = {
   combo: { window: 4, late: 3.5, judgment: cannonballBonuses.comboSeconds, pass: 0.3 },
   tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
   /** Burn and bank are seconds per tap and maximum seconds remaining. Hold is the fraction of the gauge drained per second. */
-  nitro: { start: 0.5, tap: 0.1, burn: 4.5, bank: 9, min: 0.1, hold: 0.34 / 9, slipstream: 0.08, gainLife: 1.35, gainMax: 2 },
+  nitro: { start: 0.5, tap: 0.1, burn: 2.25, bank: 4.5, min: 0.1, hold: 0.34 / 4.5, slipstream: 0.08, gainLife: 1.35, gainMax: 2 },
   /** Metres around the player reached by a jam or 《突破》 */
   jamRadius: 12,
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
