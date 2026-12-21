@@ -1,4 +1,4 @@
-// What the seated driver sees (added by kaze, spec 6; reshaped in curves by cannonball9): the roadster's cabin,
+// What the seated driver sees (added by kaze, spec 6; reshaped in curves by cannonball9): the car's cabin,
 // right-hand drive, -Z ahead, in the car group's coordinates (origin on the road under the car's center). Mounted in
 // PlayerCar's body only while the local player sits in the driver's seat; the exterior model is hidden then.
 //

@@ -16,6 +16,7 @@ import {
 } from 'three'
 import { side } from '../build'
 import { glowTexture, useModel } from '../cannonball/models'
+import { playerCar } from '../cannonball/types'
 import { surface, text } from '../stream/art'
 import { clockNow, swapClock, type Theme } from './theme'
 
@@ -82,8 +83,8 @@ function Plaque() {
     c.fillRect(0, 0, 256, 64)
     c.fillStyle = '#ff3fd4'
     c.fillRect(0, 0, 256, 3)
-    text(c, 'PLAYER CAR', 128, 22, 20, '#3ef4ff', 230, true)
-    text(c, '今夜の相棒', 128, 46, 18, '#f3e9ff', 230, true)
+    text(c, playerCar.maker, 128, 18, 18, '#3ef4ff', 230, true)
+    text(c, playerCar.model, 128, 45, 28, '#f3e9ff', 230, true)
     const texture = new CanvasTexture(c.canvas)
     texture.colorSpace = SRGBColorSpace
     return texture

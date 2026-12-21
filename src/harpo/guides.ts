@@ -1,3 +1,4 @@
+import { playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
@@ -63,7 +64,7 @@ export const cannonballGuide: GuideSection[] = [
   {
     heading: 'ストーリー',
     items: [
-      '改造型のモータルゲイズをロールアウトした。こいつはヴィークルに向けるとレーザーで焼く代わりに電制をぶち抜いて搭乗者のIANUSを含むキャッシュ情報にアクセスし金を吸い上げる。今夜の試運転を任せる。手ぶらで帰るなよ。',
+      `スポーツカーメーカー「${playerCar.maker}」の最新モデル「${playerCar.model}」に、改造型のモータルゲイズを積んだ。狙ったヴィークルをレーザーで焼く代わりに電制をぶち抜き、搭乗者のIANUSを含むキャッシュ情報にアクセスして金を吸い上げる。試運転は任せた。手ぶらで帰るなよ。`,
     ],
   },
   {
