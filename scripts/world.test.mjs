@@ -178,9 +178,10 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
-test('Narukami takes over the pursuit once, even if HEAT stays high after an escape', async (t) => {
-  const vite = await worldServer()
+test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an escape', async (t) => {
+  const vite = await worldServerWithSdk()
   t.after(() => vite.close())
+  const { trafficModel } = await vite.ssrLoadModule('/src/cannonball/models.ts')
   const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
   const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
   const base = course.sections.find((section) => section.id === 'base')
@@ -208,12 +209,25 @@ test('Narukami takes over the pursuit once, even if HEAT stays high after an esc
   }
 
   const { run, tick, army, hounds } = driveToHandover()
+  // The army still uses police driving rules but must have its own renderable body.
+  const model = trafficModel(army)
+  for (const hound of hounds) assert.notEqual(trafficModel(hound), model)
+  const file = readFileSync(`dist/cannonball/${model}.glb`)
+  const gltf = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
+  // The instancer draws just the first mesh with one material.
+  assert.equal(gltf.meshes.length, 1)
+  assert.equal(gltf.meshes[0].primitives.length, 1)
+  assert.ok(gltf.images.every((image) => image.bufferView !== undefined))
+  const position = gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION]
+  assert.ok(Math.abs(position.max[0] - position.min[0] - army.width) < 0.01)
+  assert.ok(Math.abs(position.max[2] - position.min[2] - army.length) < 0.01)
   const rear = hounds[0]
   const { x, speed } = rear
   army.s = run.view.s - 220
   for (let i = 0; i < 240; i++) {
     tick()
     assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
+    assert.ok(!run.view.feed.some((line) => line.side === 'army'), 'no pursuit orders after an immediate escape')
     if (i === 10) {
       assert.ok(rear.speed < speed && Math.abs(rear.x) > Math.abs(x))
       assert.equal(run.view.bust, 0)
@@ -226,10 +240,19 @@ test('Narukami takes over the pursuit once, even if HEAT stays high after an esc
   const next = driveToHandover(checkpoint.end - 300)
   assert.ok(next.army.s > checkpoint.end, 'do not dispatch behind a checkpoint the player already passed')
   const { view } = next.run
-  Object.assign(next.army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.99 })
+  Object.assign(next.army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.8 })
+  view.target = -1 // A tetherable car would take priority over jamming.
+  view.nitro = 1
+  next.run.action()
+  assert.ok(next.army.jammed > 0)
+  const jam = view.feed.at(-1)
+  next.army.threat = 0.99
   next.tick()
   assert.equal(view.phase, 'busted')
-  assert.equal(view.result.capturedBy, 'narukami')
+  assert.equal(view.result.capturedBy, 'army')
+  assert.equal(jam.side, view.result.capturedBy)
+  assert.equal(view.feed.at(-1).side, view.result.capturedBy)
+  assert.notEqual(jam.text, view.radio.text)
   assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
 })
 

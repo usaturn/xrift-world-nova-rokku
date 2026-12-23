@@ -10,6 +10,8 @@ import {
   carSize,
   cutFrozen,
   cutLength,
+  darkTumbler,
+  heatNames,
   reach,
   sideGap,
   type ActionHint,
@@ -292,13 +294,12 @@ export const kinds: Record<CarKind, KindSpec> = {
   limits: { speed: [60, 66], cash: [14, 22], skim: 3, drain: 10, tetherHeat: 0.1, steer: 5 },
 }
 
-/** Police tiers: Black Hound highway patrol, armored unit, N◎VA army Narukami */
+/** Police tiers: Black Hound highway patrol, armored unit, N◎VA army Dark Tumbler */
 const tiers = [
   { top: 76, threat: 0.45, name: 'BLACK HOUND', sub: '追跡車接近' },
   { top: 64, threat: 0.6, name: '機装対策課', sub: '重装甲車 前方' },
-  { top: 84, threat: 0.9, name: '鳴雷', sub: 'ブラックハウンド撤退　N◎VA軍が単独追跡' },
+  { top: 84, threat: 0.9, name: darkTumbler, sub: 'BH撤退　N◎VA軍が単独追跡' },
 ]
-const levelNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '鳴雷']
 /** Pursuers allowed at each wanted level */
 const pursuitCap = [0, 1, 2, 2, 3, 3]
 
@@ -310,7 +311,7 @@ type Zone = {
   pace: number
   mix: Record<Traffic, number>
   patrol: number
-  /** Army ground (the Tateyama base, the airport garrison): military trucks, Narukami at HEAT 5, HEAT never below 1, 0.8 HEAT for a roadblock */
+  /** Army ground (the Tateyama base, the airport garrison): military trucks, Dark Tumbler at HEAT 5, HEAT never below 1, 0.8 HEAT for a roadblock */
   army: boolean
   /** Later half of the route: the combo window is tuning.combo.late */
   late: boolean
@@ -707,7 +708,7 @@ export function createRun(
   let maxHeat = 0
   let lastLevel = 0
   let pursuitClock = 4
-  let narukamiDeployed = false
+  let armyDeployed = false
   let spawnClock = 0
   let lockAge = 0
   let lastTetherable = -Infinity
@@ -821,7 +822,7 @@ export function createRun(
    */
   function chatter(key: ChatKey, car?: Vehicle): string | null {
     const chat: Chat = chats[key]
-    if (narukamiDeployed && chat.who.side === 'hound') return null
+    if (armyDeployed && chat.who.side === 'hound') return null
     const last = spoken.get(key)
     if (last !== undefined && (chat.once || run.t - last < (chat.cool ?? 0))) return null
     let who = chat.who.name
@@ -1294,15 +1295,15 @@ export function createRun(
   }
 
   /** Hand over only once the army car actually has a free spawn point and a slot in the pool. */
-  function handOverPursuit(narukami: Vehicle) {
+  function handOverPursuit(tumbler: Vehicle) {
     hush('hound')
-    chatter('reiNarukami')
-    narukamiDeployed = true
-    chatter('narukami')
+    chatter('reiWithdraw')
+    armyDeployed = true
+    chatter('tumblerLaunch')
     view.drone = null
     view.bust = 0
     for (const car of cars) {
-      if (!car.active || car === narukami || (car.role !== 'pursuit' && car.role !== 'patrol')) continue
+      if (!car.active || car === tumbler || (car.role !== 'pursuit' && car.role !== 'patrol')) continue
       car.active = false
       car.threat = 0
       car.blink = car.x < 0 ? -1 : 1
@@ -1328,12 +1329,15 @@ export function createRun(
         escaped = true
       }
     }
-    if (escaped) {
+    if (escaped && armyDeployed) {
+      hush('army')
+      chatter('tumblerGone')
+    } else if (escaped) {
       chatter('reiEscaped')
       if (!cars.some((car) => car.active && car.role === 'pursuit')) chatter('houndGone')
     }
     // Neither agency sends reinforcements after the handover, even at maximum HEAT.
-    if (narukamiDeployed) return
+    if (armyDeployed) return
     const section = view.section.id
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
     const tier = chasing === 2 ? (level >= 5 && zones[section].army ? 2 : level >= 4 ? 1 : 0) : 0
@@ -1411,6 +1415,7 @@ export function createRun(
     car.spin = 2
     car.threat = 0
     car.locked = false
+    if (car.tier === 2) hush('army')
     // Only a crash the player can see counts as their takedown.
     if (view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
     const paid = payout(6)
@@ -1419,7 +1424,7 @@ export function createRun(
     addHeat(0.3)
     popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
     recordTakedown()
-    if (car.tier === 2) chatter('narukamiDown')
+    if (car.tier === 2) chatter('tumblerDown')
     else if (car.kind === 'police') {
       chatter('reiTakedown')
       chatter('houndDown')
@@ -1929,7 +1934,7 @@ export function createRun(
       car.jammed = 3
       popup('bonus', 'JAMMED', '追跡車の電子系を妨害', car.id)
       emit('jam')
-      chatter('reiJammed')
+      chatter(car.tier === 2 ? 'tumblerJammed' : 'reiJammed')
       return
     }
     // A PC click never fires nitro (Shift does), and so never shows MISS or plays the empty sound either.
@@ -1993,7 +1998,7 @@ export function createRun(
       car.ram = 2
       if (mode === 'oracle') modeFlash('輸送車を一気に吸う')
       for (const guard of cars)
-        if (!narukamiDeployed && guard.active && guard.role === 'escort' && guard.ward === car.id) {
+        if (!armyDeployed && guard.active && guard.role === 'escort' && guard.ward === car.id) {
           chatter('civEscort', guard)
           guard.role = 'pursuit'
           guard.rank = spawned++
@@ -3357,7 +3362,7 @@ export function createRun(
       earned,
       penalty: held - kept,
       reason,
-      capturedBy: reason === 'busted' ? (narukamiDeployed ? 'narukami' : 'hound') : undefined,
+      capturedBy: reason === 'busted' ? (armyDeployed ? 'army' : 'hound') : undefined,
       distance: Math.round(clamp(view.s, 0, course.length)),
       snatches: view.stats.skims + tetherTook,
       best: bestCombo,
@@ -3378,8 +3383,11 @@ export function createRun(
     }
     if (reason === 'busted') {
       popup('warning', 'BUSTED', '確保')
-      chatter('reiBusted')
-      chatter('busted')
+      if (armyDeployed) chatter('tumblerCapture')
+      else {
+        chatter('reiBusted')
+        chatter('busted')
+      }
     }
     if (reason === 'timeup') popup('warning', 'TIME UP', '時間切れ')
     if (reason !== 'quit') emit(reason as Cue)
@@ -3404,7 +3412,7 @@ export function createRun(
     }
     const level = Math.floor(view.heat)
     if (level > lastLevel) {
-      popup('warning', `HEAT ${level}`, levelNames[level])
+      popup('warning', `HEAT ${level}`, heatNames[level])
       emit('heat', level)
       if (level >= 4) {
         chatter('heat4')

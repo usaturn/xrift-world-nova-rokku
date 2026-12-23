@@ -7,7 +7,7 @@ const files = {
   shinsei: 'music/kishin_ranbu.ogg',
   limits: 'music/NO_LIMIT_NO_MERCY.ogg',
   midnight: 'music/kaze_ni_nare_Beyond_the_Midnight.ogg',
-  narukami: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg',
+  overdrive: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg',
   dawn: 'music/yoake_no_cannonball.ogg',
   // Keep the two original instrumentals for devices that cannot decode Ogg Opus.
   run: 'run.mp3',
@@ -23,7 +23,7 @@ const parts = {
   mercy: { song: 'limits', from: 10.46 },
   tunnel: { song: 'midnight', from: 50.68, until: 58.42 },
   exit: { song: 'midnight', from: 58.8 },
-  pursuit: { song: 'narukami', from: 14.25 },
+  pursuit: { song: 'overdrive', from: 14.25 },
   piano: { song: 'dawn', from: 0 },
   chorus: { song: 'dawn', from: 52 },
   run: { song: 'run', from: 0 },
@@ -55,7 +55,7 @@ function preload(view: RunView, pursuitSpent: boolean): Song | undefined {
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
-  if (view.s >= entrance) return !pursuitSpent && view.heat >= 4 ? 'narukami' : undefined
+  if (view.s >= entrance) return !pursuitSpent && view.heat >= 4 ? 'overdrive' : undefined
   if (view.s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
     if (view.s >= event.start - ahead && view.s < event.start) return event.kind
@@ -167,7 +167,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
       part = view.phase === 'race' ? (view.s >= entrance ? parts.final : parts.run) : null
     }
     const next = preload(view, spent)
-    // Keep the road song ready to return to when the gang or Narukami leaves.
+    // Keep the road song ready to return to when the gang or the army leaves.
     const road = view.s < entrance ? 'ignition' : 'midnight'
     for (const song of cache.keys()) {
       if (song === part?.song || song === next || (view.phase === 'race' && song === road)) continue

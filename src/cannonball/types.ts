@@ -14,6 +14,8 @@ export const courseOrigin: Point = [6000, 0, 0]
  *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
 export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
 export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
+export const darkTumbler = 'ダークタンブラー'
+export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', darkTumbler]
 
 // ---------------------------------------------------------------------------
 // Constants that the rules (core) and the overlays (hud) must agree on
@@ -265,7 +267,7 @@ export type Car = {
   threat: number
   active: boolean
   role: CarRole
-  /** Police: 0 Black Hound highway patrol, 1 armored unit, 2 N◎VA army Narukami. 0 for other cars */
+  /** Police: 0 Black Hound highway patrol, 1 armored unit, 2 N◎VA army Dark Tumbler. 0 for other cars */
   tier: number
   /** Lane change signalled ahead: -1 left, 1 right, 0 none */
   blink: number
@@ -386,10 +388,10 @@ export type Radio = { who: string; text: string; age: number }
 
 /**
  * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
- * 'hound' Black Hound (“暴走課長”レイ, the patrol radio), 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
+ * 'hound' Black Hound, 'army' the Dark Tumbler pilot, 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
  * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
  */
-export type Side = 'crew' | 'hound' | 'limits' | 'shinsei' | 'civilian' | 'other'
+export type Side = 'crew' | 'hound' | 'army' | 'limits' | 'shinsei' | 'civilian' | 'other'
 
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
 export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
@@ -405,7 +407,7 @@ export type Result = {
   /** Held copper lost (half on wrecked / quit, all on busted) */
   penalty: number
   reason: Phase
-  capturedBy?: 'hound' | 'narukami'
+  capturedBy?: 'hound' | 'army'
   distance: number
   /** Skims and tethers that took cash */
   snatches: number

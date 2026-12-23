@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Batch } from '../build'
-import type { CarKind } from './types'
+import type { Vehicle } from './run'
+import { carSize, type CarKind } from './types'
 
 /** Props from public/cannonball/props/ used by the game itself (not the scenery) */
 export type Prop = 'blackcar' | 'apc' | 'cash' | 'case' | 'drone' | 'jeep'
@@ -16,7 +17,16 @@ export type GangModel = 'limits' | 'limits-b' | 'limits-head' | 'limits-bike'
  * the airport bus. Size, collisions and traffic rules stay the truck's
  */
 export type Skin = 'tanker' | 'mtruck' | 'bus'
-export type ModelName = CarKind | 'player' | Prop | GangModel | Skin
+type Body = CarKind | 'dark-tumbler' | GangModel | Skin
+export type ModelName = Body | 'player' | Prop
+
+/** The army shares police handling and collision dimensions, but keeps its own body even during a spin. */
+export function trafficModel(car: Vehicle): Body | 'blackcar' {
+  if (car.kind === 'police' && car.tier === 2) return 'dark-tumbler'
+  if (car.gang) return gangModel(car)
+  if (car.paint === 'escort') return 'blackcar'
+  return car.skin ?? car.kind
+}
 
 /** Which LIMITS model a gang car uses: members alternate the coupe and the pickup */
 export function gangModel(car: { kind: CarKind; gang?: 'member' | 'head'; id: number }): GangModel {
@@ -94,7 +104,7 @@ const isProp = (name: ModelName): name is Prop => name in props
 
 type Look = { length: number; width: number; height: number; paint: string; glass: string; cabin: [number, number] }
 // Cabin = [start, end] as fractions of the length from the front.
-const looks: Record<CarKind | 'player' | GangModel | Skin, Look> = {
+const looks: Record<Body | 'player', Look> = {
   player: { length: 4.3, width: 1.95, height: 1.07, paint: '#15161d', glass: '#ff5a2a', cabin: [0.42, 0.62] },
   compact: { length: 3.4, width: 1.8, height: 1.7, paint: '#d8c7a6', glass: '#24323e', cabin: [0.2, 0.85] },
   sedan: { length: 4.8, width: 2.0, height: 1.3, paint: '#c9cdd6', glass: '#1d2b3a', cabin: [0.3, 0.78] },
@@ -103,6 +113,7 @@ const looks: Record<CarKind | 'player' | GangModel | Skin, Look> = {
   armored: { length: 5.6, width: 2.3, height: 2.5, paint: '#545a60', glass: '#1a2026', cabin: [0.1, 0.4] },
   bike: { length: 2.3, width: 0.7, height: 1.2, paint: '#e6edf2', glass: '#3fd2ff', cabin: [0.3, 0.55] },
   police: { length: 4.9, width: 2.2, height: 1.6, paint: '#16171c', glass: '#1a2230', cabin: [0.3, 0.75] },
+  'dark-tumbler': { ...carSize.police, paint: '#242833', glass: '#110f0b', cabin: [0.32, 0.65] },
   limits: { length: 4.9, width: 2.2, height: 1.5, paint: '#101208', glass: '#9dff1a', cabin: [0.45, 0.7] },
   'limits-b': { length: 5.0, width: 2.2, height: 1.8, paint: '#101208', glass: '#9dff1a', cabin: [0.3, 0.55] },
   'limits-head': { length: 5.8, width: 2.3, height: 1.5, paint: '#14110a', glass: '#ffc83a', cabin: [0.45, 0.7] },
@@ -113,7 +124,7 @@ const looks: Record<CarKind | 'player' | GangModel | Skin, Look> = {
   bus: { length: 9, width: 2.8, height: 3.4, paint: '#e8eef4', glass: '#5fd4ff', cabin: [0.05, 0.95] },
 }
 
-function stand(kind: CarKind | 'player' | GangModel | Skin) {
+function stand(kind: Body | 'player') {
   const { length, width, height, paint, glass, cabin } = looks[kind]
   const b = new Batch()
   const body = kind === 'truck' || kind === 'armored' || kind === 'compact' || kind === 'tanker' || kind === 'mtruck' ? height * 0.75 : height * 0.55
