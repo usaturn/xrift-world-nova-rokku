@@ -150,6 +150,15 @@ function block(prop: Prop) {
 
 const cache = new Map<string, Model>()
 
+function modelUrl(baseUrl: string, kind: ModelName) {
+  return baseUrl + 'cannonball/' + (isProp(kind) ? 'props/' : '') + kind + '.glb'
+}
+
+/** For one-off shots that can be skipped if the traffic model hasn't arrived. */
+export function loadedModel(baseUrl: string, kind: ModelName) {
+  return cache.get(modelUrl(baseUrl, kind))
+}
+
 export function fallback(kind: ModelName): Model {
   const key = 'box:' + kind
   let model = cache.get(key)
@@ -164,7 +173,7 @@ export function fallback(kind: ModelName): Model {
 /** The GLB's first mesh, with its node transform baked in. Shared by every user of the same file */
 export function useModel(kind: ModelName): Model {
   const { baseUrl } = useXRift()
-  const url = baseUrl + 'cannonball/' + (isProp(kind) ? 'props/' : '') + kind + '.glb'
+  const url = modelUrl(baseUrl, kind)
   const [model, setModel] = useState<Model>(() => cache.get(url) ?? fallback(kind))
   useEffect(() => {
     const ready = cache.get(url)

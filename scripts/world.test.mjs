@@ -197,12 +197,31 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
     run.begin()
     for (let i = 0; i < 1200 && run.ended < 0; i++) {
       const hounds = pursuers()
+      assert.equal(run.tumblerIntro, null)
       tick()
       const army = pursuers().find((car) => car.tier === 2)
       if (!army) continue
       assert.ok(hounds.length > 0)
       assert.equal(pursuers().length, 1)
       assert.equal(run.view.drone, null)
+      // The reveal starts on deployment, and only its camera advances until control returns.
+      const { view } = run
+      view.nitro = 1
+      const snapshot = () => [view.clock, view.s, army.s, view.nitro, view.stats.tethers, view.popups.length, run.t]
+      const before = snapshot()
+      const start = run.tumblerIntro
+      assert.notEqual(start, null)
+      run.action()
+      tick()
+      assert.ok(run.tumblerIntro > start)
+      run.togglePause()
+      const paused = run.tumblerIntro
+      tick()
+      assert.equal(run.tumblerIntro, paused)
+      run.action()
+      for (let j = 0; j < 200 && run.tumblerIntro !== null; j++) tick()
+      assert.equal(run.tumblerIntro, null)
+      assert.deepEqual(snapshot(), before)
       return { run, tick, army, hounds }
     }
     assert.fail('no handover')
@@ -226,6 +245,7 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
   army.s = run.view.s - 220
   for (let i = 0; i < 240; i++) {
     tick()
+    assert.equal(run.tumblerIntro, null)
     assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
     assert.ok(!run.view.feed.some((line) => line.side === 'army'), 'no pursuit orders after an immediate escape')
     if (i === 10) {
