@@ -1335,7 +1335,8 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.closePath()
       c.fill()
     }
-    write(c, (crew ? '狂走會 ' : gang ? 'LIMITS ' : car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
+    const label = crew ? '狂走會' : gang ? 'LIMITS' : car.tier === 2 ? '鳴雷' : car.kind === 'police' ? 'POLICE' : 'BIKE'
+    write(c, label + ' ' + Math.round(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
 }
@@ -1421,8 +1422,10 @@ const endings: Record<Ending, [string, string, string]> = {
 const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, quit: 0.5, busted: 0 }
 
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
-function ending(reason: Ending, course: Course): [string, string, string] {
+function ending(view: RunView, course: Course): [string, string, string] {
+  const reason = (view.result?.reason ?? view.phase) as Ending
   const e = endings[reason] ?? endings.quit
+  if (reason === 'busted' && view.result?.capturedBy === 'narukami') return [e[0], 'N◎VA軍 高速追跡車「鳴雷」', e[2]]
   return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
 }
 
@@ -1513,7 +1516,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const a = t - memo.phaseAt
   const r = view.result
   const reason = (r?.reason ?? view.phase) as Ending
-  const [title, sub, color] = ending(reason, course)
+  const [title, sub, color] = ending(view, course)
   const { w, h } = B
   if (reason === 'busted') {
     // The arrest's red / blue strobe, fading out after a few seconds: the result stays up until the player leaves.
@@ -1827,7 +1830,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   }
   if (ended(view.phase)) {
     const r = view.result
-    const [title, , color] = ending((r?.reason ?? view.phase) as Ending, course)
+    const [title, , color] = ending(view, course)
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
@@ -1877,7 +1880,7 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   if (ended(view.phase)) {
     const r = view.result
     const reason = (r?.reason ?? view.phase) as Ending
-    const [title, sub, color] = ending(reason, course)
+    const [title, sub, color] = ending(view, course)
     if (reason === 'quit') {
       shine(c, title, w / 2, h * 0.42, 110, color, 'center', w - 40, 24, true)
       write(c, sub, w / 2, h * 0.82, 30, white, 'center')

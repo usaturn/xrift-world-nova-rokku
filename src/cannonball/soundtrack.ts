@@ -32,14 +32,15 @@ const parts = {
 } satisfies Record<string, Part>
 
 const [entrance, exit] = marks.undersea
+const pursuitGrace = 5
 
-function select(view: RunView): Part | null {
+function select(view: RunView, pursuing: boolean): Part | null {
   if (view.phase === 'goal') {
     const grade = view.result?.grade
     return grade === 'NEURO' || grade === 'S' ? parts.chorus : parts.piano
   }
   if (view.phase !== 'race') return null
-  if (view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return parts.pursuit
+  if (pursuing) return parts.pursuit
   // The LIMITS result can still be on screen when the car enters the tunnel.
   if (view.s >= exit) return view.section.id === 'airport' ? parts.runway : parts.exit
   if (view.s >= entrance) return parts.tunnel
@@ -50,12 +51,12 @@ function select(view: RunView): Part | null {
 
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
-function preload(view: RunView): Song | undefined {
+function preload(view: RunView, pursuitSpent: boolean): Song | undefined {
   if (view.phase === 'boarding' || view.phase === 'countdown') return 'ignition'
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
-  if (view.s >= entrance) return view.heat >= 4 ? 'narukami' : undefined
+  if (view.s >= entrance) return !pursuitSpent && view.heat >= 4 ? 'narukami' : undefined
   if (view.s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
     if (view.s >= event.start - ahead && view.s < event.start) return event.kind
@@ -74,7 +75,8 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   let live: Player | null = null
   let paused = false
   let resumeAt = 0
-  let roadAt = parts.launch.from
+  let roadResume: { part: Part; offset: number } | undefined
+  let pursuitLostAt: number | undefined
 
   function prepare(song: Song) {
     if (failed.has(song)) return
@@ -111,7 +113,9 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   function fade(seconds: number) {
     if (!live) return
     const t = ctx.currentTime
-    if (current === parts.launch) roadAt = t - live.at
+    if (current === parts.launch || current === parts.exit || current === parts.runway) {
+      roadResume = { part: current, offset: t - live.at }
+    }
     const volume = live.gain.gain
     const value = volume.value
     volume.cancelScheduledValues(t)
@@ -147,11 +151,23 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
 
   function update(view: RunView) {
     if (paused) return
-    let part = select(view)
+    // Keep the same source through short gaps. Once the grace period expires, the warning is
+    // spent for this run. Race time freezes on pause, and results always take precedence.
+    const spent = pursuitLostAt !== undefined && view.elapsed - pursuitLostAt >= pursuitGrace
+    let pursuing = false
+    if (view.phase === 'race' && !spent) {
+      pursuing = view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)
+      if (pursuing) pursuitLostAt = undefined
+      else if (current === parts.pursuit) {
+        pursuitLostAt ??= view.elapsed
+        pursuing = true
+      }
+    }
+    let part = select(view, pursuing)
     if (part && failed.has(part.song)) {
       part = view.phase === 'race' ? (view.s >= entrance ? parts.final : parts.run) : null
     }
-    const next = preload(view)
+    const next = preload(view, spent)
     // Keep the road song ready to return to when the gang or Narukami leaves.
     const road = view.s < entrance ? 'ignition' : 'midnight'
     for (const song of cache.keys()) {
@@ -171,7 +187,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     fade(part === parts.piano || part === parts.chorus ? 0.6 : 0.12)
     if (!buffer) return
     current = part
-    start(part, buffer, part === parts.launch ? roadAt : part.from)
+    start(part, buffer, part === roadResume?.part ? roadResume.offset : part.from)
   }
 
   function hold(value: boolean) {

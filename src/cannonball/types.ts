@@ -405,6 +405,7 @@ export type Result = {
   /** Held copper lost (half on wrecked / quit, all on busted) */
   penalty: number
   reason: Phase
+  capturedBy?: 'hound' | 'narukami'
   distance: number
   /** Skims and tethers that took cash */
   snatches: number

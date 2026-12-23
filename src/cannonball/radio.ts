@@ -94,6 +94,7 @@ export const chats = {
   // Added by kaze: a pursuer still close as a cut ends, so it reads as having chased the car over the road skipped
   cutChase: { who: destruct, lines: ['まだ食らいついてくる。しつこいね'], cool: 20 },
   narukami: { who: leon, lines: ['N◎VA 軍の鳴雷だ。張り合うな、逃げろ'], once: true },
+  narukamiDown: { who: destruct, lines: ['鳴雷が沈んだ！　もう後ろは気にするな'], once: true },
   goal: { who: period, lines: ['上出来だ。今夜はこれで XYZ'], urgent: true },
   busted: { who: period, lines: ['捕まったか。手持ちは諦めろ'], urgent: true },
   wrecked: { who: tuner, lines: ['車は直してやる。次は壊すな'], urgent: true },
@@ -103,7 +104,7 @@ export const chats = {
   reiFirst: { who: rei, lines: ['その走り、キャノンボールだな!', 'やっと尻尾を出したな、キャノンボール'], once: true },
   reiHeat: { who: rei, lines: ['派手に稼ぐじゃねえか。もっと車を回すぞ', '盗った分だけ、こっちの車も増えるぜ'], cool: 15 },
   reiArmored: { who: rei, lines: ['機装を呼んだ。ここからは手加減なしだ'], once: true },
-  reiNarukami: { who: rei, lines: ['軍まで出てきた? 獲物はウチのだぞ!'], once: true },
+  reiNarukami: { who: rei, lines: ['ちっ、軍の鳴雷だ！　全車、追跡中止！　道を空けろ！'], once: true, urgent: true },
   reiPatrol: { who: rei, lines: ['巡回中の車も回せ。挟み込むぞ'], cool: 20 },
   reiDrone: { who: rei, lines: ['SSS のドローンか。手柄は渡さねえ'], cool: 30 },
   reiBoxed: { who: rei, lines: ['囲んだ! そのまま車線ごと押さえろ', '逃げ道はふさいだ。観念して止まれ'], cool: 10 },

@@ -178,6 +178,61 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
+test('Narukami takes over the pursuit once, even if HEAT stays high after an escape', async (t) => {
+  const vite = await worldServer()
+  t.after(() => vite.close())
+  const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const base = course.sections.find((section) => section.id === 'base')
+  function driveToHandover(from = base.start) {
+    let seed = 2
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const run = createRun(course, 0, undefined, () => {}, { from, random })
+    const tick = () => {
+      run.view.heat = 5
+      run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
+    }
+    const pursuers = () => run.cars.filter((car) => car.active && car.role === 'pursuit')
+    run.begin()
+    for (let i = 0; i < 1200 && run.ended < 0; i++) {
+      const hounds = pursuers()
+      tick()
+      const army = pursuers().find((car) => car.tier === 2)
+      if (!army) continue
+      assert.ok(hounds.length > 0)
+      assert.equal(pursuers().length, 1)
+      assert.equal(run.view.drone, null)
+      return { run, tick, army, hounds }
+    }
+    assert.fail('no handover')
+  }
+
+  const { run, tick, army, hounds } = driveToHandover()
+  const rear = hounds[0]
+  const { x, speed } = rear
+  army.s = run.view.s - 220
+  for (let i = 0; i < 240; i++) {
+    tick()
+    assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
+    if (i === 10) {
+      assert.ok(rear.speed < speed && Math.abs(rear.x) > Math.abs(x))
+      assert.equal(run.view.bust, 0)
+    }
+  }
+  assert.equal(run.view.phase, 'race')
+
+  // A new run can deploy its own unit, and only that unit can make the arrest.
+  const checkpoint = course.events.find((event) => event.kind === 'roadblock' && event.start >= base.start)
+  const next = driveToHandover(checkpoint.end - 300)
+  assert.ok(next.army.s > checkpoint.end, 'do not dispatch behind a checkpoint the player already passed')
+  const { view } = next.run
+  Object.assign(next.army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.99 })
+  next.tick()
+  assert.equal(view.phase, 'busted')
+  assert.equal(view.result.capturedBy, 'narukami')
+  assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
+})
+
 test('Cannonball follows the live encounter and the car at the tunnel exit', async (t) => {
   const vite = await worldServer()
   t.after(() => vite.close())
@@ -207,7 +262,7 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
     return buffers.get(file)
   })
   const [entrance, exit] = marks.undersea
-  const view = { phase: 'countdown', s: 0, section: { id: 'kisara' }, cars: [], heat: 0 }
+  const view = { phase: 'countdown', elapsed: 0, s: 0, section: { id: 'kisara' }, cars: [], heat: 0 }
   async function step(changes = {}) {
     Object.assign(view, changes)
     music.update(view)
@@ -245,11 +300,25 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   assert.ok(theme.offset >= tunnel.offset + tunnel.duration)
   const car = { active: true, role: 'pursuit', tier: 1 }
   assert.equal(await step({ cars: [car] }), theme)
+  ctx.currentTime += 7
   car.tier = 2
   const pursuit = await step()
   assert.notEqual(pursuit.source.buffer, theme.source.buffer)
   car.active = false
-  assert.equal((await step()).source.buffer, theme.source.buffer)
+  assert.equal(await step(), pursuit)
+  view.elapsed += 4
+  car.active = true
+  assert.equal(await step(), pursuit, 'a brief gap must not restart the warning')
+  car.active = false
+  await step()
+  view.elapsed += 2
+  assert.equal(await step(), pursuit, 'the grace period counts from the last sighting')
+  view.elapsed += 3
+  const afterEscape = await step()
+  assert.equal(afterEscape.source.buffer, theme.source.buffer)
+  assert.equal(afterEscape.offset, theme.offset + 7)
+  car.active = true
+  assert.equal(await step(), afterEscape, 'the warning plays once per run')
   const goal = await step({ phase: 'goal', result: { grade: 'S' } })
   assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
   goal.source.onended()

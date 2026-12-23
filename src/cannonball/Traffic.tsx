@@ -150,7 +150,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         lampCount++
       }
       for (const car of run.cars as Vehicle[]) {
-        if (!car.active) continue
+        if (!car.active && !car.withdrawing) continue
         const fleet: Fleet = car.gang ? gangModel(car) : car.paint === 'escort' ? 'blackcar' : (car.skin ?? car.kind)
         const mesh = meshes.current[fleet]
         if (!mesh) continue
@@ -231,6 +231,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           addLamp(x, y, size.length / 2, 0.42, amber)
           addLamp(x, y, -size.length / 2, 0.42, amber)
         }
+        if (car.withdrawing) continue // Indicators and brake lights only, no more emergency lights.
         if (car.role === 'down') {
           // Taken down: sparks and smoke-orange flicker.
           addLamp(0, roofs[car.kind] * 0.6, 0, 1.6 + Math.random(), color.setRGB(1.4, 0.55, 0.15))
