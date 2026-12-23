@@ -1079,6 +1079,8 @@ export function createRun(
   }
 
   function density(s: number) {
+    // Leave more room for passing while the tunnel walls block the radar signal.
+    if (s >= marks.undersea[0] && s < marks.undersea[1]) return 16
     const z = zone(s)
     const here = course.sectionAt(s)
     return z.rush && s >= here.start + 0.7 * (here.end - here.start) ? 24 : z.density

@@ -296,11 +296,12 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
   assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
 })
 
-test('Cannonball plays each encounter song through to the next cue without seeking or going back', async (t) => {
+test('Cannonball advances each encounter once and holds the tunnel chorus until the exit', async (t) => {
   const vite = await worldServer()
   t.after(() => vite.close())
   const { createSoundtrack } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
   const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { boostTop } = await vite.ssrLoadModule('/src/cannonball/run.ts')
   const starts = []
   const ctx = {
     currentTime: 0,
@@ -311,8 +312,8 @@ test('Cannonball plays each encounter song through to the next cue without seeki
     createBufferSource: () => ({
       connect: (node) => node,
       disconnect() {},
-      start(at, offset) {
-        starts.push({ source: this, at, offset })
+      start(at, offset, duration) {
+        starts.push({ source: this, at, offset, duration })
       },
       stop(at) {
         this.stopAt = at ?? ctx.currentTime
@@ -360,22 +361,35 @@ test('Cannonball plays each encounter song through to the next cue without seeki
   assert.equal(await step({ limits: { phase: 'harass' } }), gang)
   assert.equal(await step({ limits: { phase: 'toll' } }), gang)
   assert.equal(await step({ limits: null }), gang, 'keep playing even if LIMITS leaves before the tunnel')
-  assert.equal(await step({ s: entrance }), gang)
+  const lead = await step({ s: entrance })
+  const leadTitle = music.title
+  assert.ok(leadTitle && leadTitle !== gangTitle)
+  assert.ok(lead.duration > 0 && lead.duration < (exit - entrance) / boostTop('escape'), 'even a nitro run has a quiet stretch')
+  assert.equal(await step({ s: entrance - 1 }), lead, 'a nudge out of the tunnel does not rewind the music')
   ctx.currentTime += 2
   music.hold(true)
   assert.equal(music.title, undefined)
   ctx.currentTime += 30
-  assert.equal(await step(), gang)
+  assert.equal(await step({ s: entrance + 100 }), lead)
   music.hold(false)
   const resumed = await step()
-  assert.equal(music.title, gangTitle)
-  assert.equal(resumed.source.buffer, gang.source.buffer)
-  assert.equal(resumed.offset, gang.offset + 2)
+  assert.equal(music.title, leadTitle)
+  assert.equal(resumed.source.buffer, lead.source.buffer)
+  assert.equal(resumed.offset, lead.offset + 2)
+  assert.equal(resumed.offset + resumed.duration, lead.offset + lead.duration)
+  ctx.currentTime += resumed.duration
+  resumed.source.onended()
+  assert.equal(music.title, undefined, 'the stereo hides its title during silence')
+  music.hold(true)
+  music.hold(false)
   ctx.currentTime += 20
-  assert.equal(await step({ s: exit - 1 }), resumed, 'the car, not the clock, cues the chorus')
+  assert.equal(await step({ s: exit - 1 }), resumed, 'neither waiting nor resuming can start the chorus')
+  assert.equal(music.title, undefined)
   const theme = await step({ s: exit, heat: 5, limits: { phase: 'toll' } })
   const themeTitle = music.title
-  assert.ok(themeTitle && themeTitle !== gangTitle)
+  assert.equal(themeTitle, leadTitle)
+  assert.equal(theme.source.buffer, lead.source.buffer, 'both parts are from the same recording')
+  assert.ok(theme.offset >= lead.offset + lead.duration && theme.duration === undefined)
   assert.equal(await step({ s: exit - 1, limits: null }), theme, 'being pushed back across the portal cannot rewind the score')
   assert.equal(await step({ s: exit }), theme)
   const car = { active: true, role: 'pursuit', tier: 1 }
@@ -418,6 +432,20 @@ test('Cannonball plays each encounter song through to the next cue without seeki
   late.update({ ...view, phase: 'busted' })
   late.dispose()
   assert.equal(starts.at(-1), goal)
+
+  // The recording arrives after the lead-in would have ended. Wait for the exit, then use it immediately.
+  const delayed = createSoundtrack(ctx, {}, async () => ({ duration: 240 }))
+  const inside = { ...view, s: entrance, elapsed: 0, cars: [], heat: 0 }
+  delayed.update(inside)
+  ctx.currentTime += lead.duration + 1
+  await Promise.resolve()
+  delayed.update({ ...inside, s: exit - 1, elapsed: lead.duration + 1 })
+  assert.equal(starts.at(-1), goal, 'a late download cannot break the silence')
+  assert.equal(delayed.title, undefined)
+  delayed.update({ ...inside, s: exit, elapsed: lead.duration + 2 })
+  assert.equal(starts.at(-1).offset, theme.offset)
+  assert.equal(delayed.title, themeTitle)
+  delayed.dispose()
 })
 
 function worldServerWithSdk() {
