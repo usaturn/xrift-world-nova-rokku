@@ -2,7 +2,7 @@
 // speaks, for which side, and the lines. All lines are written for this game; none are taken from the sourcebooks.
 // At most 24 characters per line. run.ts decides when a key speaks (chatter) and keeps the queue.
 import type { CannonballMode } from '../stars'
-import type { SectionId, Side } from './types'
+import { darkTumbler, type SectionId, type Side } from './types'
 
 export type Speaker = { name: string; side: Side }
 
@@ -32,6 +32,7 @@ const period: Speaker = { name: 'アフター・ピリオド', side: 'crew' },
   miroir: Speaker = { name: '“鉄壁の”ミロワール', side: 'other' },
   patrol: Speaker = { name: '交通機動隊の無線', side: 'hound' },
   rei: Speaker = { name: '“暴走課長”レイ', side: 'hound' },
+  pilot: Speaker = { name: darkTumbler, side: 'army' },
   gang: Speaker = { name: 'LIMITS の無線', side: 'limits' },
   head: Speaker = { name: 'LIMITS ヘッド', side: 'limits' },
   crew: Speaker = { name: '狂走會の無線', side: 'shinsei' },
@@ -93,7 +94,8 @@ export const chats = {
   houndGone: { who: leon, lines: ['追手は消えた。今のうちに稼げ'], cool: 25 },
   // Added by kaze: a pursuer still close as a cut ends, so it reads as having chased the car over the road skipped
   cutChase: { who: destruct, lines: ['まだ食らいついてくる。しつこいね'], cool: 20 },
-  narukami: { who: leon, lines: ['N◎VA 軍の鳴雷だ。張り合うな、逃げろ'], once: true },
+  tumblerGone: { who: leon, lines: ['軍の試作車をちぎったぞ。もう後ろは気にするな'], once: true },
+  tumblerDown: { who: destruct, lines: ['おい、あの分厚い装甲ごと転がしやがった！'], once: true },
   goal: { who: period, lines: ['上出来だ。今夜はこれで XYZ'], urgent: true },
   busted: { who: period, lines: ['捕まったか。手持ちは諦めろ'], urgent: true },
   wrecked: { who: tuner, lines: ['車は直してやる。次は壊すな'], urgent: true },
@@ -103,7 +105,7 @@ export const chats = {
   reiFirst: { who: rei, lines: ['その走り、キャノンボールだな!', 'やっと尻尾を出したな、キャノンボール'], once: true },
   reiHeat: { who: rei, lines: ['派手に稼ぐじゃねえか。もっと車を回すぞ', '盗った分だけ、こっちの車も増えるぜ'], cool: 15 },
   reiArmored: { who: rei, lines: ['機装を呼んだ。ここからは手加減なしだ'], once: true },
-  reiNarukami: { who: rei, lines: ['軍まで出てきた? 獲物はウチのだぞ!'], once: true },
+  reiWithdraw: { who: rei, lines: [`全車、追跡中止！　${darkTumbler}に道を空けろ！`], once: true, urgent: true },
   reiPatrol: { who: rei, lines: ['巡回中の車も回せ。挟み込むぞ'], cool: 20 },
   reiDrone: { who: rei, lines: ['SSS のドローンか。手柄は渡さねえ'], cool: 30 },
   reiBoxed: { who: rei, lines: ['囲んだ! そのまま車線ごと押さえろ', '逃げ道はふさいだ。観念して止まれ'], cool: 10 },
@@ -119,6 +121,11 @@ export const chats = {
   reiTunnel: { who: rei, lines: ['トンネルに逃げ込む気か。出口で待つ'], once: true },
   reiGang: { who: rei, lines: ['LIMITS ごとまとめて引っ張ってやる'], once: true },
   reiBusted: { who: rei, lines: ['確保! 調書はオレが書いてやる', 'ゲームセットだ。続きは取調室でな'], urgent: true },
+
+  // --- N◎VA army -------------------------------------------------------------------------------------------
+  tumblerLaunch: { who: pilot, lines: ['管制、ジェット点火。これより超高速走行に移る'], once: true },
+  tumblerJammed: { who: pilot, lines: ['管制、妨害を受けた。目視で追跡を続ける'], cool: 10, urgent: true },
+  tumblerCapture: { who: pilot, lines: ['目標を確保。管制、走行試験の記録を止めろ'], urgent: true },
 
   // --- the street gang LIMITS ------------------------------------------------------------------------------
   limits: { who: destruct, lines: ['後ろに LIMITS だ。煽られても焦るな'], once: true },

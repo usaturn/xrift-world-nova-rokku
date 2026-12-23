@@ -6,12 +6,11 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
 import { course } from './course'
-import { gangLooks, gangModel, glowTexture, skinLooks, useModel, type GangModel, type Skin } from './models'
+import { gangLooks, gangModel, glowTexture, skinLooks, trafficModel, useModel } from './models'
 import type { Run, Vehicle } from './run'
 import { carSize, roadPoint, type CarKind, type RoadFrame } from './types'
 
-// Phase 8: trucks dressed as the hydrogen tanker, the army truck and the airport bus (their GLBs are in the meshy3 report)
-type Fleet = CarKind | 'blackcar' | GangModel | Skin
+type Fleet = ReturnType<typeof trafficModel>
 const kindList: Fleet[] = [
   'compact',
   'sedan',
@@ -20,6 +19,7 @@ const kindList: Fleet[] = [
   'armored',
   'bike',
   'police',
+  'dark-tumbler',
   'blackcar',
   'limits',
   'limits-b',
@@ -74,7 +74,6 @@ const paints = {
   tutorial: new T.Color('#fff0b8').multiplyScalar(1.25),
   escort: new T.Color(1, 1, 1),
   armoredUnit: new T.Color('#8a9096'),
-  narukami: new T.Color('#7f8f58'),
   limits: new T.Color(1, 1, 1),
   shinsei: new T.Color(1, 1, 1),
 }
@@ -150,8 +149,8 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         lampCount++
       }
       for (const car of run.cars as Vehicle[]) {
-        if (!car.active) continue
-        const fleet: Fleet = car.gang ? gangModel(car) : car.paint === 'escort' ? 'blackcar' : (car.skin ?? car.kind)
+        if (!car.active && !car.withdrawing) continue
+        const fleet = trafficModel(car)
         const mesh = meshes.current[fleet]
         if (!mesh) continue
         // Tankers climb the plant link road over the main road (lift)
@@ -168,12 +167,8 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
             : car.crew === 'queen'
               ? queenPaint
               : crewPaints[car.id % crewPaints.length]
-          : car.kind === 'police'
-            ? car.tier === 1
-              ? paints.armoredUnit
-              : car.tier === 2
-                ? paints.narukami
-                : paints.plain
+          : car.kind === 'police' && car.tier === 1
+            ? paints.armoredUnit
             : paints[car.paint]
         mesh.setColorAt(index, paint)
         // Lights: tail lights when seen from behind, headlights once the car is behind the player.
@@ -202,6 +197,16 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           if (!behind && (speeding || car.job === -2) && Math.random() < 0.7)
             for (const side of car.kind === 'bike' ? [0.15] : [-0.55, 0.55])
               addLamp(side, 0.42, look.length / 2 + 0.25, 0.45 + Math.random() * 0.5, Math.random() < 0.5 ? flame : acid)
+        } else if (fleet === 'dark-tumbler') {
+          // The nozzle extends beyond the rear armor. Keep the tail lights on the hull.
+          for (const side of sides) {
+            if (behind) addLamp(side * 0.56, 0.73, -2.29, 0.64, head)
+            else addLamp(side * 0.48, 0.77, 1.79, 0.48, tint)
+          }
+          if (car.role === 'pursuit' && car.jammed <= 0 && car.speed > 60) {
+            const thrust = Math.min(1, (car.speed - 60) / 20)
+            addLamp(0, 1.24, 2.48, (1.5 + 0.15 * Math.sin(t * 26)) * thrust, flame)
+          }
         } else if (car.skin) {
           // Skins: the lamps where they sit on the GLB, and the roof lamps
           const look = skinLooks[car.skin]
@@ -231,14 +236,16 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           addLamp(x, y, size.length / 2, 0.42, amber)
           addLamp(x, y, -size.length / 2, 0.42, amber)
         }
+        if (car.withdrawing) continue // Indicators and brake lights only, no more emergency lights.
         if (car.role === 'down') {
           // Taken down: sparks and smoke-orange flicker.
           addLamp(0, roofs[car.kind] * 0.6, 0, 1.6 + Math.random(), color.setRGB(1.4, 0.55, 0.15))
         } else if (car.kind === 'police' && car.role !== 'patrol') {
           const flash = Math.floor(t * 7 + car.id) % 2 === 0
-          const r = car.tier === 2 ? amber : red
-          addLamp(-0.35, roofs.police + 0.05, 0, 0.9, flash ? r : dark)
-          addLamp(0.35, roofs.police + 0.05, 0, 0.9, flash ? dark : blue)
+          const army = fleet === 'dark-tumbler'
+          const roof = army ? 1.24 : roofs.police + 0.05
+          addLamp(-0.35, roof, 0, 0.9, flash ? (army ? amber : red) : dark)
+          addLamp(0.35, roof, 0, 0.9, flash ? dark : blue)
         } else if (car.role === 'pursuit') {
           // An escort turned pursuer: a red dash light.
           const flash = Math.floor(t * 6 + car.id) % 2 === 0

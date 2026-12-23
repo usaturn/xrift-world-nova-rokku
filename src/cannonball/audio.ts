@@ -1,12 +1,12 @@
 // Cannonball sound (design spec, chapter 5): synthesized engine, wind, siren and cues through the world's
-// shared AudioContext (never closed or suspended here), plus the two BGM loops when their files load.
+// shared AudioContext (never closed or suspended here), plus the event-driven soundtrack.
 // Everything stays silent when `enabled` is false.
 import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo } from 'react'
-import { AudioLoader } from 'three'
+import { FileLoader } from 'three'
 import { marks } from './course'
 import { tuning, type Cue, type Run } from './run'
-import { gameName } from './types'
+import { createSoundtrack } from './soundtrack'
 
 // Frequency sweep, duration, gain, start offset and waveform for each note.
 type Note = [number, number, number, number, number?, OscillatorType?]
@@ -106,33 +106,8 @@ const hiss: Partial<Record<Cue, [BiquadFilterType, number, number, number, numbe
   cut: ['lowpass', 3600, 140, 0.5, 0.2],
 }
 
-// About +8 dB over the first mix (0.23): the music sat under the engine and wind
-const musicLevel = 0.6
-/** Both loops are 64 bars at 174 BPM; loop over whole bars to keep the seam on the beat */
-const bpm = 174,
-  bars = 64,
-  loopStart = 0
-const loopEnd = loopStart + (bars * 240) / bpm
-/** The final track takes over from the undersea tunnel's east portal (muffled inside, opening up at the exit) */
-const finalFrom = marks.undersea[0]
 const gearTop = [0, 26, 40, 52, 64, tuning.boost + 6]
 
-type Track = 'run' | 'final'
-/** The decoded loops, kept for the session: a later run, or a graph built again, starts the music at once */
-const loops = new Map<string, Promise<AudioBuffer>>()
-function loadLoop(url: string) {
-  let loading = loops.get(url)
-  if (!loading) {
-    loading = new Promise<AudioBuffer>((resolve, reject) => new AudioLoader().load(url, resolve, undefined, reject))
-    loops.set(url, loading)
-    // Said once per failure, and forgotten so the next run tries again
-    loading.catch((error: unknown) => {
-      loops.delete(url)
-      console.warn(gameName.title + ' の BGM を読み込めませんでした', url, error)
-    })
-  }
-  return loading
-}
 /** Seconds between attempts to resume a suspended context (refused attempts only stay pending) */
 const wakeEvery = 1
 type Voices = {
@@ -145,8 +120,7 @@ type Voices = {
   bus: { gain: GainNode; filter: BiquadFilterNode }
   /** Added by limits: the LIMITS pack's open exhausts, panned toward the nearest member */
   pack: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
-  /** A loop cannot pause: `at` is when the playing source was at offset 0, `offset` where a pause left it */
-  music: Record<Track, { buffer: AudioBuffer | null; source: AudioBufferSourceNode | null; gain: GainNode; at: number; offset: number }>
+  music: ReturnType<typeof createSoundtrack>
   started: Set<AudioScheduledSourceNode>
 }
 
@@ -156,11 +130,6 @@ export function useDriveAudio(enabled: boolean) {
   const box = useMemo(
     () => ({
       voices: null as Voices | null,
-      track: 'run' as Track,
-      playing: false,
-      hot: 0,
-      cool: 0,
-      last: 0,
       duck: 0,
       combo: 0,
       /** Added by pause: the run is paused, so everything is silent and the music waits */
@@ -277,31 +246,21 @@ export function useDriveAudio(enabled: boolean) {
       siren: { tone, gain: sirenGain, pan },
       bus: { gain: busGain, filter: busFilter },
       pack: { low: packLow, high: packHigh, filter: packFilter, gain: packGain, pan: packPan },
-      music: {
-        run: { buffer: null, source: null, gain: gain(0, busGain), at: 0, offset: 0 },
-        final: { buffer: null, source: null, gain: gain(0, busGain), at: 0, offset: 0 },
-      },
+      music: createSoundtrack(ctx, busGain, async (file) => {
+        const loader = new FileLoader<ArrayBuffer>().setResponseType('arraybuffer')
+        const data = await loader.loadAsync(baseUrl + 'cannonball/' + file)
+        // decodeAudioData detaches its input. Three can share the file between simultaneous loads.
+        return ctx.decodeAudioData(data.slice(0))
+      }),
       started,
     }
     box.voices = voices
-    // Development: the music's state for browser checks (cannonballAudio.voices.music.run.source, .voices.ctx.state)
+    // Expose the drive's audio graph for browser checks in development.
     const dev = window as unknown as { cannonballAudio?: typeof box }
     if (import.meta.env.DEV) dev.cannonballAudio = box
     wake(voices, box)
-    let active = true
-    for (const name of ['run', 'final'] as const)
-      loadLoop(baseUrl + 'cannonball/' + name + '.mp3').then(
-        (buffer) => {
-          if (!active) return
-          voices.music[name].buffer = buffer
-          // Loaded after the start: join in from here.
-          if (box.playing && !box.held) startTrack(voices, name, name === box.track ? musicLevel : 0)
-        },
-        // A missing or broken file only means no music (loadLoop says so in the console).
-        () => undefined,
-      )
     return () => {
-      active = false
+      voices.music.dispose()
       if (import.meta.env.DEV && dev.cannonballAudio === box) delete dev.cannonballAudio
       box.voices = null
       box.held = false
@@ -326,23 +285,10 @@ export function useDriveAudio(enabled: boolean) {
       const { ctx, out, started } = voices
       const t0 = ctx.currentTime
       const bus = voices.bus.gain.gain
-      if (name === 'count' && !box.playing) {
-        // The run theme starts from its head with the countdown.
-        box.playing = true
-        for (const track of ['run', 'final'] as const) startTrack(voices, track, track === box.track ? musicLevel : 0)
-      }
       if (name === 'crash') {
         bus.cancelScheduledValues(t0)
         bus.setValueAtTime(0.5, t0)
         bus.setTargetAtTime(1, t0 + 0.5, 0.15)
-      }
-      if (name === 'goal' || name === 'wrecked' || name === 'busted' || name === 'timeup') {
-        box.playing = false
-        const fade = name === 'goal' ? 0.5 : 0.13
-        for (const track of Object.values(voices.music)) {
-          track.gain.gain.cancelScheduledValues(t0)
-          track.gain.gain.setTargetAtTime(0, t0, fade)
-        }
       }
       const play = (voice: AudioScheduledSourceNode, chain: AudioNode[], at: number, until: number) => {
         let node: AudioNode = voice
@@ -562,8 +508,6 @@ export function useDriveAudio(enabled: boolean) {
       if (!voices) return
       const { view } = run
       const t = voices.ctx.currentTime
-      const dt = Math.min(0.1, Math.max(0, t - box.last))
-      box.last = t
       const v = view.speed
       let gear = 1
       while (gear < gearTop.length - 1 && v > gearTop[gear]) gear++
@@ -619,42 +563,23 @@ export function useDriveAudio(enabled: boolean) {
       pack.filter.frequency.setTargetAtTime(250 + gang * 1100, t, 0.1)
       pack.gain.gain.setTargetAtTime(ended ? 0 : gang * gang * 0.12, t, 0.15)
       pack.pan.pan.setTargetAtTime(gangSide * 0.8, t, 0.1)
-      // Music: the final track from the tunnel's east portal (finalFrom) or after 3 s at heat 4+; back only after 10 s calm before it.
-      box.hot = view.heat >= 4 ? box.hot + dt : 0
-      box.cool = view.s < finalFrom && view.heat < 2.5 ? box.cool + dt : 0
-      let track = box.track
-      if (view.s >= finalFrom || box.hot >= 3) track = 'final'
-      else if (box.track === 'final' && box.cool >= 10) track = 'run'
-      if (track !== box.track && voices.music[track].buffer) {
-        box.track = track
-        if (box.playing)
-          for (const name of ['run', 'final'] as const) {
-            const g = voices.music[name].gain.gain
-            g.cancelScheduledValues(t)
-            g.setTargetAtTime(name === track ? musicLevel : 0, t, 0.5)
-          }
-      }
-      // The music plays from the countdown to the ending whatever start was lost (a count cue before the graph
-      // existed, a graph built again, a loop stopped from outside); the endings set playing back to false.
-      if (!box.playing && !ended && (view.phase === 'countdown' || view.phase === 'race')) box.playing = true
-      if (box.playing && !box.held) {
-        wake(voices, box)
-        for (const name of ['run', 'final'] as const) startTrack(voices, name, name === box.track ? musicLevel : 0)
-      }
-      // Ducking: low clock, result screen; the tunnel muffles the music.
-      const duck = ended ? 0.4 : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
+      if (!box.held) wake(voices, box)
+      voices.music.update(view)
+      // Ease back under the clock warning and the goal fanfare.
+      const duck = ended ? (run.ended < 1.4 ? 0.4 : 0.85) : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
       if (duck !== box.duck) {
         box.duck = duck
         voices.bus.gain.gain.setTargetAtTime(duck, t, 0.3)
       }
-      // Muffled in the tunnel, and a little less behind a cut's veil (added by kaze); the music plays on
-      voices.bus.filter.frequency.setTargetAtTime(view.signal < 0.5 ? 700 : view.cut ? 900 : 20000, t, 0.2)
+      // Open on the first syllable at the portal, before the AR signal has fully recovered.
+      const tunnel = view.s >= marks.undersea[0] && view.s < marks.undersea[1]
+      voices.bus.filter.frequency.setTargetAtTime(tunnel ? 1200 : view.cut ? 900 : 20000, t, tunnel || view.cut ? 0.2 : 0.03)
     },
     [box],
   )
 
   // Pause (added by pause): silence the whole drive through its own output (the shared AudioContext is never
-  // suspended) and stop both music loops where they are; resuming starts each again from that point.
+  // suspended) and keep the exact playback offset for resume.
   const hold = useCallback(
     (paused: boolean) => {
       const voices = box.voices
@@ -665,52 +590,12 @@ export function useDriveAudio(enabled: boolean) {
       const t = ctx.currentTime
       out.gain.cancelScheduledValues(t)
       out.gain.setTargetAtTime(paused ? 0 : 1, t, 0.02)
-      for (const name of ['run', 'final'] as const) {
-        const track = voices.music[name]
-        if (!paused) {
-          if (box.playing) startTrack(voices, name, name === box.track ? musicLevel : 0, track.offset)
-          continue
-        }
-        const source = track.source
-        if (!source || !track.buffer) continue
-        track.offset = (t - track.at) % Math.min(loopEnd, track.buffer.duration)
-        track.source = null
-        voices.started.delete(source)
-        try {
-          source.stop()
-        } catch {
-          // already stopped
-        }
-        source.disconnect()
-      }
+      voices.music.hold(paused)
     },
     [box],
   )
 
   return { cue, update, hold }
-}
-
-function startTrack(voices: Voices, name: Track, level: number, offset = 0) {
-  const track = voices.music[name]
-  if (!track.buffer || track.source) return
-  const source = voices.ctx.createBufferSource()
-  source.buffer = track.buffer
-  source.loop = true
-  source.loopStart = loopStart
-  source.loopEnd = Math.min(loopEnd, track.buffer.duration)
-  source.connect(track.gain)
-  track.gain.gain.cancelScheduledValues(voices.ctx.currentTime)
-  track.gain.gain.setTargetAtTime(level, voices.ctx.currentTime, 0.3)
-  voices.started.add(source)
-  // Stopped by anything but the pause (which clears the source itself): the next update starts it again.
-  source.onended = () => {
-    if (track.source !== source) return
-    track.source = null
-    voices.started.delete(source)
-  }
-  source.start(0, offset)
-  track.at = voices.ctx.currentTime - offset
-  track.source = source
 }
 
 /** Ask a suspended shared context to run (created before any gesture, or on Safari). Only resume: the shared

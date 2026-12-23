@@ -10,7 +10,9 @@ import {
   cutFrozen,
   cutSlide,
   cutTiming,
+  darkTumbler,
   gameName,
+  heatNames,
   type Car,
   type CarKind,
   type Course,
@@ -50,8 +52,7 @@ const metalNames = ['COPPER', 'SILVER', 'GOLD', 'PLATINUM']
 
 export const rankColors: Record<Rank, string> = { red: '#ff4060', yellow: '#ffd23a', green: '#5cff8a', white: '#f0f6ff' }
 const rankNames: Record<Rank, string> = { red: 'レッド', yellow: 'イエロー', green: 'グリーン', white: 'ホワイト' }
-export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '鳴雷']
-export const tierNames = ['BH 交通機動隊', '機装対策課', '鳴雷']
+export const tierNames = ['BH 交通機動隊', '機装対策課', darkTumbler]
 
 export const kindNames: Record<CarKind, [string, string]> = {
   compact: ['ロボタク', 'ROBO TAXI'],
@@ -512,11 +513,13 @@ function chain(c: Pen, x: number, y: number, w: number, view: RunView, memo: Mem
   c.fillRect(x + 12, y + 72, (w - 24) * (live ? left : 0), 4)
   // Wanted level: five stars, the current stage name in red from 3 up.
   const flash = rising && blink(t, 3)
+  // Leave room for the full vehicle name even on the 300-unit VR panel.
+  const tight = level === 5 && w < 360
   for (let i = 0; i < 5; i++) {
     const fill = clamp01(view.heat - i)
-    star(c, x + 26 + i * 30, y + 99, 11, fill, flash ? white : hot ? red : amber)
+    star(c, x + (tight ? 24 + i * 21 : 26 + i * 30), y + 99, tight ? 9 : 11, fill, flash ? white : hot ? red : amber)
   }
-  pair(c, heatNames[level], 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', 16, hot ? red : '#ffe2b8')
+  pair(c, heatNames[level], 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', tight ? 13 : 16, hot ? red : '#ffe2b8')
 }
 
 function star(c: Pen, x: number, y: number, r: number, fill: number, color: string) {
@@ -678,6 +681,7 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
  */
 const sideColors: Record<Exclude<Side, 'crew'>, string> = {
   hound: '#6aa8ff',
+  army: amber,
   limits: '#b6ff1f',
   shinsei: '#ff2e55',
   civilian: '#c9d3dc',
@@ -1335,7 +1339,8 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.closePath()
       c.fill()
     }
-    write(c, (crew ? '狂走會 ' : gang ? 'LIMITS ' : car.kind === 'police' ? 'POLICE ' : 'BIKE ') + Math.round(-ds) + 'm', x, y, 13, color, 'center')
+    const label = crew ? '狂走會' : gang ? 'LIMITS' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
+    write(c, label + ' ' + Math.round(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
 }
@@ -1421,8 +1426,10 @@ const endings: Record<Ending, [string, string, string]> = {
 const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, quit: 0.5, busted: 0 }
 
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
-function ending(reason: Ending, course: Course): [string, string, string] {
+function ending(view: RunView, course: Course): [string, string, string] {
+  const reason = (view.result?.reason ?? view.phase) as Ending
   const e = endings[reason] ?? endings.quit
+  if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${darkTumbler}」`, e[2]]
   return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
 }
 
@@ -1513,7 +1520,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const a = t - memo.phaseAt
   const r = view.result
   const reason = (r?.reason ?? view.phase) as Ending
-  const [title, sub, color] = ending(reason, course)
+  const [title, sub, color] = ending(view, course)
   const { w, h } = B
   if (reason === 'busted') {
     // The arrest's red / blue strobe, fading out after a few seconds: the result stays up until the player leaves.
@@ -1688,7 +1695,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     ar(() => {
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
       for (let i = 0; i < 5; i++) star(c, 152 + i * 32, y + 14, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
-      pair(c, heatNames[level], '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : ''), 216, y + 40, view.combo ? magenta : gold, 'center', 15)
+      const bonus = '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : '')
+      pair(c, heatNames[level], bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
     })
     bars(c, 330, y, w - 346, view, t, false)
     y += 58
@@ -1827,7 +1835,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   }
   if (ended(view.phase)) {
     const r = view.result
-    const [title, , color] = ending((r?.reason ?? view.phase) as Ending, course)
+    const [title, , color] = ending(view, course)
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
@@ -1877,7 +1885,7 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   if (ended(view.phase)) {
     const r = view.result
     const reason = (r?.reason ?? view.phase) as Ending
-    const [title, sub, color] = ending(reason, course)
+    const [title, sub, color] = ending(view, course)
     if (reason === 'quit') {
       shine(c, title, w / 2, h * 0.42, 110, color, 'center', w - 40, 24, true)
       write(c, sub, w / 2, h * 0.82, 30, white, 'center')

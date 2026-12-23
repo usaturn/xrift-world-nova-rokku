@@ -178,6 +178,188 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
+test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an escape', async (t) => {
+  const vite = await worldServerWithSdk()
+  t.after(() => vite.close())
+  const { trafficModel } = await vite.ssrLoadModule('/src/cannonball/models.ts')
+  const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const base = course.sections.find((section) => section.id === 'base')
+  function driveToHandover(from = base.start) {
+    let seed = 2
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const run = createRun(course, 0, undefined, () => {}, { from, random })
+    const tick = () => {
+      run.view.heat = 5
+      run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
+    }
+    const pursuers = () => run.cars.filter((car) => car.active && car.role === 'pursuit')
+    run.begin()
+    for (let i = 0; i < 1200 && run.ended < 0; i++) {
+      const hounds = pursuers()
+      tick()
+      const army = pursuers().find((car) => car.tier === 2)
+      if (!army) continue
+      assert.ok(hounds.length > 0)
+      assert.equal(pursuers().length, 1)
+      assert.equal(run.view.drone, null)
+      return { run, tick, army, hounds }
+    }
+    assert.fail('no handover')
+  }
+
+  const { run, tick, army, hounds } = driveToHandover()
+  // The army still uses police driving rules but must have its own renderable body.
+  const model = trafficModel(army)
+  for (const hound of hounds) assert.notEqual(trafficModel(hound), model)
+  const file = readFileSync(`dist/cannonball/${model}.glb`)
+  const gltf = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
+  // The instancer draws just the first mesh with one material.
+  assert.equal(gltf.meshes.length, 1)
+  assert.equal(gltf.meshes[0].primitives.length, 1)
+  assert.ok(gltf.images.every((image) => image.bufferView !== undefined))
+  const position = gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION]
+  assert.ok(Math.abs(position.max[0] - position.min[0] - army.width) < 0.01)
+  assert.ok(Math.abs(position.max[2] - position.min[2] - army.length) < 0.01)
+  const rear = hounds[0]
+  const { x, speed } = rear
+  army.s = run.view.s - 220
+  for (let i = 0; i < 240; i++) {
+    tick()
+    assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
+    assert.ok(!run.view.feed.some((line) => line.side === 'army'), 'no pursuit orders after an immediate escape')
+    if (i === 10) {
+      assert.ok(rear.speed < speed && Math.abs(rear.x) > Math.abs(x))
+      assert.equal(run.view.bust, 0)
+    }
+  }
+  assert.equal(run.view.phase, 'race')
+
+  // A new run can deploy its own unit, and only that unit can make the arrest.
+  const checkpoint = course.events.find((event) => event.kind === 'roadblock' && event.start >= base.start)
+  const next = driveToHandover(checkpoint.end - 300)
+  assert.ok(next.army.s > checkpoint.end, 'do not dispatch behind a checkpoint the player already passed')
+  const { view } = next.run
+  Object.assign(next.army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.8 })
+  view.target = -1 // A tetherable car would take priority over jamming.
+  view.nitro = 1
+  next.run.action()
+  assert.ok(next.army.jammed > 0)
+  const jam = view.feed.at(-1)
+  next.army.threat = 0.99
+  next.tick()
+  assert.equal(view.phase, 'busted')
+  assert.equal(view.result.capturedBy, 'army')
+  assert.equal(jam.side, view.result.capturedBy)
+  assert.equal(view.feed.at(-1).side, view.result.capturedBy)
+  assert.notEqual(jam.text, view.radio.text)
+  assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
+})
+
+test('Cannonball follows the live encounter and the car at the tunnel exit', async (t) => {
+  const vite = await worldServer()
+  t.after(() => vite.close())
+  const { createSoundtrack } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
+  const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const starts = []
+  const ctx = {
+    currentTime: 0,
+    createGain: () => ({
+      connect() {}, disconnect() {},
+      gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+    }),
+    createBufferSource: () => ({
+      connect: (node) => node,
+      disconnect() {},
+      start(at, offset, duration) {
+        starts.push({ source: this, at, offset, duration })
+      },
+      stop(at) {
+        this.stopAt = at ?? ctx.currentTime
+      },
+    }),
+  }
+  const buffers = new Map()
+  const music = createSoundtrack(ctx, {}, async (file) => {
+    if (!buffers.has(file)) buffers.set(file, { duration: 240 })
+    return buffers.get(file)
+  })
+  const [entrance, exit] = marks.undersea
+  const view = { phase: 'countdown', elapsed: 0, s: 0, cars: [], heat: 0 }
+  async function step(changes = {}) {
+    Object.assign(view, changes)
+    view.section = course.sectionAt(view.s)
+    music.update(view)
+    await Promise.resolve()
+    music.update(view)
+    return starts.at(-1)
+  }
+  await step()
+  assert.equal(starts.length, 0)
+  const launch = await step({ phase: 'race' })
+  ctx.currentTime += 10
+  const crew = await step({ shinsei: { phase: 'approach' } })
+  assert.notEqual(crew.source.buffer, launch.source.buffer)
+  const wall = await step({ shinsei: { phase: 'rolling' } })
+  assert.equal(wall.source.buffer, crew.source.buffer)
+  assert.ok(wall.offset > crew.offset)
+  ctx.currentTime += 4
+  const back = await step({ shinsei: null })
+  assert.equal(back.source.buffer, launch.source.buffer)
+  assert.equal(back.offset, launch.offset + 10)
+  const gang = await step({ limits: { phase: 'harass' } })
+  assert.notEqual(gang.source.buffer, wall.source.buffer)
+  const tunnel = await step({ s: entrance, limits: { phase: 'toll' } })
+  assert.ok(tunnel.duration > 0)
+  ctx.currentTime += 2
+  music.hold(true)
+  ctx.currentTime += 30
+  assert.equal(await step(), tunnel)
+  music.hold(false)
+  const resumed = await step()
+  assert.equal(resumed.offset, tunnel.offset + 2)
+  assert.equal(resumed.duration, tunnel.duration - 2)
+  const theme = await step({ s: exit, limits: null, heat: 5 })
+  assert.equal(theme.source.buffer, tunnel.source.buffer)
+  assert.ok(theme.offset >= tunnel.offset + tunnel.duration)
+  const car = { active: true, role: 'pursuit', tier: 1 }
+  assert.equal(await step({ cars: [car] }), theme)
+  const airport = course.sections.find((section) => section.id === 'airport')
+  assert.equal(await step({ s: airport.start }), theme, 'entering the airport keeps the same source playing')
+  ctx.currentTime += 7
+  car.tier = 2
+  const pursuit = await step()
+  assert.notEqual(pursuit.source.buffer, theme.source.buffer)
+  car.active = false
+  assert.equal(await step(), pursuit)
+  ctx.currentTime += 12
+  view.elapsed += 12
+  assert.equal(await step(), pursuit, 'the finale continues after the army leaves')
+  car.active = true
+  assert.equal(await step(), pursuit, 'the warning plays once per run')
+  car.active = false
+  const beforeGoal = starts.length
+  const goal = await step({ phase: 'goal', result: { grade: 'S' } })
+  assert.equal(starts.length, beforeGoal + 1, 'go directly to the finish song')
+  assert.ok(pursuit.source.stopAt > goal.at, 'fade out the finale as the finish song starts')
+  assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
+  goal.source.onended()
+  assert.equal(await step(), goal, 'the ending is not replayed while the result stays open')
+  music.dispose()
+
+  // A delayed load may finish during a pause or after the driver leaves.
+  const late = createSoundtrack(ctx, {}, async () => ({ duration: 240 }))
+  view.phase = 'race'
+  late.update(view)
+  late.hold(true)
+  await Promise.resolve()
+  late.update(view)
+  late.hold(false)
+  late.update({ ...view, phase: 'busted' })
+  late.dispose()
+  assert.equal(starts.at(-1), goal)
+})
+
 function worldServerWithSdk() {
   return worldServer({}, {
     ssr: { noExternal: ['@xrift/world-components'] },

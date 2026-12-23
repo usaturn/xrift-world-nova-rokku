@@ -22,7 +22,6 @@ import {
   frame,
   gold,
   green,
-  heatNames,
   ink,
   magenta,
   nitroLook,
@@ -39,7 +38,7 @@ import {
 } from './hudArt'
 import { nitroCells } from './run'
 import { drawRouteMap } from './routeMap'
-import { cutSlide, gameName, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
+import { cutSlide, gameName, heatNames, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
 
 /** The run's star mode as the HUD names it (modeArt's modeLook), or null in a plain run */
 export type PauseMode = { name: string; color: string } | null

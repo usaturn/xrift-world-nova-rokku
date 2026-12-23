@@ -1,4 +1,4 @@
-import { playerCar } from '../cannonball/types.ts'
+import { darkTumbler, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
@@ -106,11 +106,11 @@ export const cannonballGuide: GuideSection[] = [
     heading: '手配度と追手',
     items: [
       '奪うほど手配度（HEAT）が上がり、ブラックハウンドの交通機動隊、追跡ドローン、重装甲車が追ってくる。',
-      ['鳴雷（ナルカミ）', 'N◎VA 軍の高速追跡車で、最強の追手だ。終盤、館山基地から空港までの区間で手配度が最大になると現れる。'],
+      [darkTumbler, 'N◎VA 軍の試作高速装甲車。館山基地から空港までの区間で手配度が最大になると、単独で追ってくる。後部のジェットで一気に距離を詰めるぞ。'],
       '追手に並ばれて囲まれると「BOXED IN」。速度を落とすほど危ない。振り切れなければ確保される。',
       [
         'ジャミング',
-        '照準の下に表示されたボタンを押せ。ニトロを 1/4 使って追手 1 台を 3 秒遅らせる。「確保 %」は通常 0 に戻るが、鳴雷の場合は今の半分までしか下がらない。',
+        `照準の下に表示されたボタンを押せ。ニトロを 1/4 使って追手 1 台を 3 秒遅らせる。「確保 %」は通常 0 に戻るが、${darkTumbler}の場合は今の半分までしか下がらない。`,
       ],
       '追手を一般車や検問に突っ込ませればテイクダウン。しばらく奪わずに走れば HEAT は下がる。',
     ],
