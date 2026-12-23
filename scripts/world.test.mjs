@@ -324,29 +324,24 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   assert.ok(theme.offset >= tunnel.offset + tunnel.duration)
   const car = { active: true, role: 'pursuit', tier: 1 }
   assert.equal(await step({ cars: [car] }), theme)
+  const airport = course.sections.find((section) => section.id === 'airport')
+  assert.equal(await step({ s: airport.start }), theme, 'entering the airport keeps the same source playing')
   ctx.currentTime += 7
   car.tier = 2
   const pursuit = await step()
   assert.notEqual(pursuit.source.buffer, theme.source.buffer)
   car.active = false
   assert.equal(await step(), pursuit)
-  view.elapsed += 4
+  ctx.currentTime += 12
+  view.elapsed += 12
+  assert.equal(await step(), pursuit, 'the finale continues after the army leaves')
   car.active = true
-  assert.equal(await step(), pursuit, 'a brief gap must not restart the warning')
+  assert.equal(await step(), pursuit, 'the warning plays once per run')
   car.active = false
-  await step()
-  view.elapsed += 2
-  assert.equal(await step(), pursuit, 'the grace period counts from the last sighting')
-  view.elapsed += 3
-  const afterEscape = await step()
-  assert.equal(afterEscape.source.buffer, theme.source.buffer)
-  assert.equal(afterEscape.offset, theme.offset + 7)
-  car.active = true
-  assert.equal(await step(), afterEscape, 'the warning plays once per run')
-  car.active = false
-  const airport = course.sections.find((section) => section.id === 'airport')
-  assert.equal(await step({ s: airport.start }), afterEscape, 'entering the airport keeps the same source playing')
+  const beforeGoal = starts.length
   const goal = await step({ phase: 'goal', result: { grade: 'S' } })
+  assert.equal(starts.length, beforeGoal + 1, 'go directly to the finish song')
+  assert.ok(pursuit.source.stopAt > goal.at, 'fade out the finale as the finish song starts')
   assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
   goal.source.onended()
   assert.equal(await step(), goal, 'the ending is not replayed while the result stays open')
