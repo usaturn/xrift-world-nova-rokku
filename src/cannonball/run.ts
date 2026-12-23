@@ -3648,7 +3648,8 @@ export function createRun(
         popup('section', view.section.name, view.section.caption)
         // A start inside a section (?cannonball=<section>) hears its line here: progress() only speaks on a change.
         const line = sectionLines[view.section.id]
-        if (line) chatter(line)
+        // A preview starting inside the tunnel or at the port has already passed the approach.
+        if (line && (line !== 'undersea' || view.s < marks.undersea[0])) chatter(line)
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {

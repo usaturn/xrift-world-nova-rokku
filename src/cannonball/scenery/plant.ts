@@ -5,7 +5,7 @@ import { random } from '../../build'
 import { SEA, marks, road } from '../course'
 import { Builder, gantry, spur, spurAt, spurLength, spurRoadAt, type SpurSpot } from '../road'
 import type { SignSet } from '../signArt'
-import { LEFT, RIGHT, ships, type BeamSpot, type Rabbit, type RadarSpot } from './kit'
+import { LEFT, RIGHT, pylons, ships, type BeamSpot, type Rabbit, type RadarSpot } from './kit'
 
 const rand = random(6606)
 
@@ -100,6 +100,7 @@ function plant(b: Builder, art: SignSet) {
 }
 
 export function build(b: Builder, art: SignSet) {
+  pylons(b, marks.base[1] + 160, exit - 200, -78)
   branch(b, art)
   plant(b, art)
 }

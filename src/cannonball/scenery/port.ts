@@ -37,10 +37,13 @@ export const rabbits: Rabbit[] = []
 
 function harbour(b: Builder, art: SignSet) {
   const [a, c] = quay
-  // The first 260 m of the quay is open, so the harbour water and the ships show right after the tunnel
-  containers(b, rand, a + 260, c - 20, 33, 60)
+  // Three loading areas with open views of the bay at the portal and between the stacks.
+  const middle = (a + c) / 2
+  containers(b, rand, a + 260, a + 440, 33, 60)
+  containers(b, rand, middle, middle + 240, 33, 60)
+  containers(b, rand, c - 300, c - 60, 33, 60)
   // Ship-to-shore cranes on the quay (GLB, booms over the water) and a gantry crane over the road
-  for (let s = a + 40; s < c; s += 100) {
+  for (const s of [a + 40, a + 160, a + 330, middle - 60, middle + 60, middle + 190, c - 280, c - 160]) {
     b.prop('crane', s, 70, 0)
     beacon(b, s, b.p(s, 100.5, 33), 1.3)
     beacon(b, s, b.p(s, 64, 45.5), 1.3)
@@ -53,11 +56,13 @@ function harbour(b: Builder, art: SignSet) {
   b.prop('crane-b', over, 0, 0)
   for (const x of [-4, 6, 16]) b.flat('halo', over, x, 0.06, 14, 18, '#3a2a12')
   beacon(b, over, b.p(over, -14, 45.5), 1.3)
-  // Container ships (GLB, 200 m long, 30 m wide): one alongside, one at anchor further out. Their hulls must end
+  // Container ships (GLB, 200 m long, 30 m wide): one per berth and one at anchor. Their hulls must end
   // before marks.port[1] - 70, where the ground starts rising into the base (road.ts zoneKeys, BLEND)
   for (const [s, x] of [
     [a + 80, 140],
     [a + 160, 176],
+    [middle, 140],
+    [c - 220, 140],
   ]) {
     b.prop('ship', s, x, Math.PI / 2, 1, SEA - 4.6)
     beacon(b, s, b.pa(s + 92, x, SEA + 38), 1.2)

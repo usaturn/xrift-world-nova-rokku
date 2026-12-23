@@ -263,7 +263,7 @@ const places: Place[] = [
   { section: 'midnight', at: [1110, 555], align: 'right', kind: 'section' },
   { section: 'trunk', at: [1170, 780], align: 'left', kind: 'section' },
   { section: 'temple', at: [1090, 965], align: 'left', kind: 'section' },
-  { section: 'undersea', at: [839, 1167], align: 'left', kind: 'section' },
+  { section: 'undersea', name: '館山海底トンネル', at: [839, 1167], align: 'left', kind: 'section' },
   { section: 'undersea', name: '館山港', at: [510, 1100], align: 'right', kind: 'section' },
   { section: 'base', name: '館山基地', at: [590, 1010], align: 'right', dy: -0.9, kind: 'section' },
   { section: 'base', name: '水素プラント', at: [455, 1336], align: 'right', dy: -0.45, kind: 'section' },
