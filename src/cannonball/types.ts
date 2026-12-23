@@ -439,6 +439,8 @@ export type RunStats = {
 
 export interface RunView {
   phase: Phase
+  /** Title of the playing BGM, absent when the drive is silent. */
+  musicTitle?: string
   /** Seconds left on the countdown (phase 'countdown') */
   countdown: number
   /** Seconds since the race started */

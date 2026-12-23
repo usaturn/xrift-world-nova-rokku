@@ -316,30 +316,49 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   }
   await step()
   assert.equal(starts.length, 0)
+  assert.equal(music.title, undefined)
   const launch = await step({ phase: 'race' })
+  const openingTitle = music.title
+  assert.ok(openingTitle)
   ctx.currentTime += 10
-  const crew = await step({ shinsei: { phase: 'approach' } })
+  view.shinsei = { phase: 'approach' }
+  music.update(view)
+  assert.equal(music.title, openingTitle, 'keep the audible title while the next song loads')
+  const crew = await step()
+  const crewTitle = music.title
+  assert.ok(crewTitle && crewTitle !== openingTitle)
+  launch.source.onended()
+  assert.equal(music.title, crewTitle, 'a fading source ending does not clear its successor')
   assert.notEqual(crew.source.buffer, launch.source.buffer)
   const wall = await step({ shinsei: { phase: 'rolling' } })
+  assert.equal(music.title, crewTitle)
   assert.equal(wall.source.buffer, crew.source.buffer)
   assert.ok(wall.offset > crew.offset)
   ctx.currentTime += 4
   const back = await step({ shinsei: null })
+  assert.equal(music.title, openingTitle)
   assert.equal(back.source.buffer, launch.source.buffer)
   assert.equal(back.offset, launch.offset + 10)
   const gang = await step({ limits: { phase: 'harass' } })
+  const gangTitle = music.title
+  assert.ok(gangTitle && gangTitle !== openingTitle)
   assert.notEqual(gang.source.buffer, wall.source.buffer)
   const tunnel = await step({ s: entrance, limits: { phase: 'toll' } })
+  const tunnelTitle = music.title
+  assert.ok(tunnelTitle && tunnelTitle !== gangTitle)
   assert.ok(tunnel.duration > 0)
   ctx.currentTime += 2
   music.hold(true)
+  assert.equal(music.title, undefined)
   ctx.currentTime += 30
   assert.equal(await step(), tunnel)
   music.hold(false)
   const resumed = await step()
+  assert.equal(music.title, tunnelTitle)
   assert.equal(resumed.offset, tunnel.offset + 2)
   assert.equal(resumed.duration, tunnel.duration - 2)
   const theme = await step({ s: exit, limits: null, heat: 5 })
+  assert.equal(music.title, tunnelTitle)
   assert.equal(theme.source.buffer, tunnel.source.buffer)
   assert.ok(theme.offset >= tunnel.offset + tunnel.duration)
   const car = { active: true, role: 'pursuit', tier: 1 }
@@ -349,6 +368,8 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   ctx.currentTime += 7
   car.tier = 2
   const pursuit = await step()
+  const pursuitTitle = music.title
+  assert.ok(pursuitTitle && pursuitTitle !== tunnelTitle)
   assert.notEqual(pursuit.source.buffer, theme.source.buffer)
   car.active = false
   assert.equal(await step(), pursuit)
@@ -360,11 +381,13 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   car.active = false
   const beforeGoal = starts.length
   const goal = await step({ phase: 'goal', result: { grade: 'S' } })
+  assert.ok(music.title && music.title !== pursuitTitle)
   assert.equal(starts.length, beforeGoal + 1, 'go directly to the finish song')
   assert.ok(pursuit.source.stopAt > goal.at, 'fade out the finale as the finish song starts')
   assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
   goal.source.onended()
   assert.equal(await step(), goal, 'the ending is not replayed while the result stays open')
+  assert.equal(music.title, undefined)
   music.dispose()
 
   // A delayed load may finish during a pause or after the driver leaves.

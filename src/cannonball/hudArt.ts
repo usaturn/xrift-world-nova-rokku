@@ -694,6 +694,8 @@ const pcClockH = 104
 
 /** Shared with the signs that ArTags places below the instruments. */
 export const pcColumnWidth = (w: number) => Math.min(400, Math.max(330, (w - 860) / 2))
+export const landscapeTrackWidth = 448
+export const portraitFooterY = (h: number) => h * 0.67
 
 /** Top edge of the LIMITS / 新星狂走會 card, under time, wallet and multiplier. */
 export function pcCardTop() {
@@ -1352,6 +1354,42 @@ function quitNote(c: Pen, x: number, y: number, kind: Layout, align: CanvasTextA
   write(c, note, x, y, 13, '#dff6ff99', align)
 }
 
+/** The car stereo stays visible in the tunnel, independently of the AR signal. */
+function nowPlaying(c: Pen, B: Box, title: string, driving: boolean) {
+  const { w, h, kind } = B
+  if (kind === 'banner') return // In VR the title belongs on the dashboard only.
+  const size = kind === 'pc' || (kind === 'landscape' && !driving) ? 19 : 22
+  let cx = w / 2
+  let cy = h - 22
+  let max = 424
+  if (kind === 'portrait') {
+    // Beside the mode panel and above the touch controls.
+    cx = driving ? w - 224 : w / 2
+    cy = driving ? portraitFooterY(h) + 22 : h * 0.7 + 24
+    max = 408
+  } else if (kind === 'dash') {
+    // The map occupies the right side of the dash.
+    cx = (w - 320) / 2
+    cy = h - 25
+    max = 620
+  } else if (kind === 'landscape') {
+    cy = h - (driving ? 39 : 20)
+    max = landscapeTrackWidth
+  }
+  c.save()
+  setFont(c, size, true)
+  const width = Math.min(max, c.measureText(title).width + 54)
+  const left = cx - width / 2
+  frame(c, left, cy - size * 0.78, width, size * 1.56, cyan, 7, '#020f1f')
+  write(c, '♪', left + 21, cy, size * 1.4, '#ff64b4', 'center')
+  c.strokeStyle = c.fillStyle
+  c.lineWidth = 1.2
+  c.lineJoin = 'round'
+  c.strokeText('♪', left + 21, cy)
+  write(c, title, left + 39, cy, size, white, 'left', width - 54, true)
+  c.restore()
+}
+
 /** Speed lines, the heat strobe (red/blue at 1 Hz), the last-5-seconds red edge and the hit flash */
 function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: boolean) {
   const { w, h } = B
@@ -1720,13 +1758,19 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     ar(() => warnings(c, slotCx, statusY, view, t, 16, slotW, mapW ? 2 : 1))
     crosshair(c, w / 2, h / 2, view)
     bustRing(c, w / 2, h / 2, 58, view, t)
+    // On short screens the bonus stack and the action share a row above the mode and music.
+    const sideBySide = h < 1420
     const actionY = h / 2 + 86
-    actionHint(c, w / 2, actionY, view, kind, t, 23)
+    actionHint(c, sideBySide ? w * 0.73 : w / 2, actionY, view, kind, t, 23)
     if (view.hint) shine(c, view.hint, w / 2, actionY + 40, 18, gold, 'center', w - 40, 6)
-    ar(() => popupStack(c, w / 2, actionY + 78, view, 2, 24))
-    rearWarnings(c, w / 2, h * 0.7 - 70, w * 0.6, view, course, t)
-    modePanel(c, 20, h * 0.67, 290, 44, view, t, 22)
-    quitNote(c, 20, h * 0.67 + 56, kind)
+    ar(() => {
+      if (sideBySide) popupStack(c, w * 0.25, actionY - 32, view, 2, 17)
+      else popupStack(c, w / 2, actionY + 66, view, 2, 20)
+    })
+    const footer = portraitFooterY(h)
+    rearWarnings(c, w / 2, footer - 12, w * 0.8, view, course, t, 226)
+    modePanel(c, 20, footer, 290, 44, view, t, 22)
+    quitNote(c, 20, footer + 56, kind)
     // Short portrait windows have no room between the gauges and the reticle.
     nitroGains(c, w - 20, h / 2 + (compact ? 38 : -32), view, compact ? 20 : 22)
     modeMark(c, w / 2, stripY + 28, view, w - 32, 52)
@@ -1802,7 +1846,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   ar(() => popupStack(c, mid, hintY + 32, view, 2, phone ? 24 : 28))
   if (phone) {
     ar(() => radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t))
-    speedCluster(c, mid, h - 34, 84, view, t, tone, false)
+    speedCluster(c, mid, h - 68, 84, view, t, tone, false)
     quitNote(c, mid, h - 12, kind, 'center')
     // The run's mode at the foot of the left column, under the radar, above the joystick
     modePanel(c, 24, phoneRadarY + phoneRadarH + 10, 340, 72, view, t, 26)
@@ -1814,7 +1858,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     // The run's mode in the nav's column, between the route map and the radar
     modePanel(c, 24, topY + 116 + mapH + 10, 330, modeH, view, t, 30)
   }
-  rearWarnings(c, mid, h - (phone ? 130 : 14), Math.min(w * 0.6, 1000), view, course, t, phone ? 0 : 230)
+  // Keep the alerts beside the stereo and clear of the radar and the exit keys on narrow PCs.
+  const spread = Math.min(w * 0.6, 1000, w - 640)
+  rearWarnings(c, mid, h - (phone ? 130 : 40), spread, view, course, t, phone ? 180 : 292)
   if (marking) {
     const markTop = upperTop + (used ? used + 4 : 0)
     let size = phone ? 68 : 80
@@ -1875,7 +1921,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   ar(() => popupStack(c, w / 2, 50, view, 2, 28))
   actionHint(c, w / 2, 438, view, 'dash', t, 28)
   signalNotice(c, 120, 350, view, memo, t, 20)
-  nitroGains(c, 322, 464, view, 22)
+  nitroGains(c, 322, 444, view, 22)
 }
 
 /** VR banner board (1024×256) nine meters ahead: section banner, countdown, warnings, result */
@@ -1956,7 +2002,7 @@ export function paintCut(c: Pen, B: Box, view: RunView, course: Course, t: numbe
     frame(c, 4, 4, w - 8, h - 8, accent, 18, '#020c18e6')
     shine(c, caption, w / 2, 46, 34, white, 'center', w - 60, 12)
     en(w / 2, 84, 16, w - 60)
-    map((w - 600) / 2, 108, 600, h - 108 - 20, 15)
+    map((w - 600) / 2, 108, 600, h - 108 - (view.musicTitle ? 56 : 20), 15)
   } else if (kind === 'portrait') {
     const mw = w - 32
     const top = B.top + 10
@@ -2059,6 +2105,7 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
     if (!paused) paintBoard(c, B, view, course, memo, t)
   } else paintScreen(c, B, view, course, memo, t)
   if (paused) pauseScreen(c, B, view, course, t, pauseLines[B.kind], modeLook(view))
+  else if (view.musicTitle) nowPlaying(c, B, view.musicTitle, !cutting && view.phase === 'race')
 }
 
 // ---------------------------------------------------------------------------
