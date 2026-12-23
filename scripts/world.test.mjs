@@ -237,7 +237,7 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   const vite = await worldServer()
   t.after(() => vite.close())
   const { createSoundtrack } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
-  const { marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
   const starts = []
   const ctx = {
     currentTime: 0,
@@ -262,9 +262,10 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
     return buffers.get(file)
   })
   const [entrance, exit] = marks.undersea
-  const view = { phase: 'countdown', elapsed: 0, s: 0, section: { id: 'kisara' }, cars: [], heat: 0 }
+  const view = { phase: 'countdown', elapsed: 0, s: 0, cars: [], heat: 0 }
   async function step(changes = {}) {
     Object.assign(view, changes)
+    view.section = course.sectionAt(view.s)
     music.update(view)
     await Promise.resolve()
     music.update(view)
@@ -319,6 +320,9 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   assert.equal(afterEscape.offset, theme.offset + 7)
   car.active = true
   assert.equal(await step(), afterEscape, 'the warning plays once per run')
+  car.active = false
+  const airport = course.sections.find((section) => section.id === 'airport')
+  assert.equal(await step({ s: airport.start }), afterEscape, 'entering the airport keeps the same source playing')
   const goal = await step({ phase: 'goal', result: { grade: 'S' } })
   assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
   goal.source.onended()

@@ -23,7 +23,6 @@ const parts = {
   mercy: { song: 'limits', from: 10.46 },
   tunnel: { song: 'midnight', from: 50.68, until: 58.42 },
   exit: { song: 'midnight', from: 58.8 },
-  runway: { song: 'midnight', from: 147.68 },
   pursuit: { song: 'narukami', from: 14.25 },
   piano: { song: 'dawn', from: 0 },
   chorus: { song: 'dawn', from: 52 },
@@ -42,7 +41,7 @@ function select(view: RunView, pursuing: boolean): Part | null {
   if (view.phase !== 'race') return null
   if (pursuing) return parts.pursuit
   // The LIMITS result can still be on screen when the car enters the tunnel.
-  if (view.s >= exit) return view.section.id === 'airport' ? parts.runway : parts.exit
+  if (view.s >= exit) return parts.exit
   if (view.s >= entrance) return parts.tunnel
   if (view.limits) return view.limits.phase === 'approach' ? parts.pack : parts.mercy
   if (view.shinsei) return view.shinsei.phase === 'approach' ? parts.riders : parts.wall
@@ -113,7 +112,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   function fade(seconds: number) {
     if (!live) return
     const t = ctx.currentTime
-    if (current === parts.launch || current === parts.exit || current === parts.runway) {
+    if (current === parts.launch || current === parts.exit) {
       roadResume = { part: current, offset: t - live.at }
     }
     const volume = live.gain.gain
