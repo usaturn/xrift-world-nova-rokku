@@ -178,6 +178,97 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
+test('Cannonball follows the live encounter and the car at the tunnel exit', async (t) => {
+  const vite = await worldServer()
+  t.after(() => vite.close())
+  const { createSoundtrack } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
+  const { marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const starts = []
+  const ctx = {
+    currentTime: 0,
+    createGain: () => ({
+      connect() {}, disconnect() {},
+      gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+    }),
+    createBufferSource: () => ({
+      connect: (node) => node,
+      disconnect() {},
+      start(at, offset, duration) {
+        starts.push({ source: this, at, offset, duration })
+      },
+      stop(at) {
+        this.stopAt = at ?? ctx.currentTime
+      },
+    }),
+  }
+  const buffers = new Map()
+  const music = createSoundtrack(ctx, {}, async (file) => {
+    if (!buffers.has(file)) buffers.set(file, { duration: 240 })
+    return buffers.get(file)
+  })
+  const [entrance, exit] = marks.undersea
+  const view = { phase: 'countdown', s: 0, section: { id: 'kisara' }, cars: [], heat: 0 }
+  async function step(changes = {}) {
+    Object.assign(view, changes)
+    music.update(view)
+    await Promise.resolve()
+    music.update(view)
+    return starts.at(-1)
+  }
+  await step()
+  assert.equal(starts.length, 0)
+  const launch = await step({ phase: 'race' })
+  ctx.currentTime += 10
+  const crew = await step({ shinsei: { phase: 'approach' } })
+  assert.notEqual(crew.source.buffer, launch.source.buffer)
+  const wall = await step({ shinsei: { phase: 'rolling' } })
+  assert.equal(wall.source.buffer, crew.source.buffer)
+  assert.ok(wall.offset > crew.offset)
+  ctx.currentTime += 4
+  const back = await step({ shinsei: null })
+  assert.equal(back.source.buffer, launch.source.buffer)
+  assert.equal(back.offset, launch.offset + 10)
+  const gang = await step({ limits: { phase: 'harass' } })
+  assert.notEqual(gang.source.buffer, wall.source.buffer)
+  const tunnel = await step({ s: entrance, limits: { phase: 'toll' } })
+  assert.ok(tunnel.duration > 0)
+  ctx.currentTime += 2
+  music.hold(true)
+  ctx.currentTime += 30
+  assert.equal(await step(), tunnel)
+  music.hold(false)
+  const resumed = await step()
+  assert.equal(resumed.offset, tunnel.offset + 2)
+  assert.equal(resumed.duration, tunnel.duration - 2)
+  const theme = await step({ s: exit, limits: null, heat: 5 })
+  assert.equal(theme.source.buffer, tunnel.source.buffer)
+  assert.ok(theme.offset >= tunnel.offset + tunnel.duration)
+  const car = { active: true, role: 'pursuit', tier: 1 }
+  assert.equal(await step({ cars: [car] }), theme)
+  car.tier = 2
+  const pursuit = await step()
+  assert.notEqual(pursuit.source.buffer, theme.source.buffer)
+  car.active = false
+  assert.equal((await step()).source.buffer, theme.source.buffer)
+  const goal = await step({ phase: 'goal', result: { grade: 'S' } })
+  assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
+  goal.source.onended()
+  assert.equal(await step(), goal, 'the ending is not replayed while the result stays open')
+  music.dispose()
+
+  // A delayed load may finish during a pause or after the driver leaves.
+  const late = createSoundtrack(ctx, {}, async () => ({ duration: 240 }))
+  view.phase = 'race'
+  late.update(view)
+  late.hold(true)
+  await Promise.resolve()
+  late.update(view)
+  late.hold(false)
+  late.update({ ...view, phase: 'busted' })
+  late.dispose()
+  assert.equal(starts.at(-1), goal)
+})
+
 function worldServerWithSdk() {
   return worldServer({}, {
     ssr: { noExternal: ['@xrift/world-components'] },

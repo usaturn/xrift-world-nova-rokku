@@ -75,7 +75,20 @@ Copyright (c) 2020 Microsoft. [MIT License](public/people/LICENSE-Rocketbox.md) 
 
 ## KAZEになれ ～真夜中の強奪行～
 
-走行中のBGMはSunoで生成した「[真夜中弾丸行 – Midnight Cannonball](https://suno.com/song/2fd53392-5e0b-430d-8093-d3e700137cbf)」、終盤のBGMは同じくSunoで生成した「[館山港最終区間 – Final Stretch to Tateyama](https://suno.com/song/f41a7a7e-3baf-4bd9-b2c4-b61c83b80e6d)」です。どちらも64小節をループ用に切り出し、`public/cannonball/run.mp3` と `public/cannonball/final.mp3` に収録しました。店頭のイラスト（`public/harpo/cannonball.webp`）はOpenAIの画像生成で制作しました。効果音とエンジン音はWebAudioで合成しています。
+専用BGMはSunoで制作しました。`public/cannonball/music/` に全6曲をフル尺の Ogg Opus で収録しています。ゲームでは場面に合わせて、同じ音源の中で再生開始位置を変えます。
+
+| 場面 | 曲名 | ファイル |
+| --- | --- | --- |
+| 発進・通常走行 | IGNITION － 夜を盗め | `IGNITION.ogg` |
+| 新星狂走會 | 鬼神乱舞 － BREAK THE WALL | `kishin_ranbu.ogg` |
+| LIMITS | NO LIMIT, NO MERCY | `NO_LIMIT_NO_MERCY.ogg` |
+| 海底トンネルから空港まで | KAZEになれ － Beyond the Midnight | `kaze_ni_nare_Beyond_the_Midnight.ogg` |
+| 鳴雷の追跡 | KAZEになれ － NARUKAMI OVERDRIVE | `kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg` |
+| 完走 | 夜明けのキャノンボール | `yoake_no_cannonball.ogg` |
+
+走行曲を読み込めないときは、Sunoで生成した「[真夜中弾丸行 – Midnight Cannonball](https://suno.com/song/2fd53392-5e0b-430d-8093-d3e700137cbf)」と「[館山港最終区間 – Final Stretch to Tateyama](https://suno.com/song/f41a7a7e-3baf-4bd9-b2c4-b61c83b80e6d)」を使います。どちらも64小節をループ用に切り出し、`public/cannonball/run.mp3` と `public/cannonball/final.mp3` に収録しました。
+
+店頭のイラスト（`public/harpo/cannonball.webp`）はOpenAIの画像生成で制作しました。効果音とエンジン音はWebAudioで合成しています。
 
 自車・一般車・トラック・現金輸送車・追跡車・バイク・リムジンの3Dモデル（`public/cannonball/*.glb`）は、[Meshy](https://www.meshy.ai/) の Text to 3D と Retexture を使って、このワールドのために生成しました。生成したモデルは Blender で向き・大きさ・原点を整え、テクスチャを縮小しています。
 
