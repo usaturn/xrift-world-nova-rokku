@@ -92,6 +92,8 @@ export type RunOptions = {
 // ---------------------------------------------------------------------------
 
 export const tuning = {
+  /** Seconds for the two camera shots at the handover */
+  tumblerIntro: 3.2,
   /** m/s: full throttle (stick forward), cruise (stick neutral), nitro */
   full: 70,
   cruise: 60,
@@ -529,6 +531,8 @@ export type Run = {
   ended: number
   /** Seconds since the run was created; searchlights and other clocks follow it */
   t: number
+  /** Progress from 0 to 1 while the army car is being introduced. The race waits for the shot. */
+  tumblerIntro: number | null
   /** Cash and cases flying from a car to the player, newest last (Loot.tsx consumes them) */
   loot: Loot[]
   begin(): void
@@ -682,6 +686,7 @@ export function createRun(
     car: { lat: 0, yaw: 0, braking: false, scraping: 0, shake: 0, spin: 0 },
     ended: -1,
     t: 0,
+    tumblerIntro: null,
     loot: [],
     begin,
     tick,
@@ -1299,6 +1304,7 @@ export function createRun(
     hush('hound')
     chatter('reiWithdraw')
     armyDeployed = true
+    run.tumblerIntro = 0
     chatter('tumblerLaunch')
     view.drone = null
     view.bust = 0
@@ -1866,7 +1872,7 @@ export function createRun(
   function hint(): ActionHint {
     // The result screen: back to the arcade, once the run's last taps can no longer land here.
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
-    if (view.phase !== 'race' || cutFrozen(view.cut)) return 'none'
+    if (view.phase !== 'race' || cutFrozen(view.cut) || run.tumblerIntro !== null) return 'none'
     if (tetherable()) return 'tether'
     // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
     if (jammable() && !(breakthrough && boxed())) return 'jam'
@@ -3319,6 +3325,7 @@ export function createRun(
   function end(reason: Phase) {
     // A quit or a stand-up behind a cut's veil: the result comes up at once.
     view.cut = null
+    run.tumblerIntro = null
     if (run.ended >= 0) return
     // Quitting from the pause: the result is not paused.
     run.paused = false
@@ -3605,6 +3612,11 @@ export function createRun(
   function tick(rawDt: number, controls: Controls) {
     // Paused: no time passes, and none is owed on resuming.
     if (run.paused) return
+    if (run.tumblerIntro !== null) {
+      run.tumblerIntro += clamp(rawDt, 0, 0.1) / tuning.tumblerIntro
+      if (run.tumblerIntro >= 1) run.tumblerIntro = null
+      return
+    }
     const dt = clamp(rawDt, 0, 0.05)
     // Behind a cut's veil (added by kaze) nothing moves, the clock, the popups and the comms log neither; the run
     // drives on as the veil starts to lift.

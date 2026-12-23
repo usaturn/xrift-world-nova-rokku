@@ -40,6 +40,7 @@ import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue } from './run'
 import { devShift } from './secondaryInput'
 import { Traffic } from './Traffic'
+import { TumblerIntro } from './TumblerIntro'
 import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
 complete(course)
@@ -55,11 +56,14 @@ const inputStale = 250
 /** Development only: &nosit skips sit() to try the board-by-hand fallback */
 const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
+// ?cannonball=tumbler starts on army ground at full HEAT. The normal pursuit still has to deploy the car.
+const previewTumbler = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('cannonball') === 'tumbler'
+
 /** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice */
 function devOptions() {
   if (!import.meta.env.DEV) return {}
   const query = new URLSearchParams(window.location.search)
-  const at = query.get('cannonball')
+  const at = previewTumbler ? 'base' : query.get('cannonball')
   const seed = query.get('seed')
   const section = course.sections.find((s) => s.id === at)
   // Added by limits: an event kind (and its ordinal, e.g. limits2) starts 220 m before that event.
@@ -187,6 +191,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     (dt: number) => {
       // Paused: the car, the traffic and the sound stay as they are (controls still follow the input).
       if (finished.current || run.paused) return
+      if (previewTumbler && run.view.phase === 'race') run.view.heat = 5
       run.tick(dt, controls.current)
       // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
       const result = run.view.result
@@ -422,6 +427,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
           )}
           <ArDash view={run.view} course={course} />
           <CutVeil view={run.view} />
+          <TumblerIntro run={run} />
         </PlayerCar>
         <ArTags view={run.view} course={course} />
         {/* Hideout: the terminal back to the arcade (the floor and walls are CourseScene's Hideout) */}
