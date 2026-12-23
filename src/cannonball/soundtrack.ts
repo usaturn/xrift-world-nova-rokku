@@ -3,58 +3,39 @@ import { events, length, marks } from './course'
 import type { RunView } from './types'
 
 const tracks = {
-  ignition: { file: 'music/IGNITION.ogg', title: 'IGNITION － 夜を盗め' },
-  shinsei: { file: 'music/kishin_ranbu.ogg', title: '鬼神乱舞 － BREAK THE WALL' },
-  limits: { file: 'music/NO_LIMIT_NO_MERCY.ogg', title: 'NO LIMIT, NO MERCY' },
-  midnight: { file: 'music/kaze_ni_nare_Beyond_the_Midnight.ogg', title: 'KAZEになれ － Beyond the Midnight' },
-  overdrive: { file: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg', title: 'KAZEになれ － NARUKAMI OVERDRIVE' },
-  dawn: { file: 'music/yoake_no_cannonball.ogg', title: '夜明けのキャノンボール' },
+  ignition: { file: 'music/IGNITION.ogg', title: 'IGNITION － 夜を盗め', from: 11.1 },
+  shinsei: { file: 'music/kishin_ranbu.ogg', title: '鬼神乱舞 － BREAK THE WALL', from: 23.4 },
+  limits: { file: 'music/NO_LIMIT_NO_MERCY.ogg', title: 'NO LIMIT, NO MERCY', from: 0 },
+  midnight: { file: 'music/kaze_ni_nare_Beyond_the_Midnight.ogg', title: 'KAZEになれ － Beyond the Midnight', from: 58.8 },
+  overdrive: { file: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg', title: 'KAZEになれ － NARUKAMI OVERDRIVE', from: 14.25 },
+  dawn: { file: 'music/yoake_no_cannonball.ogg', title: '夜明けのキャノンボール', from: 0, chorus: 52 },
   // Keep the two original instrumentals for devices that cannot decode Ogg Opus.
-  run: { file: 'run.mp3', title: '真夜中弾丸行 – Midnight Cannonball' },
-  final: { file: 'final.mp3', title: '館山港最終区間 – Final Stretch to Tateyama' },
+  run: { file: 'run.mp3', title: '真夜中弾丸行 – Midnight Cannonball', from: 0 },
+  final: { file: 'final.mp3', title: '館山港最終区間 – Final Stretch to Tateyama', from: 0 },
 }
 type Song = keyof typeof tracks
-type Part = { song: Song; from: number; until?: number }
-const parts = {
-  launch: { song: 'ignition', from: 11.1 },
-  riders: { song: 'shinsei', from: 23.4 },
-  wall: { song: 'shinsei', from: 48.5 },
-  pack: { song: 'limits', from: 0 },
-  mercy: { song: 'limits', from: 10.46 },
-  tunnel: { song: 'midnight', from: 50.68, until: 58.42 },
-  exit: { song: 'midnight', from: 58.8 },
-  pursuit: { song: 'overdrive', from: 14.25 },
-  piano: { song: 'dawn', from: 0 },
-  chorus: { song: 'dawn', from: 52 },
-  run: { song: 'run', from: 0 },
-  final: { song: 'final', from: 0 },
-} satisfies Record<string, Part>
+type RaceSong = Exclude<Song, 'dawn' | 'run' | 'final'>
 
 const [entrance, exit] = marks.undersea
 
-function select(view: RunView, armyFinale: boolean): Part | null {
-  if (view.phase === 'goal') {
-    const grade = view.result?.grade
-    return grade === 'NEURO' || grade === 'S' ? parts.chorus : parts.piano
-  }
-  if (view.phase !== 'race') return null
-  if (armyFinale) return parts.pursuit
-  // The LIMITS result can still be on screen when the car enters the tunnel.
-  if (view.s >= exit) return parts.exit
-  if (view.s >= entrance) return parts.tunnel
-  if (view.limits) return view.limits.phase === 'approach' ? parts.pack : parts.mercy
-  if (view.shinsei) return view.shinsei.phase === 'approach' ? parts.riders : parts.wall
-  return parts.launch
+/** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
+function advance(song: RaceSong, view: RunView): RaceSong {
+  if (song === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
+  // Keep the previous song under the tunnel filter. The car crossing the exit cues the chorus.
+  if (song === 'midnight' || view.s >= exit) return 'midnight'
+  if (song === 'limits' || view.limits) return 'limits'
+  return view.shinsei ? 'shinsei' : song
 }
 
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
-function preload(view: RunView): Song | undefined {
+function preload(view: RunView, song: RaceSong): Song | undefined {
   if (view.phase === 'boarding' || view.phase === 'countdown') return 'ignition'
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
-  if (view.s >= entrance) return view.heat >= 4 ? 'overdrive' : undefined
+  if (song === 'overdrive') return
+  if (song === 'midnight') return view.heat >= 4 ? 'overdrive' : undefined
   if (view.s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
     if (view.s >= event.start - ahead && view.s < event.start) return event.kind
@@ -69,12 +50,12 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   const cache = new Map<Song, Slot>()
   const failed = new Set<Song>()
   const players = new Set<Player>()
-  let current: Part | null = null
+  // Keep progress separate from playback: the next track may still be loading or need a fallback.
+  let raceSong: RaceSong = 'ignition'
+  let current: Song | null = null
   let live: Player | null = null
   let paused = false
   let resumeAt = 0
-  let launchAt = parts.launch.from
-  let armyFinale = false
 
   function prepare(song: Song) {
     if (failed.has(song)) return
@@ -112,7 +93,6 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   function fade(seconds: number) {
     if (!live) return
     const t = ctx.currentTime
-    if (current === parts.launch) launchAt = t - live.at
     const volume = live.gain.gain
     const value = volume.value
     volume.cancelScheduledValues(t)
@@ -122,13 +102,12 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     live = null
   }
 
-  function start(part: Part, buffer: AudioBuffer, offset: number) {
+  function start(song: Song, buffer: AudioBuffer, offset: number) {
     const t = ctx.currentTime
-    const end = part.until ?? buffer.duration
-    if (offset >= end) return
+    if (offset >= buffer.duration) return
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.loop = part === parts.run || part === parts.final
+    source.loop = song === 'run' || song === 'final'
     if (source.loop) source.loopEnd = Math.min(buffer.duration, (64 * 240) / 174)
     const gain = ctx.createGain()
     source.connect(gain).connect(bus)
@@ -138,45 +117,39 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     source.onended = () => disconnect(player)
     gain.gain.setValueAtTime(0, t)
     gain.gain.linearRampToValueAtTime(0.6, t + 0.06)
-    if (part.until) {
-      // Leave room for silence even on a slow run. The exit itself cues the downbeat.
-      const stop = t + end - offset
-      gain.gain.setTargetAtTime(0, Math.max(t, stop - 0.22), 0.045)
-      source.start(t, offset, end - offset)
-    } else source.start(t, offset)
+    source.start(t, offset)
   }
 
   function update(view: RunView) {
     if (paused) return
-    // The army's arrival scores the rest of the race, even if the car is taken down or outrun.
-    if (view.phase === 'race' && !armyFinale) {
-      armyFinale = view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)
+    let target: Song | null = null
+    if (view.phase === 'race') {
+      raceSong = advance(raceSong, view)
+      const finalStretch = raceSong === 'midnight' || raceSong === 'overdrive'
+      target = failed.has(raceSong) ? (finalStretch ? 'final' : 'run') : raceSong
+    } else if (view.phase === 'goal' && !failed.has('dawn')) {
+      target = 'dawn'
     }
-    let part = select(view, armyFinale)
-    if (part && failed.has(part.song)) {
-      part = view.phase === 'race' ? (view.s >= entrance ? parts.final : parts.run) : null
-    }
-    const next = preload(view)
-    // Only the opening song needs to resume after a gang encounter.
-    const keepLaunch = view.phase === 'race' && view.s < entrance
+    const next = preload(view, raceSong)
     for (const song of cache.keys()) {
-      if (song === part?.song || song === next || (keepLaunch && song === 'ignition')) continue
-      if (live && current?.song === song) continue
+      if (song === target || song === next || (live && song === current)) continue
       cache.delete(song)
     }
     if (next) prepare(next)
-    if (!part) {
+    if (!target) {
       fade(0.25)
       current = null
       return
     }
-    const buffer = prepare(part.song)
-    if (part === current) return
+    if (target === current) return
+    const buffer = prepare(target)
     if (!buffer && view.phase === 'race') return
-    fade(part === parts.piano || part === parts.chorus ? 0.6 : 0.12)
+    fade(target === 'dawn' ? 0.6 : 0.12)
     if (!buffer) return
-    current = part
-    start(part, buffer, part === parts.launch ? launchAt : part.from)
+    current = target
+    const grade = view.result?.grade
+    const chorus = target === 'dawn' && (grade === 'NEURO' || grade === 'S')
+    start(target, buffer, chorus ? tracks.dawn.chorus : tracks[target].from)
   }
 
   function hold(value: boolean) {
@@ -187,7 +160,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
       if (live?.source.loop) resumeAt %= live.source.loopEnd
       stopAll()
     } else if (current && resumeAt >= 0) {
-      const buffer = cache.get(current.song)?.buffer
+      const buffer = cache.get(current)?.buffer
       if (buffer) start(current, buffer, resumeAt)
     }
   }
@@ -202,8 +175,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     hold,
     dispose,
     get title() {
-      // The selected part can outlive its audio, e.g. while waiting for the tunnel exit.
-      return live && current ? tracks[current.song].title : undefined
+      return live && current ? tracks[current].title : undefined
     },
   }
 }

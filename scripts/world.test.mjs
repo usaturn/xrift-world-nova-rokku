@@ -276,7 +276,7 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
   assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
 })
 
-test('Cannonball follows the live encounter and the car at the tunnel exit', async (t) => {
+test('Cannonball plays each encounter song through to the next cue without seeking or going back', async (t) => {
   const vite = await worldServer()
   t.after(() => vite.close())
   const { createSoundtrack } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
@@ -291,8 +291,8 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
     createBufferSource: () => ({
       connect: (node) => node,
       disconnect() {},
-      start(at, offset, duration) {
-        starts.push({ source: this, at, offset, duration })
+      start(at, offset) {
+        starts.push({ source: this, at, offset })
       },
       stop(at) {
         this.stopAt = at ?? ctx.currentTime
@@ -324,43 +324,40 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   view.shinsei = { phase: 'approach' }
   music.update(view)
   assert.equal(music.title, openingTitle, 'keep the audible title while the next song loads')
-  const crew = await step()
+  const crew = await step({ shinsei: null }) // The encounter may disappear before decoding finishes.
   const crewTitle = music.title
   assert.ok(crewTitle && crewTitle !== openingTitle)
   launch.source.onended()
   assert.equal(music.title, crewTitle, 'a fading source ending does not clear its successor')
   assert.notEqual(crew.source.buffer, launch.source.buffer)
-  const wall = await step({ shinsei: { phase: 'rolling' } })
+  assert.equal(await step({ shinsei: { phase: 'rolling' } }), crew, 'the wall does not seek within the song')
+  assert.equal(await step({ shinsei: { phase: 'breach' } }), crew)
+  assert.equal(await step({ shinsei: null }), crew, 'clearing the riders does not bring back the opening')
   assert.equal(music.title, crewTitle)
-  assert.equal(wall.source.buffer, crew.source.buffer)
-  assert.ok(wall.offset > crew.offset)
-  ctx.currentTime += 4
-  const back = await step({ shinsei: null })
-  assert.equal(music.title, openingTitle)
-  assert.equal(back.source.buffer, launch.source.buffer)
-  assert.equal(back.offset, launch.offset + 10)
-  const gang = await step({ limits: { phase: 'harass' } })
+  const gang = await step({ limits: { phase: 'approach' } })
   const gangTitle = music.title
-  assert.ok(gangTitle && gangTitle !== openingTitle)
-  assert.notEqual(gang.source.buffer, wall.source.buffer)
-  const tunnel = await step({ s: entrance, limits: { phase: 'toll' } })
-  const tunnelTitle = music.title
-  assert.ok(tunnelTitle && tunnelTitle !== gangTitle)
-  assert.ok(tunnel.duration > 0)
+  assert.ok(gangTitle && gangTitle !== crewTitle)
+  assert.equal(await step({ limits: { phase: 'harass' } }), gang)
+  assert.equal(await step({ limits: { phase: 'toll' } }), gang)
+  assert.equal(await step({ limits: null }), gang, 'keep playing even if LIMITS leaves before the tunnel')
+  assert.equal(await step({ s: entrance }), gang)
   ctx.currentTime += 2
   music.hold(true)
   assert.equal(music.title, undefined)
   ctx.currentTime += 30
-  assert.equal(await step(), tunnel)
+  assert.equal(await step(), gang)
   music.hold(false)
   const resumed = await step()
-  assert.equal(music.title, tunnelTitle)
-  assert.equal(resumed.offset, tunnel.offset + 2)
-  assert.equal(resumed.duration, tunnel.duration - 2)
-  const theme = await step({ s: exit, limits: null, heat: 5 })
-  assert.equal(music.title, tunnelTitle)
-  assert.equal(theme.source.buffer, tunnel.source.buffer)
-  assert.ok(theme.offset >= tunnel.offset + tunnel.duration)
+  assert.equal(music.title, gangTitle)
+  assert.equal(resumed.source.buffer, gang.source.buffer)
+  assert.equal(resumed.offset, gang.offset + 2)
+  ctx.currentTime += 20
+  assert.equal(await step({ s: exit - 1 }), resumed, 'the car, not the clock, cues the chorus')
+  const theme = await step({ s: exit, heat: 5, limits: { phase: 'toll' } })
+  const themeTitle = music.title
+  assert.ok(themeTitle && themeTitle !== gangTitle)
+  assert.equal(await step({ s: exit - 1, limits: null }), theme, 'being pushed back across the portal cannot rewind the score')
+  assert.equal(await step({ s: exit }), theme)
   const car = { active: true, role: 'pursuit', tier: 1 }
   assert.equal(await step({ cars: [car] }), theme)
   const airport = course.sections.find((section) => section.id === 'airport')
@@ -369,7 +366,7 @@ test('Cannonball follows the live encounter and the car at the tunnel exit', asy
   car.tier = 2
   const pursuit = await step()
   const pursuitTitle = music.title
-  assert.ok(pursuitTitle && pursuitTitle !== tunnelTitle)
+  assert.ok(pursuitTitle && pursuitTitle !== themeTitle)
   assert.notEqual(pursuit.source.buffer, theme.source.buffer)
   car.active = false
   assert.equal(await step(), pursuit)
