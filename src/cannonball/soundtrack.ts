@@ -2,18 +2,18 @@
 import { events, length, marks } from './course'
 import type { RunView } from './types'
 
-const files = {
-  ignition: 'music/IGNITION.ogg',
-  shinsei: 'music/kishin_ranbu.ogg',
-  limits: 'music/NO_LIMIT_NO_MERCY.ogg',
-  midnight: 'music/kaze_ni_nare_Beyond_the_Midnight.ogg',
-  overdrive: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg',
-  dawn: 'music/yoake_no_cannonball.ogg',
+const tracks = {
+  ignition: { file: 'music/IGNITION.ogg', title: 'IGNITION － 夜を盗め' },
+  shinsei: { file: 'music/kishin_ranbu.ogg', title: '鬼神乱舞 － BREAK THE WALL' },
+  limits: { file: 'music/NO_LIMIT_NO_MERCY.ogg', title: 'NO LIMIT, NO MERCY' },
+  midnight: { file: 'music/kaze_ni_nare_Beyond_the_Midnight.ogg', title: 'KAZEになれ － Beyond the Midnight' },
+  overdrive: { file: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg', title: 'KAZEになれ － NARUKAMI OVERDRIVE' },
+  dawn: { file: 'music/yoake_no_cannonball.ogg', title: '夜明けのキャノンボール' },
   // Keep the two original instrumentals for devices that cannot decode Ogg Opus.
-  run: 'run.mp3',
-  final: 'final.mp3',
+  run: { file: 'run.mp3', title: '真夜中弾丸行 – Midnight Cannonball' },
+  final: { file: 'final.mp3', title: '館山港最終区間 – Final Stretch to Tateyama' },
 }
-type Song = keyof typeof files
+type Song = keyof typeof tracks
 type Part = { song: Song; from: number; until?: number }
 const parts = {
   launch: { song: 'ignition', from: 11.1 },
@@ -82,13 +82,14 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     if (ready) return ready.buffer
     const slot: Slot = {}
     cache.set(song, slot)
-    load(files[song]).then(
+    const { file } = tracks[song]
+    load(file).then(
       (buffer) => {
         slot.buffer = buffer
       },
       (error: unknown) => {
         failed.add(song)
-        console.warn('KAZEになれ の BGM を読み込めませんでした', files[song], error)
+        console.warn('KAZEになれ の BGM を読み込めませんでした', file, error)
       },
     )
   }
@@ -196,5 +197,13 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     cache.clear()
   }
 
-  return { update, hold, dispose }
+  return {
+    update,
+    hold,
+    dispose,
+    get title() {
+      // The selected part can outlive its audio, e.g. while waiting for the tunnel exit.
+      return live && current ? tracks[current.song].title : undefined
+    },
+  }
 }

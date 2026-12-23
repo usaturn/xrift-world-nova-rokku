@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { actionButton, blink, boxFor, canvasSize, cyan, gold, green, hash, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, red, screenLayout, tagH, tagW } from './hudArt'
+import { actionButton, blink, boxFor, canvasSize, cyan, gold, green, hash, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
@@ -574,14 +574,14 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         y = pcCardTop()
       } else if (screen.layout === 'landscape') {
         // Speedometer (and the quit note) around the middle, the platform's interact and jump buttons at the right edge.
-        x = B.w / 2 + 120
+        x = B.w / 2 + (view.musicTitle ? landscapeTrackWidth / 2 + 12 : 120)
         w = Math.min(560, B.w - 174 - x)
         y = B.h - 6 - w * ratio
       } else {
-        // Over the wheel, below the action hint (as before).
+        // Below the mode, music and exit hint even on a short portrait screen.
         w = Math.min(B.w * 0.92, ((halfH * 1.7) / halfW) * B.w * 0.5)
         x = (B.w - w) / 2
-        y = B.h * 0.76 - (w * 0.195) / 2
+        y = Math.max(portraitFooterY(B.h) + 68, B.h * 0.76 - (w * ratio) / 2)
       }
       const h = w * ratio
       board.mesh.position

@@ -505,8 +505,11 @@ export function useDriveAudio(enabled: boolean) {
   const update = useCallback(
     (run: Run) => {
       const voices = box.voices
-      if (!voices) return
       const { view } = run
+      if (!voices) {
+        view.musicTitle = undefined
+        return
+      }
       const t = voices.ctx.currentTime
       const v = view.speed
       let gear = 1
@@ -565,6 +568,7 @@ export function useDriveAudio(enabled: boolean) {
       pack.pan.pan.setTargetAtTime(gangSide * 0.8, t, 0.1)
       if (!box.held) wake(voices, box)
       voices.music.update(view)
+      view.musicTitle = voices.ctx.state === 'running' ? voices.music.title : undefined
       // Ease back under the clock warning and the goal fanfare.
       const duck = ended ? (run.ended < 1.4 ? 0.4 : 0.85) : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
       if (duck !== box.duck) {
