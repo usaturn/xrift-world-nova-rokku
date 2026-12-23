@@ -4,13 +4,13 @@
 // The route follows the wide-area map (routeGeo.ts): the city link road, the Midnight Road along the lake and the
 // river, the Boso trunk road (entered at the branch before the Fesslar main gate), Temple Float, the Tateyama undersea
 // tunnel under the harbour inlet, the army base and the hydrogen plant branch, then the airport. The course is driven
-// at real size, 12.3 km, while the drawn road is about 106 km on the map's scale: five cuts between stretches (cutPlan)
+// at real size, 16.5 km, while the drawn road is about 106 km on the map's scale: five cuts between stretches (cutPlan)
 // join up what the course leaves out, so the told distance (mapDistance) jumps there and ends on the map's length.
 import { Color } from 'three'
 import { metresPerUnit, roadArcs } from './routeGeo'
 import type { Checkpoint, Course, CourseEvent, Cut, GuideSign, Look, RoadFrame, Section, SectionId, SpurPoint } from './types'
 
-export const length = 12300
+export const length = 16500
 /** Sampled before the start and after the goal so the garage and the run-out have road under them */
 export const PRE = 320,
   POST = 560
@@ -34,15 +34,24 @@ export const road = {
   right: 26.6,
 }
 
+// The bay approach, harbour and coast below the base each carry another 1.4 km of driving.
+// Keep both portals, the military zone and the airport together with their scenery and events.
+const tunnelIn = 9870,
+  tunnelApproach = tunnelIn - 620,
+  tunnelOut = tunnelIn + 640,
+  baseStart = 12100,
+  baseFrom = baseStart + 150,
+  baseTo = baseFrom + 1000,
+  airportStart = length - 1050
 const look = (background: string, fog: string, density: number, accent: string): Look => ({ background, fog, density, accent })
 export const sections: Section[] = [
   { id: 'kisara', name: '木更タタラ街', caption: 'KISARA TATARA', start: 0, end: 1666, rank: 'red', look: look('#07040f', '#2a1240', 0.0045, '#ff3fb4') },
   { id: 'midnight', name: 'ミッドナイトロード', caption: 'MIDNIGHT ROAD', start: 1666, end: 5282, rank: 'yellow', look: look('#03050c', '#0b1224', 0.0036, '#3ef4ff') },
   { id: 'trunk', name: '房総幹線道 JCT', caption: 'BOSO TRUNK JCT', start: 5282, end: 6050, rank: 'green', look: look('#0a0806', '#2a2214', 0.0042, '#ffc24a') },
-  { id: 'temple', name: 'テンプル・フロート', caption: 'TEMPLE FLOAT', start: 6050, end: 7850, rank: 'yellow', look: look('#020d10', '#0c2a2e', 0.0034, '#3fffd0') },
-  { id: 'undersea', name: '館山海底トンネル', caption: 'TATEYAMA UNDERSEA', start: 7850, end: 9300, rank: 'yellow', look: look('#020610', '#0a1a2c', 0.0036, '#4f9dff') },
-  { id: 'base', name: '館山基地・水素プラント', caption: 'TATEYAMA BASE', start: 9300, end: 11250, rank: 'white', look: look('#080b0d', '#1c2629', 0.0046, '#e8f4ff') },
-  { id: 'airport', name: '房総南国際空港', caption: 'BOSO-MINAMI AIRPORT', start: 11250, end: length, rank: 'white', look: look('#060a12', '#1c2436', 0.004, '#5dff7a') },
+  { id: 'temple', name: 'テンプル・フロート', caption: 'TEMPLE FLOAT', start: 6050, end: tunnelApproach, rank: 'yellow', look: look('#020d10', '#0c2a2e', 0.0034, '#3fffd0') },
+  { id: 'undersea', name: '海底トンネル・館山港', caption: 'TATEYAMA TUNNEL & PORT', start: tunnelApproach, end: baseStart, rank: 'yellow', look: look('#020610', '#0a1a2c', 0.0036, '#4f9dff') },
+  { id: 'base', name: '館山基地・水素プラント', caption: 'TATEYAMA BASE', start: baseStart, end: airportStart, rank: 'white', look: look('#080b0d', '#1c2629', 0.0046, '#e8f4ff') },
+  { id: 'airport', name: '房総南国際空港', caption: 'BOSO-MINAMI AIRPORT', start: airportStart, end: length, rank: 'white', look: look('#060a12', '#1c2436', 0.004, '#5dff7a') },
 ]
 
 /** DAK gates: position and seconds added. Kept 316 m or more off the section starts, none inside the tunnel */
@@ -50,9 +59,13 @@ export const checkpoints: Checkpoint[] = [
   { s: 1350, bonus: 42 },
   { s: 3300, bonus: 38 },
   { s: 4950, bonus: 41 },
-  { s: 7100, bonus: 49 },
-  { s: 9650, bonus: 23 },
-  { s: 10900, bonus: 20 },
+  // Allow for slowdowns in traffic: about 48 m/s to the next gate or the finish.
+  { s: 7100, bonus: 38 },
+  { s: 8900, bonus: 47 },
+  { s: 11150, bonus: 27 },
+  { s: 12450, bonus: 31 },
+  { s: 13950, bonus: 24 },
+  { s: 15100, bonus: 30 },
 ]
 
 /** Scripted stretches, sorted by start */
@@ -68,17 +81,17 @@ export const events: CourseEvent[] = [
   { kind: 'convoy', start: 6400, end: 7300 },
   { kind: 'limits', start: 7450, end: 8300 },
   // The Tateyama undersea tunnel: no signal from portal to portal (= marks.undersea)
-  { kind: 'fortress', start: 8470, end: 9110 },
-  { kind: 'searchlight', start: 9750, end: 10350 },
+  { kind: 'fortress', start: tunnelIn, end: tunnelOut },
+  { kind: 'searchlight', start: baseFrom + 300, end: baseTo - 100 },
   // N◎VA army's checkpoint; the barricade is at the south end of the base (marks.base[1])
-  { kind: 'roadblock', start: 9800, end: 10450 },
-  { kind: 'goldTruck', start: 11300, end: 12000 },
-  { kind: 'searchlight', start: 11500, end: 11950 },
+  { kind: 'roadblock', start: baseTo - 650, end: baseTo },
+  { kind: 'goldTruck', start: airportStart + 50, end: length - 300 },
+  { kind: 'searchlight', start: airportStart + 250, end: length - 350 },
 ]
 
 /** The gate branch: a link road that leaves the leftmost lane, climbs over the road and lands on the right */
 const junction = 5282,
-  plantJunction = 10994
+  plantJunction = 15194
 /** [s, x, up] relative to a branch at s = j (x = road.left at the start; see road.ts spur()) */
 const link = (j: number): SpurPoint[] => [
   [j - 160, road.left, 0],
@@ -110,16 +123,16 @@ export const marks = {
   /** Temple Float (float.glb), offshore right of the road */
   temple: { s: 6323, x: 200 },
   /** East and west portals of the Tateyama undersea tunnel (= the fortress event) */
-  undersea: [8470, 9110] as const,
+  undersea: [tunnelIn, tunnelOut] as const,
   /** Ventilation tower over the bay (right of the road) */
-  ventTower: { s: 8620, x: 70 },
+  ventTower: { s: tunnelIn + 150, x: 70 },
   /** Lighthouse on the outer harbour breakwater (left of the road) */
-  lighthouse: { s: 8700, x: -90 },
+  lighthouse: { s: tunnelIn + 230, x: -90 },
   /** Tateyama harbour quay (right of the road: cranes and ships) */
-  port: [9000, 9450] as const,
+  port: [tunnelOut - 110, baseFrom] as const,
   /** Fence of the Tateyama base (right of the road) and its gate on a short access road */
-  base: [9450, 10450] as const,
-  baseGate: 10050,
+  base: [baseFrom, baseTo] as const,
+  baseGate: baseFrom + 600,
   /** The hydrogen plant branch (the HUD pins it here) and its link road, ending at the plant gate */
   plantJunction,
   plantSpur: [...link(plantJunction), [plantJunction + 140, 90, 0], [plantJunction + 200, 160, 0], [plantJunction + 260, 260, 0]] as SpurPoint[],
@@ -127,9 +140,9 @@ export const marks = {
    * The airport, the only entry for its layout: the s where landing aircraft cross over the road, the runway's angle
    * (degrees, turning left from the road's forward direction) and the terminal that closes the run-out
    */
-  airport: { approach: 12150, runwayAngle: 112, terminal: length + 470 },
+  airport: { approach: length - 150, runwayAngle: 112, terminal: length + 470 },
   /** The army garrison by the airfield (left of the road) */
-  garrison: [11450, 11950] as const,
+  garrison: [airportStart + 200, length - 350] as const,
   checkpoints: checkpoints.map((c) => c.s),
 }
 
@@ -192,10 +205,11 @@ export const guideSigns: GuideSign[] = [
   { at: 2700, rows: [['テンプル・フロート', km(told(marks.temple.s) - told(2700))], ['房総南国際空港', km(mapLength - told(2700))]] },
   { at: gateExit - 230, rows: [['公国正門', km(told(gateExit) - told(gateExit - 230))], ['房総南国際空港', km(mapLength - told(gateExit - 230))]], exit: 'left' },
   { at: 6600, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(6600))], ['房総南国際空港', km(mapLength - told(6600))]] },
-  { at: 8200, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(8200))], ['房総南国際空港', km(mapLength - told(8200))]] },
-  { at: 9900, rows: [['水素プラント', km(told(plantExit) - told(9900))], ['房総南国際空港', km(mapLength - told(9900))]] },
+  { at: 9600, rows: [['館山海底トンネル', km(told(tunnelIn) - told(9600))], ['房総南国際空港', km(mapLength - told(9600))]] },
+  { at: 11650, rows: [['水素プラント', km(told(plantExit) - told(11650))], ['房総南国際空港', km(mapLength - told(11650))]] },
+  { at: 13650, rows: [['水素プラント', km(told(plantExit) - told(13650))], ['房総南国際空港', km(mapLength - told(13650))]] },
   { at: plantExit - 170, rows: [['水素プラント', km(told(plantExit) - told(plantExit - 170))], ['房総南国際空港', km(mapLength - told(plantExit - 170))]], exit: 'left' },
-  { at: 11650, rows: [['空港 ゴール', km(mapLength - told(11650))]] },
+  { at: 15850, rows: [['空港 ゴール', km(mapLength - told(15850))]] },
 ]
 /** Where the median lamps must leave room for gantries */
 export const gantries = [40, ...guideSigns.map((g) => g.at), ...events.filter((e) => e.kind === 'roadblock').map((e) => e.end)]
@@ -227,15 +241,20 @@ const heading: [number, number][] = [
   [5450, 139], // the gate branch (5282): on along the Boso trunk road
   [6000, 139.5],
   [6550, 153], // past Temple Float
-  [7400, 111], // a long left curve onto the straight along the bay
-  [9100, 113.5], // the undersea tunnel 8470–9110 lies on the straight
-  [9700, 131],
-  [10000, 141],
-  [10450, 181], // south past the base
-  [11000, 176], // the hydrogen plant branch (10994)
-  [11350, 148],
-  [12050, 145.5],
-  [length + POST, 144], // the airport: the goal at 12300, then the run-out to the terminal
+  [7400, 111],
+  [8340, 127], // follow the headland before turning back towards the bay
+  [9400, 113.5],
+  [tunnelOut, 113.5], // straight through the sea surface cutout
+  [11200, 128],
+  [11800, 118],
+  [12500, 131],
+  [12800, 141],
+  [baseTo, 181], // south past the base
+  [14100, 158], // round the inlet towards the plant
+  [15200, 176],
+  [15550, 148],
+  [16250, 145.5],
+  [length + POST, 144], // the airport, then the run-out to the terminal
 ]
 
 // [s, road height in m]. The undersea tunnel dips from -0.92 m at the portals to -11.5 m (grades about 5%).
@@ -252,16 +271,17 @@ const height: [number, number][] = [
   [5800, 3],
   [6700, 3],
   [7400, 6],
-  [8000, 4],
-  [8350, 2],
-  [8750, -11.5],
-  [8830, -11.5],
-  [9230, 2],
-  [9600, 2],
-  [10200, 3.5],
-  [10700, 3.5],
-  [11000, 3],
-  [11500, 2],
+  [8350, 10],
+  [9400, 4],
+  [tunnelIn - 120, 2],
+  [tunnelIn + 280, -11.5],
+  [tunnelOut - 280, -11.5],
+  [tunnelOut + 120, 2],
+  [12400, 2],
+  [13000, 3.5],
+  [14100, 8],
+  [15200, 3],
+  [15700, 2],
   [length + POST, 2],
 ]
 
@@ -322,8 +342,9 @@ export function sample(s: number, out: RoadFrame) {
 }
 
 const scratch: RoadFrame = { x: 0, y: 0, z: 0, yaw: 0 }
-const outline: [number, number][] = Array.from({ length: 124 }, (_, i) => {
-  sample((i * length) / 123, scratch)
+const outlineSteps = Math.ceil(length / 100)
+const outline: [number, number][] = Array.from({ length: outlineSteps + 1 }, (_, i) => {
+  sample((i * length) / outlineSteps, scratch)
   return [scratch.x, scratch.z]
 })
 

@@ -178,6 +178,26 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
+test('each Cannonball DAK grants enough time to cruise to the next gate or the finish', async (t) => {
+  const vite = await worldServer()
+  t.after(() => vite.close())
+  const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  for (const [i, gate] of course.checkpoints.entries()) {
+    const run = createRun(course, 0, undefined, () => {}, { from: gate.s - 20, random: () => 0.5 })
+    run.begin()
+    const { view } = run
+    const before = view.clock
+    for (let tick = 0; tick < (before + tuning.countdown) / 0.05 && view.next === i && run.ended < 0; tick++) {
+      run.tick(0.05, { forward: 0, right: 0, nitro: false, look: null })
+    }
+    assert.equal(view.next, i + 1)
+    const awarded = view.clock + view.elapsed - before
+    const to = course.checkpoints[i + 1]?.s ?? course.length
+    assert.ok(awarded * tuning.cruise >= to - gate.s, `DAK at ${gate.s} leaves a shortfall before ${to}`)
+  }
+})
+
 test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an escape', async (t) => {
   const vite = await worldServerWithSdk()
   t.after(() => vite.close())
