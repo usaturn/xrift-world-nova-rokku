@@ -1377,14 +1377,16 @@ function nowPlaying(c: Pen, B: Box, title: string, driving: boolean) {
     max = landscapeTrackWidth
   }
   c.save()
-  setFont(c, size)
-  const width = Math.min(max, c.measureText(title).width + 60)
+  setFont(c, size, true)
+  const width = Math.min(max, c.measureText(title).width + 54)
   const left = cx - width / 2
   frame(c, left, cy - size * 0.78, width, size * 1.56, cyan, 7, '#020f1f')
-  // A small equalizer icon, drawn with the same strokes on every device.
-  c.fillStyle = cyan
-  for (const [i, height] of [8, 16, 11, 19, 7].entries()) c.fillRect(left + 13 + i * 5, cy - height / 2, 3, height)
-  write(c, title, left + 46, cy, size, white, 'left', width - 60)
+  write(c, '♪', left + 21, cy, size * 1.4, '#ff64b4', 'center')
+  c.strokeStyle = c.fillStyle
+  c.lineWidth = 1.2
+  c.lineJoin = 'round'
+  c.strokeText('♪', left + 21, cy)
+  write(c, title, left + 39, cy, size, white, 'left', width - 54, true)
   c.restore()
 }
 
