@@ -99,6 +99,7 @@ const hiss: Partial<Record<Cue, [BiquadFilterType, number, number, number, numbe
   bump: ['lowpass', 1800, 400, 0.22, 0.2],
   scrape: ['highpass', 2600, 1800, 0.18, 0.07],
   nitro: ['bandpass', 600, 3200, 0.7, 0.18],
+  jet: ['bandpass', 210, 2600, 1, 0.22],
   takedown: ['lowpass', 2200, 250, 0.5, 0.3],
   wrecked: ['lowpass', 2000, 200, 1.2, 0.3],
   section: ['bandpass', 4000, 800, 0.12, 0.08],
@@ -408,6 +409,7 @@ export function useDriveAudio(enabled: boolean) {
       const side = Math.max(-1, Math.min(1, strength ?? 0)) * 0.8
       if (name === 'honk') horn(0, 0.32, side, Math.random() < 0.5 ? 1 : 1.12)
       if (name === 'roar') rev(side)
+      if (name === 'jet') rev(0, 50, 310, 1)
       if (name === 'limits') {
         rev(0, 55, 260, 1.4)
         horn(0.25, 0.18, -0.6)

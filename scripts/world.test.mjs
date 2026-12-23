@@ -198,34 +198,54 @@ test('each Cannonball DAK grants enough time to cruise to the next gate or the f
   }
 })
 
-test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an escape', async (t) => {
+test('Dark Tumbler requires a clean military checkpoint and takes over the pursuit only once', async (t) => {
   const vite = await worldServerWithSdk()
   t.after(() => vite.close())
   const { trafficModel } = await vite.ssrLoadModule('/src/cannonball/models.ts')
   const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
-  const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
   const base = course.sections.find((section) => section.id === 'base')
-  function driveToHandover(from = base.start) {
+  const checkpoint = course.events.find((event) => event.kind === 'roadblock' && event.start >= base.start)
+  const cut = course.cuts.find((c) => c.at === marks.plantJunction)
+  function driveToHandover({ heat = 5, neuro = 2, beforeExit = 0, clear = true, expect = true } = {}) {
     let seed = 2
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    const run = createRun(course, 0, undefined, () => {}, { from, random })
+    const cues = []
+    const from = beforeExit ? marks.undersea[0] : checkpoint.end - 300
+    const run = createRun(course, 0, undefined, (cue) => cues.push(cue), { from, random })
+    const { view } = run
     const tick = () => {
-      run.view.heat = 5
+      if (view.s < checkpoint.end) {
+        view.heat = heat
+        view.stats.neuro = beforeExit + (view.s > marks.undersea[1] ? neuro : 0)
+        if (view.roadblock && checkpoint.end - view.s < 40) {
+          view.x = course.laneX((view.roadblock.lane + (clear ? 0 : 1)) % course.lanes)
+          run.car.lat = 0
+        }
+      } else view.heat = 5 // Cannot qualify retroactively.
       run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
     }
     const pursuers = () => run.cars.filter((car) => car.active && car.role === 'pursuit')
     run.begin()
+    if (beforeExit) {
+      // Cross the portal with earlier awards already on the counter.
+      view.s = marks.undersea[1] - 10
+      for (let i = 0; i < 200 && view.s <= marks.undersea[1]; i++) tick()
+      assert.ok(view.s > marks.undersea[1])
+      view.s = checkpoint.end - 300
+    }
     for (let i = 0; i < 1200 && run.ended < 0; i++) {
       const hounds = pursuers()
       assert.equal(run.tumblerIntro, null)
       tick()
       const army = pursuers().find((car) => car.tier === 2)
+      if (!expect && view.s > cut.s + 450 && !army) return
       if (!army) continue
+      assert.ok(expect && view.s > cut.s && !view.cut, 'dispatch only after qualifying and leaving the transition')
       assert.ok(hounds.length > 0)
       assert.equal(pursuers().length, 1)
       assert.equal(run.view.drone, null)
       // The reveal starts on deployment, and only its camera advances until control returns.
-      const { view } = run
       view.nitro = 1
       const snapshot = () => [view.clock, view.s, army.s, view.nitro, view.stats.tethers, view.popups.length, run.t]
       const before = snapshot()
@@ -242,13 +262,24 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
       for (let j = 0; j < 200 && run.tumblerIntro !== null; j++) tick()
       assert.equal(run.tumblerIntro, null)
       assert.deepEqual(snapshot(), before)
-      return { run, tick, army, hounds }
+      function jam() {
+        Object.assign(army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.8 })
+        view.target = -1 // A tetherable car would take priority over jamming.
+        view.nitro = 1
+        run.action()
+        assert.ok(army.jammed > 0)
+        assert.equal(army.threat, 0.4)
+      }
+      return { run, tick, army, hounds, cues, jam }
     }
-    assert.fail('no handover')
+    assert.fail(`unexpected end before handover at ${view.s} (${view.phase})`)
   }
 
+  driveToHandover({ heat: 4.5, expect: false })
+  driveToHandover({ neuro: 1, beforeExit: 3, expect: false })
+  driveToHandover({ clear: false, expect: false })
   const { run, tick, army, hounds } = driveToHandover()
-  // The army still uses police driving rules but must have its own renderable body.
+  // The army must have its own renderable body.
   const model = trafficModel(army)
   for (const hound of hounds) assert.notEqual(trafficModel(hound), model)
   const file = readFileSync(`dist/cannonball/${model}.glb`)
@@ -263,11 +294,15 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
   const rear = hounds[0]
   const { x, speed } = rear
   army.s = run.view.s - 220
+  tick()
+  assert.ok(army.active, 'the army stays in pursuit beyond the police escape distance')
+  const messages = new Set(run.view.feed)
+  army.s = run.view.s - 310
   for (let i = 0; i < 240; i++) {
     tick()
     assert.equal(run.tumblerIntro, null)
     assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
-    assert.ok(!run.view.feed.some((line) => line.side === 'army'), 'no pursuit orders after an immediate escape')
+    assert.ok(!run.view.feed.some((line) => line.side === 'army' && !messages.has(line)), 'no new pursuit orders after escape')
     if (i === 10) {
       assert.ok(rear.speed < speed && Math.abs(rear.x) > Math.abs(x))
       assert.equal(run.view.bust, 0)
@@ -275,21 +310,95 @@ test('Dark Tumbler takes over the pursuit once, even if HEAT stays high after an
   }
   assert.equal(run.view.phase, 'race')
 
+  function finish(run, unit) {
+    const { view } = run
+    for (const car of run.cars) if (car !== unit) car.active = false
+    Object.assign(view, { s: course.length - 1, speed: 60, x: 0, damage: 0 })
+    if (unit) unit.s = view.s - 60
+    for (let i = 0; i < 100 && !view.result; i++) run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
+    const result = view.result
+    assert.equal(result.reason, 'goal')
+    assert.equal(result.earned, result.sent + result.held + result.bonus)
+    return { ...result, ordinary: result.bonus - result.armyBonus - Math.floor(view.clock) }
+  }
+  const escaped = finish(run)
+
+  await t.test('jet announces each burst, cools down and can be interrupted by a jam', async () => {
+    const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
+    const { run, tick, army, cues, jam } = driveToHandover()
+    const { view } = run
+    function advance() {
+      for (const car of run.cars) if (car !== army) car.active = false
+      army.s = view.s - 110
+      tick()
+    }
+    advance()
+    assert.equal(army.jet.phase, 'warning')
+    const warned = run.t
+    const start = army.speed
+    for (let i = 0; i < 40 && army.jet.phase === 'warning'; i++) advance()
+    assert.ok(Math.abs(run.t - warned - tumbler.warning) <= 0.051)
+    assert.equal(army.jet.phase, 'firing')
+    for (let i = 0; i < 30; i++) advance()
+    assert.ok(army.speed > start)
+    const boosted = army.speed
+    for (let i = 0; i < 300 && army.jet.phase !== 'warning'; i++) advance()
+    assert.ok(army.speed < boosted)
+    assert.equal(army.jet.phase, 'warning')
+    assert.equal(cues.filter((cue) => cue === 'jet').length, 2)
+    assert.ok(Math.abs(run.t - warned - tumbler.interval) <= 0.051)
+    jam()
+    assert.equal(army.jet.phase, 'idle')
+  })
+
+  await t.test('armor shrugs off light vehicles and a jam turns a heavy collision into a takedown', async () => {
+    const { carSize } = await vite.ssrLoadModule('/src/cannonball/types.ts')
+    const { run, army, tick, jam } = driveToHandover()
+    const { view } = run
+    function ram(kind) {
+      for (const car of run.cars) if (car !== army) car.active = false
+      Object.assign(army, { s: view.s - 60, speed: 80 })
+      const car = run.cars.find((c) => !c.active && !c.withdrawing)
+      Object.assign(car, carSize[kind], { active: true, kind, role: 'traffic', s: army.s + 4, x: army.x, speed: 20 })
+      tick()
+      return car
+    }
+    const before = view.stats.takedowns
+    assert.equal(ram('sedan').role, 'down')
+    const light = army.speed
+    ram('truck')
+    const truck = army.speed
+    ram('armored')
+    assert.ok(army.speed < truck && truck < light)
+    assert.equal(army.role, 'pursuit')
+    assert.equal(view.stats.takedowns, before)
+    const afterImpact = army.speed
+    tick()
+    assert.ok(army.speed <= afterImpact, 'a heavy hit prevents an immediate return to full throttle')
+    jam()
+    ram('truck')
+    assert.equal(army.role, 'down')
+    assert.equal(view.stats.takedowns, before + 1)
+    const down = finish(run)
+    const pursuit = driveToHandover()
+    const chasing = finish(pursuit.run, pursuit.army)
+    const results = [chasing, escaped, down]
+    assert.ok(chasing.armyBonus > 0 && chasing.armyBonus < escaped.armyBonus && escaped.armyBonus < down.armyBonus)
+    assert.equal(new Set(results.map((r) => r.title)).size, results.length)
+    assert.equal(new Set(results.map((r) => r.ordinary)).size, 1, 'only the final outcome pays on top of the ordinary bonus')
+  })
+
   // A new run can deploy its own unit, and only that unit can make the arrest.
-  const checkpoint = course.events.find((event) => event.kind === 'roadblock' && event.start >= base.start)
-  const next = driveToHandover(checkpoint.end - 300)
+  const next = driveToHandover()
   assert.ok(next.army.s > checkpoint.end, 'do not dispatch behind a checkpoint the player already passed')
   const { view } = next.run
-  Object.assign(next.army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.8 })
-  view.target = -1 // A tetherable car would take priority over jamming.
-  view.nitro = 1
-  next.run.action()
-  assert.ok(next.army.jammed > 0)
+  next.jam()
   const jam = view.feed.at(-1)
   next.army.threat = 0.99
   next.tick()
   assert.equal(view.phase, 'busted')
   assert.equal(view.result.capturedBy, 'army')
+  assert.ok(!view.result.armyBonus)
   assert.equal(jam.side, view.result.capturedBy)
   assert.equal(view.feed.at(-1).side, view.result.capturedBy)
   assert.notEqual(jam.text, view.radio.text)
