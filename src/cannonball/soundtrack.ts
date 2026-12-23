@@ -14,28 +14,32 @@ const tracks = {
   final: { file: 'final.mp3', title: '館山港最終区間 – Final Stretch to Tateyama', from: 0 },
 }
 type Song = keyof typeof tracks
-type RaceSong = Exclude<Song, 'dawn' | 'run' | 'final'>
+type Cue = Song | 'tunnel'
+type RaceCue = Exclude<Cue, 'dawn' | 'run' | 'final'>
 
 const [entrance, exit] = marks.undersea
+// Play only the lead-in at the east portal. Keep the same buffer for the chorus at the west portal.
+const tunnel = { from: 50.68, until: 58.42 }
+const recording = (cue: Cue): Song => (cue === 'tunnel' ? 'midnight' : cue)
 
 /** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
-function advance(song: RaceSong, view: RunView): RaceSong {
-  if (song === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
-  // Keep the previous song under the tunnel filter. The car crossing the exit cues the chorus.
-  if (song === 'midnight' || view.s >= exit) return 'midnight'
-  if (song === 'limits' || view.limits) return 'limits'
-  return view.shinsei ? 'shinsei' : song
+function advance(cue: RaceCue, view: RunView): RaceCue {
+  if (cue === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
+  if (cue === 'midnight' || view.s >= exit) return 'midnight'
+  if (cue === 'tunnel' || view.s >= entrance) return 'tunnel'
+  if (cue === 'limits' || view.limits) return 'limits'
+  return view.shinsei ? 'shinsei' : cue
 }
 
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
-function preload(view: RunView, song: RaceSong): Song | undefined {
+function preload(view: RunView, cue: RaceCue): Song | undefined {
   if (view.phase === 'boarding' || view.phase === 'countdown') return 'ignition'
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
-  if (song === 'overdrive') return
-  if (song === 'midnight') return view.heat >= 4 ? 'overdrive' : undefined
+  if (cue === 'overdrive' || cue === 'tunnel') return
+  if (cue === 'midnight') return view.heat >= 4 ? 'overdrive' : undefined
   if (view.s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
     if (view.s >= event.start - ahead && view.s < event.start) return event.kind
@@ -51,8 +55,9 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   const failed = new Set<Song>()
   const players = new Set<Player>()
   // Keep progress separate from playback: the next track may still be loading or need a fallback.
-  let raceSong: RaceSong = 'ignition'
-  let current: Song | null = null
+  let raceCue: RaceCue = 'ignition'
+  let tunnelEnteredAt = 0
+  let current: Cue | null = null
   let live: Player | null = null
   let paused = false
   let resumeAt = 0
@@ -102,12 +107,13 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     live = null
   }
 
-  function start(song: Song, buffer: AudioBuffer, offset: number) {
+  function start(cue: Cue, buffer: AudioBuffer, offset: number) {
     const t = ctx.currentTime
-    if (offset >= buffer.duration) return
+    const end = cue === 'tunnel' ? Math.min(tunnel.until, buffer.duration) : buffer.duration
+    if (offset >= end) return
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.loop = song === 'run' || song === 'final'
+    source.loop = cue === 'run' || cue === 'final'
     if (source.loop) source.loopEnd = Math.min(buffer.duration, (64 * 240) / 174)
     const gain = ctx.createGain()
     source.connect(gain).connect(bus)
@@ -116,37 +122,51 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     players.add(player)
     source.onended = () => disconnect(player)
     gain.gain.setValueAtTime(0, t)
-    gain.gain.linearRampToValueAtTime(0.6, t + 0.06)
-    source.start(t, offset)
+    gain.gain.linearRampToValueAtTime(0.6, t + Math.min(0.06, (end - offset) / 2))
+    if (cue === 'tunnel') {
+      // onended clears the title, but leaves the cue selected through the silence.
+      const duration = end - offset
+      gain.gain.setTargetAtTime(0, t + Math.max(duration / 2, duration - 0.22), 0.045)
+      source.start(t, offset, duration)
+    } else source.start(t, offset)
   }
 
   function update(view: RunView) {
     if (paused) return
-    let target: Song | null = null
+    let target: Cue | null = null
     if (view.phase === 'race') {
-      raceSong = advance(raceSong, view)
-      const finalStretch = raceSong === 'midnight' || raceSong === 'overdrive'
-      target = failed.has(raceSong) ? (finalStretch ? 'final' : 'run') : raceSong
+      const cue = advance(raceCue, view)
+      if (cue === 'tunnel' && raceCue !== cue) tunnelEnteredAt = view.elapsed
+      raceCue = cue
+      target = cue
+      if (cue !== 'tunnel' && failed.has(cue)) target = cue === 'midnight' || cue === 'overdrive' ? 'final' : 'run'
     } else if (view.phase === 'goal' && !failed.has('dawn')) {
       target = 'dawn'
     }
-    const next = preload(view, raceSong)
+    const next = preload(view, raceCue)
+    const wanted = target && recording(target)
+    const playing = live && current && recording(current)
     for (const song of cache.keys()) {
-      if (song === target || song === next || (live && song === current)) continue
+      if (song === wanted || song === next || song === playing) continue
       cache.delete(song)
     }
     if (next) prepare(next)
-    if (!target) {
+    if (!target || !wanted) {
       fade(0.25)
       current = null
       return
     }
     if (target === current) return
-    const buffer = prepare(target)
-    if (!buffer && view.phase === 'race') return
+    const buffer = prepare(wanted)
+    if (!buffer && view.phase === 'race' && target !== 'tunnel') return
     fade(target === 'dawn' ? 0.6 : 0.12)
     if (!buffer) return
     current = target
+    if (target === 'tunnel') {
+      // If decoding was late, count the time already spent in the tunnel, excluding pauses.
+      start(target, buffer, tunnel.from + (view.elapsed - tunnelEnteredAt))
+      return
+    }
     const grade = view.result?.grade
     const chorus = target === 'dawn' && (grade === 'NEURO' || grade === 'S')
     start(target, buffer, chorus ? tracks.dawn.chorus : tracks[target].from)
@@ -160,7 +180,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
       if (live?.source.loop) resumeAt %= live.source.loopEnd
       stopAll()
     } else if (current && resumeAt >= 0) {
-      const buffer = cache.get(current)?.buffer
+      const buffer = cache.get(recording(current))?.buffer
       if (buffer) start(current, buffer, resumeAt)
     }
   }
@@ -175,7 +195,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     hold,
     dispose,
     get title() {
-      return live && current ? tracks[current].title : undefined
+      return live && current ? tracks[recording(current)].title : undefined
     },
   }
 }

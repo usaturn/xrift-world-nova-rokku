@@ -4,13 +4,22 @@
 // The route follows the wide-area map (routeGeo.ts): the city link road, the Midnight Road along the lake and the
 // river, the Boso trunk road (entered at the branch before the Fesslar main gate), Temple Float, the Tateyama undersea
 // tunnel under the harbour inlet, the army base and the hydrogen plant branch, then the airport. The course is driven
-// at real size, 16.5 km, while the drawn road is about 106 km on the map's scale: five cuts between stretches (cutPlan)
+// at real size, 17.1 km, while the drawn road is about 106 km on the map's scale: five cuts between stretches (cutPlan)
 // join up what the course leaves out, so the told distance (mapDistance) jumps there and ends on the map's length.
 import { Color } from 'three'
 import { metresPerUnit, roadArcs } from './routeGeo'
 import type { Checkpoint, Course, CourseEvent, Cut, GuideSign, Look, RoadFrame, Section, SectionId, SpurPoint } from './types'
 
-export const length = 16500
+// Measure the harbour and the rest of the course from the west portal, so the tunnel can grow independently.
+const tunnelIn = 9870,
+  tunnelApproach = tunnelIn - 620,
+  tunnelOut = tunnelIn + 1240,
+  baseStart = tunnelOut + 1590,
+  baseFrom = baseStart + 150,
+  baseTo = baseFrom + 1000
+export const length = baseStart + 4400
+const airportStart = length - 1050
+
 /** Sampled before the start and after the goal so the garage and the run-out have road under them */
 export const PRE = 320,
   POST = 560
@@ -34,15 +43,6 @@ export const road = {
   right: 26.6,
 }
 
-// The bay approach, harbour and coast below the base each carry another 1.4 km of driving.
-// Keep both portals, the military zone and the airport together with their scenery and events.
-const tunnelIn = 9870,
-  tunnelApproach = tunnelIn - 620,
-  tunnelOut = tunnelIn + 640,
-  baseStart = 12100,
-  baseFrom = baseStart + 150,
-  baseTo = baseFrom + 1000,
-  airportStart = length - 1050
 const look = (background: string, fog: string, density: number, accent: string): Look => ({ background, fog, density, accent })
 export const sections: Section[] = [
   { id: 'kisara', name: '木更タタラ街', caption: 'KISARA TATARA', start: 0, end: 1666, rank: 'red', look: look('#07040f', '#2a1240', 0.0045, '#ff3fb4') },
@@ -61,11 +61,11 @@ export const checkpoints: Checkpoint[] = [
   { s: 4950, bonus: 41 },
   // Allow for slowdowns in traffic: about 48 m/s to the next gate or the finish.
   { s: 7100, bonus: 38 },
-  { s: 8900, bonus: 47 },
-  { s: 11150, bonus: 27 },
-  { s: 12450, bonus: 31 },
-  { s: 13950, bonus: 24 },
-  { s: 15100, bonus: 30 },
+  { s: 8900, bonus: 60 },
+  { s: tunnelOut + 640, bonus: 27 },
+  { s: baseStart + 350, bonus: 31 },
+  { s: baseTo + 700, bonus: 24 },
+  { s: airportStart - 350, bonus: 30 },
 ]
 
 /** Scripted stretches, sorted by start */
@@ -91,7 +91,7 @@ export const events: CourseEvent[] = [
 
 /** The gate branch: a link road that leaves the leftmost lane, climbs over the road and lands on the right */
 const junction = 5282,
-  plantJunction = 15194
+  plantJunction = airportStart - 256
 /** [s, x, up] relative to a branch at s = j (x = road.left at the start; see road.ts spur()) */
 const link = (j: number): SpurPoint[] => [
   [j - 160, road.left, 0],
@@ -198,7 +198,11 @@ function km(d: number) {
 }
 const told = mapDistance
 const gateExit = marks.gateSpur[0][0],
-  plantExit = marks.plantSpur[0][0]
+  plantExit = marks.plantSpur[0][0],
+  goalSign = length - 650
+function plantSign(at: number): GuideSign {
+  return { at, rows: [['水素プラント', km(told(plantExit) - told(at))], ['房総南国際空港', km(mapLength - told(at))]] }
+}
 /** Overhead guide boards and what they say (one atlas tile each). Branch distances count from the link road */
 export const guideSigns: GuideSign[] = [
   { at: 260, rows: [['公国正門', km(told(gateExit) - told(260))], ['房総南国際空港', km(mapLength - told(260))]] },
@@ -206,10 +210,10 @@ export const guideSigns: GuideSign[] = [
   { at: gateExit - 230, rows: [['公国正門', km(told(gateExit) - told(gateExit - 230))], ['房総南国際空港', km(mapLength - told(gateExit - 230))]], exit: 'left' },
   { at: 6600, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(6600))], ['房総南国際空港', km(mapLength - told(6600))]] },
   { at: 9600, rows: [['館山海底トンネル', km(told(tunnelIn) - told(9600))], ['房総南国際空港', km(mapLength - told(9600))]] },
-  { at: 11650, rows: [['水素プラント', km(told(plantExit) - told(11650))], ['房総南国際空港', km(mapLength - told(11650))]] },
-  { at: 13650, rows: [['水素プラント', km(told(plantExit) - told(13650))], ['房総南国際空港', km(mapLength - told(13650))]] },
-  { at: plantExit - 170, rows: [['水素プラント', km(told(plantExit) - told(plantExit - 170))], ['房総南国際空港', km(mapLength - told(plantExit - 170))]], exit: 'left' },
-  { at: 15850, rows: [['空港 ゴール', km(mapLength - told(15850))]] },
+  plantSign(baseStart - 450),
+  plantSign(baseTo + 400),
+  { ...plantSign(plantExit - 170), exit: 'left' },
+  { at: goalSign, rows: [['空港 ゴール', km(mapLength - told(goalSign))]] },
 ]
 /** Where the median lamps must leave room for gantries */
 export const gantries = [40, ...guideSigns.map((g) => g.at), ...events.filter((e) => e.kind === 'roadblock').map((e) => e.end)]
@@ -245,15 +249,15 @@ const heading: [number, number][] = [
   [8340, 127], // follow the headland before turning back towards the bay
   [9400, 113.5],
   [tunnelOut, 113.5], // straight through the sea surface cutout
-  [11200, 128],
-  [11800, 118],
-  [12500, 131],
-  [12800, 141],
+  [baseStart - 900, 128],
+  [baseStart - 300, 118],
+  [baseStart + 400, 131],
+  [baseStart + 700, 141],
   [baseTo, 181], // south past the base
-  [14100, 158], // round the inlet towards the plant
-  [15200, 176],
-  [15550, 148],
-  [16250, 145.5],
+  [baseTo + 850, 158], // round the inlet towards the plant
+  [airportStart - 250, 176],
+  [airportStart + 100, 148],
+  [length - 250, 145.5],
   [length + POST, 144], // the airport, then the run-out to the terminal
 ]
 
@@ -277,11 +281,11 @@ const height: [number, number][] = [
   [tunnelIn + 280, -11.5],
   [tunnelOut - 280, -11.5],
   [tunnelOut + 120, 2],
-  [12400, 2],
-  [13000, 3.5],
-  [14100, 8],
-  [15200, 3],
-  [15700, 2],
+  [baseStart + 300, 2],
+  [baseStart + 900, 3.5],
+  [baseTo + 850, 8],
+  [airportStart - 250, 3],
+  [airportStart + 250, 2],
   [length + POST, 2],
 ]
 
