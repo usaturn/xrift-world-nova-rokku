@@ -57,23 +57,25 @@ export function posterLayout(portrait: boolean, showMenu: boolean) {
       }
   if (!showMenu) return { ...base, menu: undefined }
 
-  // KAZE has dedicated controls. Keep both choices directly above START, even on narrow screens.
-  const route = { x: 500, y: 260, w: 600, h: 44 }
+  // Keep the star band above START, separate from the route and the extra KAZE controls.
   return portrait
     ? {
         ...base,
-        logo: { x: 500, y: 118, w: 600, h: 136 },
-        strip: route,
-        band: route,
+        logo: { x: 500, y: 118, w: 600, h: 120 },
+        strip: { x: 500, y: 240, w: 600, h: 44 },
+        band: { x: 500, y: 390, w: 600, h: 50 },
+        start: { ...base.start, y: 448 },
+        howto: { ...base.howto, y: 448 },
+        line: { ...base.line, y: 534 },
         menu: {
-          modes: { x: 500, y: 314, w: 292, h: 102 },
-          orders: { x: 808, y: 314, w: 292, h: 102 },
-          garage: { x: 500, y: 558, w: 192, h: 70 },
-          collection: { x: 704, y: 558, w: 192, h: 70 },
-          ranking: { x: 908, y: 558, w: 192, h: 70 },
+          modes: { x: 500, y: 296, w: 292, h: 86 },
+          orders: { x: 808, y: 296, w: 292, h: 86 },
+          garage: { x: 500, y: 578, w: 192, h: 70 },
+          collection: { x: 704, y: 578, w: 192, h: 70 },
+          ranking: { x: 908, y: 578, w: 192, h: 70 },
         },
-        history: { x: 500, y: 640, w: 600, h: 158 },
-        wallet: { x: 500, y: 810, w: 600, h: 54 },
+        history: { x: 500, y: 656, w: 600, h: 152 },
+        wallet: { x: 500, y: 816, w: 600, h: 54 },
       }
     : {
         ...base,
