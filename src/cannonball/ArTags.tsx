@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { actionButton, blink, boxFor, canvasSize, cyan, escortColor, gold, green, hash, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
+import { actionButton, amber, blink, boxFor, canvasSize, cyan, escortColor, gold, green, hash, isTransport, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
@@ -204,14 +204,15 @@ function hide<T extends Mesh | Points>(object: T, order: number) {
 /** Keep nearby hazards marked even from behind or when there is no cash to take. */
 const persistent = (car: Car) =>
   car.kind === 'police' || car.paint === 'escort' || (!!car.gang && car.role === 'limits') || (!!car.crew && car.role === 'shinsei')
-const special = (car: Car) => car.kind === 'armored' || car.role === 'jackpot' || car.role === 'gold' || car.role === 'rival'
+const special = (car: Car) => car.role === 'gold' || car.role === 'rival'
 /** Height of the car's wheels above the road: tankers climb the plant link road over it (drawn so by Traffic.tsx) */
 const liftOf = (car: Car) => (car as Vehicle).lift ?? 0
 
-/** Smaller = shown first: locked, nearby hazards, transports / gold / rivals, high value, then nearest */
+/** Smaller = shown first: locked, loaded transports, nearby hazards, gold / rivals, high value, then nearest */
 function priority(car: Car, view: RunView) {
   const near = Math.abs(car.s - view.s) / 1000
   if (car.locked || car.id === view.target) return near
+  if (isTransport(car) && car.cash > 0) return 0.5 + near
   if (persistent(car)) return 1 + near
   if (special(car)) return 2 + near
   if (car.scan >= 1 && car.cash >= 6) return 3 + near
@@ -219,6 +220,7 @@ function priority(car: Car, view: RunView) {
 }
 
 function bracketColor(car: Car) {
+  if (isTransport(car) && car.cash > 0) return amber
   if (car.crew) return riderColor(car)
   if (car.gang) return car.gang === 'head' ? gild : acid
   if (car.kind === 'police' || car.role === 'rival') return red
@@ -437,7 +439,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         const keep = persistent(car)
         if (ds < (locked ? -12 : keep ? -60 : 8) || ds > 180) continue
         // Scanned cars that turn out empty show EMPTY for 0.8 s, then drop out.
-        if (car.scan >= 1 && car.cash <= 0 && !keep && !locked) {
+        if ((car.scan >= 1 || isTransport(car)) && car.cash <= 0 && !keep && !locked) {
           const since = empty.get(car.id) ?? t
           empty.set(car.id, since)
           if (t - since > 0.8) continue
@@ -472,6 +474,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       const dist = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z)
       const police = car.kind === 'police'
       const escort = escortColor(car)
+      const transport = isTransport(car) && car.cash > 0
       const fade = layer * Math.min(1, Math.max(0, (dist - 3) / 4))
       const m = board.bracket
       const u = m.material.uniforms
@@ -490,13 +493,18 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       u.alpha.value = fade
       ;(u.color.value as Color).set(escort ?? bracketColor(car))
 
-      // Width keeps the board at a similar size on screen; it floats 1.6 m above the roof.
-      const width = escort ? Math.min(4.8, Math.max(1.45, dist * 0.16)) : Math.min(6.5, Math.max(1.2, dist * 0.06))
+      // Lift the transport nameplate clear of both escort tags, even when the convoy is far down the road.
+      const width = transport
+        ? Math.min(22, dist * 0.22)
+        : escort
+          ? Math.min(4.8, Math.max(1.45, dist * 0.16))
+          : Math.min(6.5, Math.max(1.2, dist * 0.06))
       const lw = width * tall
       const lh = (lw * tagH) / tagW
       const l = board.label
+      l.renderOrder = locked ? 1062 : transport ? 1061 : 1060
       l.visible = fade > 0.01 && dist > 2
-      l.position.set(p.x, p.y + body.height + Math.max(1.6, 0.3 + lh / 2), p.z)
+      l.position.set(p.x, p.y + body.height + Math.max(1.6, transport ? lh * 0.72 : 0.3 + lh / 2), p.z)
       l.quaternion.copy(face)
       l.scale.set(lw, lh, 1)
       l.material.opacity = fade
@@ -512,7 +520,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         car.role,
         car.tier,
         escort ? '' : Math.floor(car.scan * 8),
-        car.scan >= 1 || police || special(car) ? car.cash : -1,
+        car.scan >= 1 || police || transport || special(car) ? car.cash : -1,
         car.full,
         note,
         police ? Math.floor(car.threat * 8) + (blink(t, 2 + car.threat * 3) ? 'a' : 'b') : '',

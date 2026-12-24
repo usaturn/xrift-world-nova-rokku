@@ -130,7 +130,7 @@ export const tuning = {
   damageSlow: 0.15,
   /** Every hit is scaled by this: the body wore out too fast at 1 */
   damageScale: 0.5,
-  /** Body repaired at a DAK gate: `amount` for a transfer of `standard` C (× payoutScale), in proportion, at most `max`.
+  /** Body repaired at a Ghost Gate: `amount` for a transfer of `standard` C (× payoutScale), in proportion, at most `max`.
    *  Nothing is repaired when nothing is held */
   dakRepair: { standard: 40, amount: 0.4, max: 1 },
   countdown: 3,
@@ -360,7 +360,7 @@ const zones: Record<SectionId, Zone> = {
   airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
 }
 
-/** Body repaired at a DAK gate for `held` C transferred: proportional, capped by the damage and `dakRepair.max`; 0 if nothing is held */
+/** Body repaired at a Ghost Gate for `held` C transferred: proportional, capped by the damage and `dakRepair.max`; 0 if nothing is held */
 export function dakRepairFor(held: number, damage: number) {
   if (held <= 0) return 0
   const { standard, amount, max } = tuning.dakRepair
@@ -2386,7 +2386,7 @@ export function createRun(
       const openX = course.laneX(event.lane)
       if (view.s >= line) {
         event.state = 2
-        // This run's cash includes DAK transfers. Check before the checkpoint pays out or raises HEAT.
+        // This run's cash includes Ghost Gate transfers. Check before the checkpoint pays out or raises HEAT.
         if (!duel && line === marks.base[1] && view.cash >= tumbler.minCash && view.heat >= 5) {
           armyPending = true
           chatter('armyClearance')
@@ -3641,7 +3641,7 @@ export function createRun(
         if (line) chatter(line)
       }
     }
-    // DAK gates: more time, bank the held cash, patch the car.
+    // Ghost Gates: more time, bank the held cash, patch the car.
     while (view.next < checkpoints.length && view.s >= checkpoints[view.next].s) {
       const checkpoint = checkpoints[view.next]
       if (view.clock < 5) {
@@ -3651,7 +3651,7 @@ export function createRun(
         chatter('dakClose')
       }
       view.clock += checkpoint.bonus
-      popup('checkpoint', `DAK ${view.next + 1}  +${checkpoint.bonus}s`, timer.gate())
+      popup('checkpoint', `GATE ${view.next + 1}  +${checkpoint.bonus}s`, timer.gate())
       const held = view.cash - view.sent
       const defer = view.x >= 0
       holds = defer ? holds + 1 : 0
@@ -3663,10 +3663,10 @@ export function createRun(
         view.sent = view.cash
         view.damage -= repair
         const percent = Math.round(repair * 100)
-        popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `DAK TRANSFER  修理 +${percent}%` : 'DAK TRANSFER')
+        popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `GHOST GATE  修理 +${percent}%` : 'GHOST GATE')
         chatter('dak')
       } else chatter('dakTime')
-      gainNitro(0.1, 'DAK通過')
+      gainNitro(0.1, 'ゲート通過')
       emit('checkpoint')
       view.next++
     }

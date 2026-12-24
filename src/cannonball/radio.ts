@@ -2,7 +2,7 @@
 // speaks, for which side, and the lines. All lines are written for this game; none are taken from the sourcebooks.
 // At most 24 characters per line. run.ts decides when a key speaks (chatter) and keeps the queue.
 import type { CannonballMode } from '../stars'
-import { darkTumbler, type SectionId, type Side } from './types'
+import { darkTumbler, ghostGate, type SectionId, type Side } from './types'
 
 export type Speaker = { name: string; side: Side }
 
@@ -173,7 +173,7 @@ export const chats = {
   shinseiQueenGone: { who: queen, lines: ['つまらない。房総の道で待ってるわ'] },
   shinseiBreach: { who: destruct, lines: ['抜けた! 狂走會の壁を突破だ'] },
   shinseiSmashed: { who: destruct, lines: ['狂走會を全員転がしたか。今夜は荒れるぞ'] },
-  shinseiWrecked: { who: tuner, lines: ['車がボコボコだ。DAK まで持たせろ'] },
+  shinseiWrecked: { who: tuner, lines: [`車がボコボコだ。${ghostGate}まで持たせろ`] },
   shinseiGone: { who: destruct, lines: ['連中、引き上げていく。命拾いしたな'] },
   oniApproach: { who: oni, lines: ['今夜この道は狂走會が貸し切った', '…来たか。道は空けん'] },
   oniRolling: { who: oni, lines: ['囲め。速さはいらん、壊せ', '一台も通すな'] },

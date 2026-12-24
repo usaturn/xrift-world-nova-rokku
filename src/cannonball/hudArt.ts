@@ -545,7 +545,7 @@ function star(c: Pen, x: number, y: number, r: number, fill: number, color: stri
   }
 }
 
-/** Section number and name, the security rank chip, and the distance to the next DAK */
+/** Section number and name, the security rank chip, and the distance to the next Ghost Gate */
 function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Course) {
   const accent = accentOf(view)
   const sections = course.sections
@@ -566,7 +566,7 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   const cps = course.checkpoints ?? []
   const next = view.next ?? 0
   const cp = cps[next]
-  const label = cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
+  const label = cp ? 'GATE ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
   shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
 }
 
@@ -580,7 +580,7 @@ function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: st
     c.save()
     c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
     if (extend.sub) shine(c, extend.sub, cx, y + size * 1.5 + 23, 19, white, 'center', 236, 6)
-    shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', undefined, 14, true)
+    shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', 236, 14, true)
     c.restore()
   }
 }
@@ -1109,7 +1109,8 @@ function collectWarnings(view: RunView) {
     rows.push([labels[jet.phase], '鳴雷', 3])
   } else if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
   const gate = view.checkpoint - view.s
-  if (gate > 0 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'DAK ' + distance(gate), 2])
+  // Up close the arch itself shows both choices. Leave its name and time bonus unobstructed.
+  if (gate > 22 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'GATE ' + distance(gate), 2])
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
@@ -1188,7 +1189,7 @@ function bannerAge(view: RunView, memo: Memo, t: number) {
 
 /**
  * Section banner, one compact line: the section number, the name with its caption under it, the rank chip and the
- * DAK bonus beside it, on a see-through band. Glitches in, an accent underline grows, then it wipes away.
+ * Ghost Gate bonus beside it, on a see-through band. Glitches in, an accent underline grows, then it wipes away.
  * `size` is the name's height; the whole line shrinks to fit `width`.
  */
 function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, course: Course, memo: Memo, t: number, size: number) {
@@ -1199,13 +1200,13 @@ function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, co
   const number = course.fessler && inCity(view.s) ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
   const rank = view.section.rank
   const cp = (course.checkpoints ?? [])[view.next ?? 0]
-  const dak = cp ? 'DAK +' + cp.bonus + 's' : ''
+  const gateBonus = cp ? 'GATE +' + cp.bonus + 's' : ''
   // Measure at `size`, then scale the line down to the width.
   const small = (s: number) => Math.max(12, s * 0.44)
   setFont(c, size)
   const nameW0 = c.measureText(view.section.name).width
   setFont(c, small(size))
-  const sideW0 = Math.max(c.measureText(number).width, rank ? size * 2.3 : 0, c.measureText(dak).width)
+  const sideW0 = Math.max(c.measureText(number).width, rank ? size * 2.3 : 0, c.measureText(gateBonus).width)
   const total0 = nameW0 + 2 * (sideW0 + size * 0.7) + size
   const s = size * Math.min(1, width / total0)
   const k = s / size
@@ -1239,7 +1240,7 @@ function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, co
       frame(c, rx, cy - s * 0.62, s * 2.3, sub * 1.45, color, 5, color + '38')
       write(c, rankNames[rank], rx + s * 1.15, cy - s * 0.62 + sub * 0.72, sub * 0.95, color, 'center', s * 2.1)
     }
-    if (dak) halo(c, () => write(c, dak, rx, cy + s * (rank ? 0.42 : -0.12), sub, green, 'left'))
+    if (gateBonus) halo(c, () => write(c, gateBonus, rx, cy + s * (rank ? 0.42 : -0.12), sub, green, 'left'))
   }
   c.save()
   c.beginPath()
@@ -1591,7 +1592,7 @@ function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
   line(['区間', '今回', '自己ベスト', '差（秒）'], 3.3, steel)
   times.sectors.forEach((ms, i) => {
     const best = previous?.sectors[i]
-    line([i === times.gates.length ? 'GOAL' : 'DAK ' + (i + 1), raceTime(ms), raceTime(best ?? ms), best ? delta(ms - best) : '初回'],
+    line([i === times.gates.length ? 'GOAL' : 'GATE ' + (i + 1), raceTime(ms), raceTime(best ?? ms), best ? delta(ms - best) : '初回'],
       4.4 + i, best && ms > best ? white : green)
   })
   write(c, '◀ 左操作で精算へ', mid, y + h - row * 2.1, row * 0.5, amber, 'center')
@@ -1796,7 +1797,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       if (banner(c, w / 2, y + 24, w - 32, view, course, memo, t, 28)) return
       const cp = (course.checkpoints ?? [])[view.next ?? 0]
       write(c, view.section.name, 20, y + 15, 17, white, 'left', w * 0.5)
-      write(c, cp ? 'DAK ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 20, y + 15, 16, cp ? green : magenta, 'right')
+      write(c, cp ? 'GATE ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 20, y + 15, 16, cp ? green : magenta, 'right')
     })
     y += 60
     const mapH = Math.min(200, h / 2 - 40 - y)
@@ -2215,6 +2216,29 @@ export function escortColor(car: Car) {
   return car.role === 'pursuit' ? red : '#ffe532'
 }
 
+export function isTransport(car: Car) {
+  return car.kind === 'armored' || car.role === 'jackpot'
+}
+
+/** A solid nameplate stands out among the outline-only escorts. Leave the upper strip for lock and tether hints. */
+function transportTag(c: Pen, car: Car, accent: string) {
+  frame(c, 8, 46, tagW - 16, 63, accent, 10, ink)
+  chamfer(c, 10, 48, tagW - 20, 36, 9)
+  c.fillStyle = amber
+  c.fill()
+  write(c, '紅蓮の輸送車', tagW / 2, 68, 34, ink, 'center', tagW - 36)
+  cells(c, 18, 90, 146, 13, car.full ? car.cash / car.full : 1, 10, amber, '#ffb34044')
+  write(c, car.cash + ' C', tagW - 20, 97, 24, white, 'right', 68)
+  // The tip points down to the roof and follows the colour of the lock.
+  c.beginPath()
+  c.moveTo(tagW / 2 - 26, 109)
+  c.lineTo(tagW / 2 + 26, 109)
+  c.lineTo(tagW / 2, 126)
+  c.closePath()
+  c.fillStyle = accent
+  c.fill()
+}
+
 /**
  * One tag board (256×128): scanning, the cash on board, police names and threat, the armored transport.
  * The upper strip carries a popup raised at this car, or else the lock note ('LOCK 48m' or the tether button).
@@ -2224,27 +2248,25 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, tagW, tagH)
   const police = car.kind === 'police'
-  const scanned = car.scan >= 1
+  const scanned = car.scan >= 1 || isTransport(car)
   const practice = car.role === 'tutorial'
-  const transport = car.kind === 'armored' || car.role === 'jackpot'
+  const transport = isTransport(car) && car.cash > 0
   const gold2 = car.role === 'gold'
   const rival = car.role === 'rival'
   const escort = escortColor(car)
   const accent =
     escort ?? (police ? red : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan)
   const top = 52
-  frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
-  if (escort) {
+  if (!transport) frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
+  if (transport) {
+    transportTag(c, car, accent)
+  } else if (escort) {
     write(c, '紅蓮 ESCORT', tagW / 2, top + 33, 34, escort, 'center', tagW - 40)
   } else if (police) {
     const on = blink(t, 2 + car.threat * 3)
     write(c, car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
     write(c, 'THREAT', 20, top + 46, 13, red)
     cells(c, 80, top + 38, tagW - 110, 14, car.threat, 8, on ? red : '#ff3156aa', '#ff315622')
-  } else if (transport) {
-    write(c, '紅蓮 TRANSPORT', 20, top + 18, 16, amber, 'left', tagW - 40)
-    write(c, car.cash + ' C', tagW - 22, top + 46, 22, gold, 'right')
-    cells(c, 20, top + 40, tagW - 110, 12, car.full ? car.cash / car.full : 1, 10, amber, '#ffb34022')
   } else if (!scanned) {
     write(c, 'SCAN', 20, top + 22, 20, cyan)
     cells(c, 84, top + 14, tagW - 114, 16, car.scan, 8, cyan, '#3ef4ff22')

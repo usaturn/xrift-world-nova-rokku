@@ -178,7 +178,7 @@ async function worldServer(local = {}, options = {}) {
   })
 }
 
-test('each Cannonball DAK grants enough time to cruise to the next gate or the finish', async (t) => {
+test('each Ghost Gate grants enough time to cruise to the next gate or the finish', async (t) => {
   const vite = await worldServer()
   t.after(() => vite.close())
   const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
@@ -194,7 +194,7 @@ test('each Cannonball DAK grants enough time to cruise to the next gate or the f
     assert.equal(view.next, i + 1)
     const awarded = view.clock + view.elapsed - before
     const to = course.checkpoints[i + 1]?.s ?? course.length
-    assert.ok(awarded * tuning.cruise >= to - gate.s, `DAK at ${gate.s} leaves a shortfall before ${to}`)
+    assert.ok(awarded * tuning.cruise >= to - gate.s, `Ghost Gate at ${gate.s} leaves a shortfall before ${to}`)
   }
 })
 
@@ -284,7 +284,7 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   assert.deepEqual(shop.controls.scores, scores)
 })
 
-test('Cannonball keeps an empty escort visible and changes its AR color when the transport is tethered', async (t) => {
+async function convoyTags(t) {
   const { createElement: h } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
   extend(await import('three'))
@@ -298,7 +298,7 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
     await vite.close()
   })
   const { ArTags } = await vite.ssrLoadModule('/src/cannonball/ArTags.tsx')
-  const { arLayer } = await vite.ssrLoadModule('/src/cannonball/types.ts')
+  const { arLayer, roadPoint } = await vite.ssrLoadModule('/src/cannonball/types.ts')
   const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
   const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
   const from = course.events.find((event) => event.kind === 'convoy').start
@@ -308,11 +308,6 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
     run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
   const guard = run.cars.find((car) => car.active && car.role === 'escort')
   const transport = run.cars[guard.ward]
-  Object.assign(run.view, { s: transport.s - 24, x: guard.x, target: transport.id })
-  guard.scan = 1
-  // Compare with an ordinary sedan at the same distance after both scans finish.
-  const empty = { ...guard, id: run.cars.length, role: 'traffic', paint: 'plain', x: transport.x }
-  const view = { ...run.view, cars: [guard, empty] }
   const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
   await root.configure({
     size: { width: 1280, height: 720, top: 0, left: 0 },
@@ -320,7 +315,43 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
     gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
   })
   globalThis.document = { createElement: () => createCanvas(1, 1) }
-  const { scene, advance } = root.render(h(ArTags, { view })).getState()
+  const render = (view) => root.render(h(ArTags, { view })).getState()
+  return { run, guard, transport, arLayer, roadPoint, course, render }
+}
+
+test('Cannonball lifts a loaded transport tag clear of the escort on approach and drops the emphasis when empty', async (t) => {
+  const { run, guard, transport, roadPoint, course, render } = await convoyTags(t)
+  const view = { ...run.view, s: transport.s - 100, cars: [guard, transport] }
+  const { scene, camera, advance } = render(view)
+  const frame = {}
+  roadPoint(course, view.s, view.x, 1.2, frame, camera.position)
+  camera.rotation.y = frame.yaw
+  camera.updateMatrixWorld()
+  advance(0)
+  const tags = []
+  scene.traverseVisible((node) => {
+    if (node.material?.map?.isCanvasTexture) tags.push(node)
+  })
+  assert.equal(tags.length, view.cars.length)
+  // The escort trails the transport. Compare their projected edges in the driver's view.
+  const distance = (tag) => camera.position.distanceTo(tag.position)
+  const [near, far] = tags.sort((a, b) => distance(a) - distance(b))
+  const edge = (tag, side) => tag.position.clone().setY(tag.position.y + side * tag.scale.y / 2).project(camera).y
+  assert.ok(edge(far, -1) > edge(near, 1) && edge(far, 1) < 1)
+  const loadedWidth = far.scale.x
+  transport.cash = 0
+  advance(0.2)
+  assert.ok(far.scale.x < loadedWidth)
+})
+
+test('Cannonball keeps an empty escort visible and changes its AR color when the transport is tethered', async (t) => {
+  const { run, guard, transport, arLayer, render } = await convoyTags(t)
+  Object.assign(run.view, { s: transport.s - 24, x: guard.x, target: transport.id })
+  guard.scan = 1
+  // Compare with an ordinary sedan at the same distance after both scans finish.
+  const empty = { ...guard, id: run.cars.length, role: 'traffic', paint: 'plain', x: transport.x }
+  const view = { ...run.view, cars: [guard, empty] }
+  const { scene, advance } = render(view)
   function frames(at) {
     advance(at)
     const colors = []
@@ -622,6 +653,7 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   const lead = await step({ s: entrance })
   const leadTitle = music.title
   assert.ok(leadTitle && leadTitle !== gangTitle)
+  assert.equal(music.midnightBeat, undefined, 'the lead-in uses the same recording without the exit lights')
   assert.ok(lead.duration > 0 && lead.duration < (exit - entrance) / boostTop('escape'), 'even a nitro run has a quiet stretch')
   assert.equal(await step({ s: entrance - 1 }), lead, 'a nudge out of the tunnel does not rewind the music')
   ctx.currentTime += 2
@@ -646,6 +678,7 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   const theme = await step({ s: exit, heat: 5, limits: { phase: 'toll' } })
   const themeTitle = music.title
   assert.equal(themeTitle, leadTitle)
+  assert.ok(music.midnightBeat < 0, 'the lights build up before the first downbeat')
   assert.equal(theme.source.buffer, lead.source.buffer, 'both parts are from the same recording')
   assert.ok(theme.offset >= lead.offset + lead.duration && theme.duration === undefined)
   assert.equal(await step({ s: exit - 1, limits: null }), theme, 'being pushed back across the portal cannot rewind the score')
@@ -654,9 +687,18 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   assert.equal(await step({ cars: [car] }), theme)
   const airport = course.sections.find((section) => section.id === 'airport')
   assert.equal(await step({ s: airport.start }), theme, 'entering the airport keeps the same source playing')
-  ctx.currentTime += 7
+  ctx.currentTime += 1
+  const beat = music.midnightBeat
+  assert.ok(beat > 0, 'the audio clock drives the light show even when the car stands still')
+  music.hold(true)
+  ctx.currentTime += 30
+  assert.equal(music.midnightBeat, undefined)
+  music.hold(false)
+  assert.ok(Math.abs(music.midnightBeat - beat) < 1e-6, 'pause must not restart or skip the light show')
+  ctx.currentTime += 6
   car.tier = 2
   const pursuit = await step()
+  assert.equal(music.midnightBeat, undefined, 'the light show ends on a cue change')
   const pursuitTitle = music.title
   assert.ok(pursuitTitle && pursuitTitle !== themeTitle)
   assert.notEqual(pursuit.source.buffer, theme.source.buffer)
@@ -700,9 +742,11 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   delayed.update({ ...inside, s: exit - 1, elapsed: lead.duration + 1 })
   assert.equal(starts.at(-1), goal, 'a late download cannot break the silence')
   assert.equal(delayed.title, undefined)
+  assert.equal(delayed.midnightBeat, undefined)
   delayed.update({ ...inside, s: exit, elapsed: lead.duration + 2 })
   assert.equal(starts.at(-1).offset, theme.offset)
   assert.equal(delayed.title, themeTitle)
+  assert.ok(delayed.midnightBeat < 0)
   delayed.dispose()
 
   // The unlocked opening is preloaded during countdown, audible on GO, and replaced by the same crew cue.

@@ -54,7 +54,7 @@ export const sections: Section[] = [
   { id: 'airport', name: '房総南国際空港', caption: 'BOSO-MINAMI AIRPORT', start: airportStart, end: length, rank: 'white', look: look('#060a12', '#1c2436', 0.004, '#5dff7a') },
 ]
 
-/** DAK gates: position and seconds added. Kept 316 m or more off the section starts, none inside the tunnel */
+/** Ghost Gates: position and seconds added. Kept 316 m or more off the section starts, none inside the tunnel */
 export const checkpoints: Checkpoint[] = [
   { s: 1350, bonus: 42 },
   { s: 3300, bonus: 38 },
@@ -409,7 +409,7 @@ export const course: Course = {
 }
 
 /**
- * Failures tsc cannot see (development only): a section that does not follow on, DAK out of order, a second tunnel
+ * Failures tsc cannot see (development only): a section that does not follow on, Ghost Gates out of order, a second tunnel
  * (the map and the music pin one), LIMITS too close to 新星狂走會, guide boards out of order, a told distance that goes
  * back or misses the map's length, a cut misplaced. Shows as "Assertion failed" in the dev server console.
  */
@@ -419,7 +419,7 @@ function checkCourse() {
   say(sections[sections.length - 1].end === length, 'the last section does not end at the goal')
   const tunnels = events.filter((e) => e.kind === 'fortress')
   say(tunnels.length === 1 && tunnels[0].start === marks.undersea[0] && tunnels[0].end === marks.undersea[1], 'the tunnel event must match marks.undersea')
-  checkpoints.forEach((c, i) => say(c.s > (i ? checkpoints[i - 1].s : 0) && c.s < length, `DAK ${i + 1} is out of order`))
+  checkpoints.forEach((c, i) => say(c.s > (i ? checkpoints[i - 1].s : 0) && c.s < length, `Ghost Gate ${i + 1} is out of order`))
   events.forEach((e, i) => say(!i || e.start >= events[i - 1].start, `event ${e.kind} at ${e.start} is out of order`))
   guideSigns.forEach((g, i) => say(!i || g.at > guideSigns[i - 1].at, `guide board at ${g.at} is out of order`))
   const crew = events.find((e) => e.kind === 'shinsei'),

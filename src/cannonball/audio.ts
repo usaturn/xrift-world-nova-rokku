@@ -510,6 +510,7 @@ export function useDriveAudio(enabled: boolean) {
       const { view } = run
       if (!voices) {
         view.musicTitle = undefined
+        view.midnightBeat = undefined
         return
       }
       const t = voices.ctx.currentTime
@@ -570,7 +571,9 @@ export function useDriveAudio(enabled: boolean) {
       pack.pan.pan.setTargetAtTime(gangSide * 0.8, t, 0.1)
       if (!box.held) wake(voices, box)
       voices.music.update(view)
-      view.musicTitle = voices.ctx.state === 'running' ? voices.music.title : undefined
+      const playing = voices.ctx.state === 'running'
+      view.musicTitle = playing ? voices.music.title : undefined
+      view.midnightBeat = playing ? voices.music.midnightBeat : undefined
       // Ease back under the clock warning and the goal fanfare.
       const duck = ended ? (run.ended < 1.4 ? 0.4 : 0.85) : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
       if (duck !== box.duck) {

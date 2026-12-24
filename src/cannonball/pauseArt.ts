@@ -38,7 +38,7 @@ import {
 } from './hudArt'
 import { nitroCells } from './run'
 import { drawRouteMap } from './routeMap'
-import { cutSlide, gameName, heatNames, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
+import { cutSlide, gameName, ghostGate, heatNames, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
 
 /** The run's star mode as the HUD names it (modeArt's modeLook), or null in a plain run */
 export type PauseMode = { name: string; color: string } | null
@@ -52,7 +52,7 @@ type Info = {
   s: number
   d: number
   total: number
-  /** Index of the next DAK gate, the gate itself (none after the last) and the told metres to it (or to the goal) */
+  /** Index of the next Ghost Gate, the gate itself (none after the last) and the told metres to it (or to the goal) */
   next: number
   gates: number
   cp?: Checkpoint
@@ -293,7 +293,7 @@ function legend(c: Pen, right: number, cy: number, size: number, accent: string,
   const items: [string, (x: number) => void][] = [
     ['現在地', (x) => arrow(c, x, cy, size * 0.6)],
     ['次の目標', (x) => dot(c, x, cy, size * 0.3, accent)],
-    ['DAK', (x) => diamond(c, x, cy, size * 0.42, green, ink)],
+    ['ゲート', (x) => diamond(c, x, cy, size * 0.42, green, ink)],
     ['検問', (x) => cross(c, x, cy, size * 0.3, red)],
     ['追手', (x) => dot(c, x, cy, size * 0.28, on ? red : blue)],
   ]
@@ -322,7 +322,7 @@ function bigMap(c: Pen, x: number, y: number, w: number, h: number, I: Info, vie
   if (w - pw - 48 > label * 0.86 * 25) legend(c, x + w - 16, y + head / 2 + 2, label * 0.86, I.accent, t)
   chasers.length = 0
   for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
-  // The next DAK pulses in the section's colour; after the last one, the goal
+  // The next Ghost Gate pulses in the section's colour; after the last one, the goal
   const target = I.cp ? I.cp.s : course.length
   c.save()
   c.translate(x + 6, y + head)
@@ -346,7 +346,7 @@ const stripBelow = (L: StripLook) => (L.label ? 8 + L.label * 1.35 : 6)
 
 /**
  * The whole course as a big bar on the course distance (like the route band): each section in its colour, bright
- * where driven, the current one glowing up to the car and outlined, the ones ahead dim; DAK gates, roadblocks, the
+ * where driven, the current one glowing up to the car and outlined, the ones ahead dim; Ghost Gates, roadblocks, the
  * tunnel, the pursuers, the goal flag and the player's mark. `y` is the top of the bar.
  */
 function strip(c: Pen, x: number, y: number, w: number, I: Info, view: RunView, course: Course, t: number, L: StripLook) {
@@ -433,7 +433,7 @@ function strip(c: Pen, x: number, y: number, w: number, I: Info, view: RunView, 
     if (e.kind !== 'roadblock') continue
     cross(c, at(e.end), y + bar / 2, bar * 0.24, I.s > e.end ? red + '80' : red)
   }
-  // DAK gates: a tick through the bar and a diamond over it; passed ones dark, the next one pulsing
+  // Ghost Gates: a tick through the bar and a diamond over it; passed ones dark, the next one pulsing
   const cps = course.checkpoints ?? []
   cps.forEach((cp, i) => {
     const qx = at(cp.s)
@@ -490,7 +490,7 @@ function strip(c: Pen, x: number, y: number, w: number, I: Info, view: RunView, 
   c.lineWidth = 1.5
   c.stroke()
   if (L.you) {
-    // "現在地" beside the mark, on the side clear of the DAK diamonds (the next one is often just ahead)
+    // "現在地" beside the mark, on the side clear of the Ghost Gate diamonds (the next one is often just ahead)
     const size = m * 0.62
     const tw = textWidth(c, '現在地', size)
     const inside = (l: number, r: number) => l >= x && r <= x + w
@@ -537,7 +537,7 @@ function stripHead(c: Pen, x: number, y: number, w: number, I: Info, size: numbe
 
 type TileLook = { head: number; value: number; sub: number }
 
-/** The six tiles: time left, distance to the goal, the next DAK, the cash held, the wanted level, the car */
+/** The six tiles: time left, distance to the goal, the next Ghost Gate, the cash held, the wanted level, the car */
 function tiles(c: Pen, x: number, y: number, w: number, h: number, cols: number, rows: number, gap: number, I: Info, view: RunView, t: number, S: TileLook) {
   const tw = (w - gap * (cols - 1)) / cols
   const th = (h - gap * (rows - 1)) / rows
@@ -573,11 +573,11 @@ function tiles(c: Pen, x: number, y: number, w: number, h: number, cols: number,
   {
     const [tx, ty] = place()
     if (I.cp) {
-      box(tx, ty, '次のゲート', 'NEXT DAK ' + (I.next + 1) + '/' + I.gates, green)
+      box(tx, ty, ghostGate, (I.next + 1) + '/' + I.gates, green)
       value(tx, ty, km(I.ahead), green)
-      sub(tx, ty, '通過で +' + I.cp.bonus + ' 秒・送金')
+      sub(tx, ty, '通過で +' + I.cp.bonus + ' 秒・左で送金')
     } else {
-      box(tx, ty, '次のゲート', 'DAK ' + I.gates + '/' + I.gates, green)
+      box(tx, ty, ghostGate, I.gates + '/' + I.gates, green)
       value(tx, ty, 'すべて通過', green)
       sub(tx, ty, 'あとはゴールへ')
     }

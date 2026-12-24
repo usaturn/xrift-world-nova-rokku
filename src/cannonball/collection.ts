@@ -1,5 +1,6 @@
 import { jobIds, jobs } from './jobs.ts'
 import { openings } from './openings.ts'
+import { ghostGate } from './types.ts'
 import { canAcceptJob, militaryPaint, thresholds, titles, type Profile, type Title } from './records.ts'
 
 const titleHints: Record<Title, string> = {
@@ -7,7 +8,7 @@ const titleHints: Record<Title, string> = {
   雷鳴を超えし者: '鳴雷を振り切って完走',
   神殺し: '鳴雷を撃破して完走',
   KAZE: '隠しモードなしで鳴雷を振り切って完走',
-  一攫千金: 'すべてのDAKで送金を保留して完走',
+  一攫千金: `すべての${ghostGate}で送金を保留して完走`,
 }
 
 // Keep the same slot numbers across visits. Neither the canvas nor its interaction prompts

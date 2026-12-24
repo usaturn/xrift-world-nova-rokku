@@ -2,7 +2,7 @@
 // All text here is original to this world.
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 import { random } from '../build'
-import { gameName, type GuideSign } from './types'
+import { gameName, ghostGate, type GuideSign } from './types'
 
 /** Corners in Batch.quad order: (l,b) (r,b) (r,t) (l,t) */
 export type UV = number[]
@@ -377,7 +377,7 @@ function star(c: Ctx, x: number, y: number, r: number) {
 }
 
 /** Draw every tile once. Returns the atlas and the UVs of each tile. */
-export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: number }[]) {
+export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: number }[]) {
   const atlas = new Atlas(2048)
   const rand = random(4417)
   const c0 = (c: Ctx) => {
@@ -413,8 +413,8 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     }),
   )
 
-  // DAK gates are AR: drawn on black for additive blending. Big "+42s", the gate number and what it does
-  const checkpoint = dak.map(({ bonus }, i) =>
+  // Ghost Gates are AR: drawn on black for additive blending. Big "+42s", the gate number and what it does
+  const checkpoint = gates.map(({ bonus }, i) =>
     atlas.add(768, 224, (c, w, h) => {
       c.fillStyle = '#000'
       c.fillRect(0, 0, w, h)
@@ -422,7 +422,8 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
       c.lineWidth = 3
       c.strokeRect(6, 6, w - 12, h - 12)
       c0(c)
-      neonText(c, `DAK ${i + 1}    +${bonus}s`, w / 2, h * 0.28, `900 78px ${LATIN}`, '#3ff6ff', '#eaffff', 12)
+      const label = `${ghostGate} ${i + 1}  +${bonus}s`
+      neonText(c, label, w / 2, h * 0.28, fit(c, label, w - 48, 78, '900', JP), '#3ff6ff', '#eaffff', 12)
       neonText(c, '◀ 送金・修理', w * 0.25, h * 0.72, `900 54px ${JP}`, '#36ff8a', '#bcffd8', 10)
       neonText(c, '保留 ▶', w * 0.75, h * 0.72, `900 64px ${JP}`, '#ff3148', '#ffd0dc', 10)
     }),
