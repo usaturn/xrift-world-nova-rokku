@@ -36,8 +36,8 @@ export function Loot({ run }: { run: Run }) {
 
   useFrame((_, delta) => {
     const { view } = run
-    // Paused (added by pause) or behind a cut's veil: the pieces hang where they are.
-    const dt = run.paused || cutFrozen(view.cut) ? 0 : Math.min(delta, 0.05)
+    // Keep the pieces in flight until driving resumes.
+    const dt = run.paused || run.intro || cutFrozen(view.cut) ? 0 : Math.min(delta, 0.05)
     // Launch new pieces from the car they were taken from.
     for (const fling of run.loot) {
       if (fling.id <= state.seen) continue
