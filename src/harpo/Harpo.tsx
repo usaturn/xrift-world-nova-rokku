@@ -126,10 +126,13 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const game = games[selected]
   // The poster and START use the same mode. Changes to the stars only affect the next run.
   const career = useCareer()
-  const mode = game.id === 'cannonball' && career.setup.style === 'reverse' ? undefined : (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
+  // Selecting a game cancels the automatic start, but the URL still applies to every KAZE start.
+  const activePreview = preview?.index === selected ? preview : undefined
+  const previewStyle = activePreview?.previewStyle
+  const reverse = game.id === 'cannonball' && (previewStyle ?? career.setup.style) === 'reverse'
+  const mode = reverse ? undefined : activePreview?.mode ?? starMode(lit, game.guard, game.modes)
   const [lastDrive, setLastDrive] = useState<Result>()
   const [run, play] = useState<{ mode: StarMode; attempt?: number; previewStyle?: PreviewStyle } | null>(null)
-  const previewStyle = choice === undefined ? preview?.previewStyle : undefined
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
@@ -185,6 +188,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
             games={games}
             index={selected}
             choose={select}
+            previewStyle={previewStyle}
             mode={mode}
             scores={scores}
             bank={bank}

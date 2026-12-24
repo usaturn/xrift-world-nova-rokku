@@ -243,25 +243,41 @@ test('Cannonball keeps the requested preview mode when restarting from the cabin
   shop.act(c => c.start())
   assert.equal(shop.controls.mode, window.location.searchParams.get('mode'))
   assert.equal(shop.controls.mode, advertised)
+  const { bank } = shop.controls
+  const result = { earned: 500, escapedTumbler: true }
+  shop.act(c => c.report(result, false))
+  assert.equal(shop.controls.bank, bank + result.earned)
+  assert.ok(shop.controls.career.profile.escapedTumbler)
 })
 
-test('a route preview survives retries without paying out, recording scores or changing the next drive', async (t) => {
+test('a route preview stays with Cannonball across retries, cabinet restarts and game switches', async (t) => {
   const shop = await cabinet(t, '?cannonball=fessler')
   const { bank, career, scores } = shop.controls
   const result = { earned: 500, ending: 'true', completed: 'eco' }
   shop.act(c => c.start())
-  assert.ok(shop.controls.previewStyle)
+  const route = window.location.searchParams.get('cannonball')
+  assert.equal(shop.controls.previewStyle, route)
   shop.act(c => c.report(result, true))
-  assert.ok(shop.controls.previewStyle)
+  assert.equal(shop.controls.previewStyle, route)
+  shop.act(c => c.report(result, false))
+  shop.act(c => c.start())
+  assert.equal(shop.controls.previewStyle, route)
   shop.act(c => c.report(result, false))
   assert.equal(shop.controls.bank, bank)
   assert.deepEqual(shop.controls.scores, scores)
   assert.deepEqual(shop.controls.career.profile, career.profile)
+
+  const { index, games } = shop.controls
+  shop.act(c => c.choose(games.findIndex(game => game.id !== 'cannonball')))
   shop.act(c => c.start())
   assert.equal(shop.controls.previewStyle, undefined)
-  shop.act(c => c.report(result, false))
-  assert.equal(shop.controls.bank, bank + result.earned)
-  assert.ok(shop.controls.career.profile.trueEnding)
+  shop.act(c => c.finish(12))
+  assert.equal(shop.controls.bank, bank + 12)
+  shop.act(c => c.choose(index))
+  shop.act(c => c.start())
+  assert.equal(shop.controls.previewStyle, route)
+  shop.act(c => c.finish(0))
+  assert.deepEqual(shop.controls.scores, scores)
 })
 
 test('Cannonball keeps an empty escort visible and changes its AR color when the transport is tethered', async (t) => {
