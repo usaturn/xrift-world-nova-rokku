@@ -961,17 +961,14 @@ function nitroMeter(c: Pen, x: number, y: number, w: number, h: number, view: Ru
   cells(c, x + pad, y + h * 0.59, w - pad * 2, h * 0.29, clamp01(view.nitro), nitroCells, look.fill, '#435067')
 }
 
-/** Give the nitro count more room than the body percentage on phones. */
-function bars(c: Pen, x: number, y: number, w: number, view: RunView, t: number) {
-  const bw = (w - 12) * 0.4
-  const bx = x + w - bw
-  nitroMeter(c, x, y, bx - x - 12, 52, view, t)
+/** Horizontal body gauge for the phone layouts. */
+function bodyBar(c: Pen, x: number, y: number, w: number, view: RunView, t: number) {
   const body = clamp01(1 - view.damage)
   const bodyColor = body < 0.25 ? red : body < 0.55 ? amber : green
-  frame(c, bx, y, bw, 52, bodyColor, 8)
-  pair(c, '車体', 'BODY', bx + 10, y + 16, bodyColor, 'left', 13)
-  write(c, Math.round(body * 100) + '%', bx + bw - 10, y + 16, 14, bodyColor, 'right')
-  cells(c, bx + 10, y + 31, bw - 20, 15, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
+  frame(c, x, y, w, 52, bodyColor, 8)
+  pair(c, '車体', 'BODY', x + 10, y + 16, bodyColor, 'left', 15)
+  write(c, Math.round(body * 100) + '%', x + w - 10, y + 16, 18, bodyColor, 'right')
+  cells(c, x + 10, y + 31, w - 20, 15, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
 }
 
 export type NitroState = 'BOOST' | 'MAX' | 'READY' | 'LOW' | 'EMPTY'
@@ -996,7 +993,7 @@ export function nitroLook(view: RunView, t: number): { shots: number; state: Nit
   return { shots: 0, state: 'EMPTY', color: red, fill: '#ff315655' }
 }
 
-const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'ニトロ', skip: '店頭に戻る', none: '' } as const
+const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'オーバーブースト', skip: '店頭に戻る' } as const
 
 const touchControls = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
@@ -1009,16 +1006,20 @@ export function actionButton(vr: boolean, nitro = false) {
 
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
   const action = view.action
+  // The meter owns the action slot even when empty. Pursuit has its own boost gauge.
+  if (!view.chase && (action === 'nitro' || action === 'none')) {
+    nitroMeter(c, cx - 150, y - 33, 300, 66, view, t)
+    return
+  }
   if (action === 'none') return
   const nitro = action === 'nitro'
   const vr = kind === 'dash'
   const button = actionButton(vr, nitro)
   const ready = action === 'tether' || action === 'jam'
   const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
-  const shots = nitroLook(view, t).shots
   // A tap requires a whole cell. Shift and B can still use a partial cell.
-  if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !shots))) return
-  const label = view.chase ? (nitro ? 'オーバーブースト' : 'EMP') : actionText[action] + (nitro && shots ? ' ×' + shots : '')
+  if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !nitroLook(view, t).shots))) return
+  const label = view.chase && action === 'jam' ? 'EMP' : actionText[action]
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22
@@ -1059,24 +1060,27 @@ function modeMark(c: Pen, cx: number, cy: number, view: RunView, maxW: number, s
   return true
 }
 
-function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, size = 26) {
+function popups(c: Pen, cx: number, y: number, view: RunView, size: number, slot?: { width: number; row?: boolean }) {
   // A hidden mode's mark has a place of its own above the road (modeMark; the banner board in VR), not in this list.
   const list: Popup[] = []
-  for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
+  for (let i = view.popups.length - 1; i >= 0 && list.length < 2; i--) {
     const p = view.popups[i]
     if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'guardHit' || p.kind === 'checkpoint' || p.kind === 'mode' || p.age > 2.6) continue
     list.push(p)
   }
-  let yy = y
+  // On phones held sideways the speedometer leaves room for only one row.
+  const step = slot?.row ? slot.width + 20 : 0
+  let x = cx - step * (list.length - 1) / 2
   for (const p of list) {
     const big = p.kind === 'jackpot' || p.kind === 'takedown' || p.kind === 'crash' || p.kind === 'perfect'
     const s = (big ? size * 1.35 : size) * (1 + 0.45 * (1 - ease(p.age / 0.18)))
     c.save()
     c.globalAlpha *= 1 - clamp01((p.age - 2) / 0.6)
-    shine(c, p.text, cx, yy, s, popupColors[p.kind], 'center', undefined, big ? 18 : 10, true)
-    if (p.sub) write(c, p.sub, cx, yy + s * 0.72, size * 0.55, '#dff6ffcc', 'center')
+    shine(c, p.text, x, y, s, popupColors[p.kind], 'center', slot?.width, big ? 18 : 10, true)
+    if (p.sub) write(c, p.sub, x, y + s * 0.72, size * 0.55, '#dff6ffcc', 'center', slot?.width)
     c.restore()
-    yy += s * (p.sub ? 1.5 : 1.15)
+    if (step) x += step
+    else y += s * (p.sub ? 1.5 : 1.15)
   }
 }
 
@@ -1884,7 +1888,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     y += coinSize * 2.4 + 56
     ar(() => comms(c, 16, y, w - 32, radioH, view, t))
     y += radioH + 10
-    // Speed, wanted level and both gauges share a row to leave the road clear.
+    // Speed, wanted level and body share a row to leave the road clear.
     shine(c, String(Math.round(view.speed * 3.6)), 78, y + 15, 34, signal < 0.5 ? amber : white, 'center', 116, 8, true)
     write(c, 'km/h', 78, y + 40, 12, tone, 'center')
     ar(() => {
@@ -1893,7 +1897,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       const bonus = '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : '')
       pair(c, heatName(view, level), bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
     })
-    bars(c, 330, y, w - 346, view, t)
+    bodyBar(c, 330, y, w - 346, view, t)
     y += 58
     const stripY = y
     const marking = !!modeFiring(view)
@@ -1917,12 +1921,12 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     bustRing(c, w / 2, h / 2, 58, view, t)
     // On short screens the bonus stack and the action share a row above the mode and music.
     const sideBySide = h < 1420
-    const actionY = h / 2 + 86
-    actionHint(c, sideBySide ? w * 0.73 : w / 2, actionY, view, kind, t, 23)
-    if (view.hint) shine(c, view.hint, w / 2, actionY + 40, 18, gold, 'center', w - 40, 6)
+    const actionY = h / 2 + 100
+    actionHint(c, w / 2, actionY, view, kind, t, 23)
+    if (view.hint) shine(c, view.hint, w / 2, actionY + 50, 18, gold, 'center', w - 40, 6)
     ar(() => {
-      if (sideBySide) popupStack(c, w * 0.25, actionY - 32, view, 2, 17)
-      else popupStack(c, w / 2, actionY + 66, view, 2, 20)
+      if (sideBySide) popups(c, 115, actionY - 42, view, 17, { width: 208 })
+      else popups(c, w / 2, actionY + 78, view, 20)
     })
     const footer = portraitFooterY(h)
     rearWarnings(c, w / 2, footer - 12, w * 0.8, view, course, t, 226)
@@ -1992,15 +1996,18 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   bustRing(c, mid, h / 2, 64, view, t)
   // Below the crosshair: action hint, tutorial hint, then popups, all above the speedometer. Each keeps its row, so
   // the popups do not move when a hint comes or goes.
-  const hintY = h / 2 + 132
+  const actionY = h / 2 + 106
   if (phone) {
-    const barsY = walletY + walletH + 10
-    bars(c, right, barsY, colW, view, t)
-    nitroGains(c, w - 28, barsY + 116, view, 22)
+    const bodyY = walletY + walletH + 10
+    bodyBar(c, right, bodyY, colW, view, t)
+    nitroGains(c, w - 28, bodyY + 116, view, 22)
   }
-  actionHint(c, mid, h / 2 + 92, view, kind, t, phone ? 24 : 22)
-  if (view.hint) shine(c, view.hint, mid, hintY, 18, gold, 'center', w * 0.5, 6)
-  ar(() => popupStack(c, mid, hintY + 32, view, 2, phone ? 24 : 28))
+  actionHint(c, mid, actionY, view, kind, t, phone ? 24 : 22)
+  if (view.hint) shine(c, view.hint, mid, actionY + 50, 18, gold, 'center', w * 0.5, 6)
+  ar(() => {
+    if (phone) popups(c, mid, actionY + 80, view, 22, { width: 300, row: true })
+    else popups(c, mid, actionY + 80, view, 25)
+  })
   if (phone) {
     ar(() => radar(c, 24, phoneRadarY, 200, phoneRadarH, view, course, t))
     speedCluster(c, mid, h - 68, 84, view, t, tone, false)
@@ -2010,11 +2017,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   } else {
     ar(() => radar(c, 24, h - 24 - 250, 220, 250, view, course, t))
     speedCluster(c, mid, h - 56, 124, view, t, tone)
-    // Leave a gap after the radar on narrow screens and above the rear warnings.
-    const meterRight = mid - 140
-    const meterW = Math.min(300, meterRight - 258)
-    nitroMeter(c, meterRight - meterW, h - 156, meterW, 72, view, t)
-    nitroGains(c, meterRight, h - 182, view, Math.min(22, meterW / 13))
+    nitroGains(c, mid - 155, h - 170, view, Math.min(22, (mid - 410) / 13))
     quitNote(c, 24, h - 12, kind)
     // The run's mode in the nav's column, between the route map and the radar
     modePanel(c, 24, topY + 116 + mapH + 10, 330, modeH, view, t, 30)
@@ -2073,8 +2076,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     draw()
     c.restore()
   }
-  ar(() => radar(c, 20, 20, 200, 218, view, course, t))
-  nitroMeter(c, 20, 250, 300, 74, view, t)
+  ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w - 170, 28, view, t, tone, 44)
   speedCluster(c, w / 2, 330, 150, view, t, tone)
   modePanel(c, w / 2 - 170, 338, 340, 46, view, t, 21)
@@ -2084,8 +2086,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     mapPanel(c, w - 20 - 300, 358, 300, 136, view, course, t, 'current', 18, 420)
   })
   bustRing(c, w / 2, 250, 60, view, t)
-  ar(() => popupStack(c, w / 2, 50, view, 2, 28))
-  actionHint(c, w / 2, 438, view, 'dash', t, 28)
+  ar(() => popups(c, w / 2, 50, view, 28))
+  actionHint(c, w / 2, 426, view, 'dash', t, 28)
   signalNotice(c, 120, 350, view, memo, t, 20)
   nitroGains(c, 322, 444, view, 22)
 }
