@@ -198,6 +198,45 @@ test('each Cannonball DAK grants enough time to cruise to the next gate or the f
   }
 })
 
+test('Cannonball keeps the requested preview mode when restarting from the cabinet', async (t) => {
+  const { createElement: h, Children } = await import('react')
+  const { createRoot, flushSync } = await import('@react-three/fiber')
+  const vite = await worldServerWithSdk()
+  const root = createRoot({})
+  const previous = globalThis.window
+  t.after(async () => {
+    root.unmount()
+    if (previous === undefined) delete globalThis.window
+    else globalThis.window = previous
+    await vite.close()
+  })
+  const sdk = await vite.ssrLoadModule('@xrift/world-components')
+  const { useHarpo } = await vite.ssrLoadModule('/src/harpo/Harpo.tsx')
+  const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
+  await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {}, xr } })
+  globalThis.window = { location: new URL('http://localhost/?cannonball=tumbler&mode=invincible') }
+  let controls
+  function Cabinet() {
+    const { arcade } = useHarpo(false, [0, 0, 0], 1, new Set())
+    controls = Children.toArray(arcade.props.children).find(({ props }) => props.start || props.finish).props
+    return null
+  }
+  let tree = h(sdk.UsersProvider, { value: {} }, h(Cabinet))
+  for (const service of ['InstanceEvent', 'WorldStorage', 'ServerClock'])
+    tree = h(sdk[service + 'Provider'], { value: sdk['createDefault' + service + 'Implementation']() }, tree)
+  root.render(h(sdk.TeleportProvider, { value: { teleport() {} } }, tree))
+  flushSync(() => controls.start())
+  flushSync(() => controls.finish(0))
+  const { index, games } = controls
+  flushSync(() => controls.choose(games.findIndex((game) => game.id !== 'cannonball')))
+  assert.equal(controls.mode, undefined, 'the preview must not affect another game')
+  flushSync(() => controls.choose(index))
+  const advertised = controls.mode
+  flushSync(() => controls.start())
+  assert.equal(controls.mode, window.location.searchParams.get('mode'))
+  assert.equal(controls.mode, advertised)
+})
+
 test('Dark Tumbler requires a clean military checkpoint and takes over the pursuit only once', async (t) => {
   const vite = await worldServerWithSdk()
   t.after(() => vite.close())
