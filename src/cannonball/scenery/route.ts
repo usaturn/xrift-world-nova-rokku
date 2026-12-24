@@ -1,4 +1,4 @@
-// Things along the whole route: guide boards, speed signs, the DAK gates, the roadblock gantries and the
+// Things along the whole route: guide boards, speed signs, the Ghost Gates, the roadblock gantries and the
 // searchlight towers. Placed from course.ts (guideSigns, checkpoints, events), never from fixed s values.
 import { checkpoints as checkpoints_, events, guideSigns, length, road, searchlightTower, searchlightTowers } from '../course'
 import { Builder, gantry, groundAt, isCovered } from '../road'
@@ -22,7 +22,7 @@ function guide(b: Builder, art: SignSet) {
   }
 }
 
-/** DAK gates: an AR wire arch over our four lanes with a big "+42s". Gone with the signal. */
+/** Ghost Gates: an AR wire arch over our four lanes with a big "+42s". Gone with the signal. */
 function checkpoints(b: Builder, art: SignSet) {
   checkpoints_.forEach(({ s }, i) => {
     const l = -8.4,

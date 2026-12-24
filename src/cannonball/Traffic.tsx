@@ -250,9 +250,11 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           // An escort turned pursuer: a red dash light.
           const flash = Math.floor(t * 6 + car.id) % 2 === 0
           addLamp(0, roofs.sedan + 0.2, -0.6, 0.7, flash ? red : dark)
-        } else if (car.kind === 'armored') {
+        } else if (car.kind === 'armored' && car.cash > 0) {
+          // A pair of amber beacons marks a loaded transport even when the AR signal drops.
           const pulse = 0.5 + 0.5 * Math.sin(t * 5 + car.id)
-          addLamp(0, roofs.armored + 0.08, 0, 0.5 + pulse * 0.3, color.copy(amber).multiplyScalar(0.4 + pulse))
+          color.copy(amber).multiplyScalar(0.8 + pulse)
+          for (const side of sides) addLamp(side * 0.78, roofs.armored + 0.12, 1.8, 1.1 + pulse * 0.65, color)
         }
         if ((car.role === 'tutorial' || car.role === 'gold') && car.cash > 0) {
           // Practice marks and the gold truck glow so they read from far away.

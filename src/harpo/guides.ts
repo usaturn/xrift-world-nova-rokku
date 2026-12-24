@@ -1,5 +1,5 @@
 import { tumbler } from '../cannonball/tumbler.ts'
-import { darkTumbler, playerCar } from '../cannonball/types.ts'
+import { darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
@@ -98,6 +98,7 @@ export const cannonballGuide: GuideSection[] = [
     items: [
       ['かすめ取り', 'AR のスキャンが済んで光った車の真横を追い抜くと、自動で小銭を抜く。'],
       ['テザー', '照準の合った車に並んでアクション。並走している間、まとめて吸い上げる。'],
+      ['紅蓮の輸送車', '屋根にオレンジの灯りが二つ、頭上に金色のタグと下向きの矢印。横に並んでテザーで奪え。'],
       ['紅蓮 ESCORT', '輸送車を守る黒いセダンだ。黄色の枠が赤に変わったら、お前を追い始めた合図だ。'],
       ['ニトロ補給', '前の車のすぐ後ろを走ると、スリップストリームで少しずつ溜まる。かすめ取りやニアミスでも補給できる。緑の「+」は増えた目盛の数だ。'],
       ['ニアミス', '車すれすれを追い抜くとコンボが伸びる。0.6 m 以内は「ニューロ!」で稼ぎが 2 倍。'],
@@ -126,7 +127,7 @@ export const cannonballGuide: GuideSection[] = [
     ],
   },
   {
-    heading: '送金ゲート',
+    heading: ghostGate,
     items: [
       '左の緑で送金と修理。右の赤では両方を見送り、次の区間の強奪倍率が上がる。連続保留で最大5倍、送金でリセット。どちらでも時間は延長される。',
     ],

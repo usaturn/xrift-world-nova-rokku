@@ -205,7 +205,7 @@ export type RouteMapState = {
   reached?: number
   /** The told distance (m on the map's scale) of the car and the lit road, placed directly. Without it, from `s`/`reached` */
   d?: number
-  /** Index of the next DAK gate: earlier ones are drawn as passed */
+  /** Index of the next Ghost Gate: earlier ones are drawn as passed */
   next?: number
   /** Section to highlight; defaults to the section at `s` */
   section?: SectionId
@@ -224,7 +224,7 @@ export type RouteMapStyle = {
   labels?: 'all' | 'current' | 'none'
   /** Draw the far-off names (N◎VA, the Pacific, the power plant island); default: when the view spans the sheet */
   minor?: boolean
-  /** Event marks on the road: DAK gates, roadblocks, the tunnel (default true) */
+  /** Event marks on the road: Ghost Gates, roadblocks, the tunnel (default true) */
   marks?: boolean
   /** Fill the sea and the land (default true). Without it the map is lines on whatever lies below */
   ground?: boolean
@@ -490,7 +490,7 @@ export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: numb
     c.stroke()
   }
 
-  // 7. Marks: the tunnel, the DAK gates, the roadblocks
+  // 7. Marks: the tunnel, the Ghost Gates, the roadblocks
   if (marks) {
     for (const e of course.events ?? []) {
       if (e.kind !== 'fortress') continue

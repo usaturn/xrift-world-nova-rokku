@@ -30,6 +30,7 @@ import { secrets, unlock } from '../unlocks'
 import { ChaseCars } from './ChaseCars'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
+import { MidnightLights } from './MidnightLights'
 import { ArTags } from './ArTags'
 import { useDriveAudio } from './audio'
 import { Principality } from './Principality'
@@ -397,6 +398,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
     <group>
       <group position={courseOrigin}>
         <CourseScene view={run.view} fessler={course.fessler} />
+        <MidnightLights view={run.view} />
         {course.fessler && <Principality run={run} />}
         {run.view.chase && <ChaseCars chase={run.view.chase} />}
         <Traffic run={run} sync={trafficSync} />

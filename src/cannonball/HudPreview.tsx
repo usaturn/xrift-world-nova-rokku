@@ -20,6 +20,8 @@ import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
 import { CourseScene } from './CourseScene'
+import { MidnightLights } from './MidnightLights'
+import { midnightBeat } from './soundtrack'
 import { course } from './course'
 import { CutVeil } from './CutVeil'
 import { ageReadouts, neuroMultiplier, nitroDuration, refillNitro, tuning } from './run'
@@ -387,15 +389,15 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       }
       if (e > 13) practice.active = false
     }
-    once('dak', 10, () => {
+    once('gate', 10, () => {
       const cp = course.checkpoints[view.next]
       const bonus = cp?.bonus ?? 30
       view.clock += bonus
-      refillNitro(view, 0.1, 'DAK通過')
+      refillNitro(view, 0.1, 'ゲート通過')
       view.sent = view.cash
       view.next = Math.min(course.checkpoints.length, view.next + 1)
       view.checkpoint = course.checkpoints[view.next]?.s ?? course.length
-      popup('checkpoint', '+' + bonus + ' s', 'DAK  送金 ' + view.sent + ' C')
+      popup('checkpoint', `GATE ${view.next}  +${bonus}s`, '送金 ' + view.sent + ' C')
     })
     once('section', 12, () => {
       const i = course.sections.indexOf(view.section)
@@ -441,16 +443,16 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       if (view.bust > 0.45) once('boxed', 0, () => popup('warning', 'BOXED IN', '包囲されています'))
     }
     once('transport', 24, () => {
-      special('armored', 'jackpot', 120, 3, 80).scan = 1
-      popup('warning', '紅蓮 TRANSPORT', '輸送車接近')
+      special('armored', 'jackpot', 120, 3, 40).scan = 1
+      popup('warning', '紅蓮の輸送車', '接近中')
     })
     const transport = view.cars.find((c) => c.role === 'jackpot')
     if (transport && transport.active) {
       transport.s = s0 + 120 - (e - 24) * 18
       if (transport.s < s0 - 25) transport.active = false
       transport.locked = e > 26 && e < 29.5
-      if (e > 29 && transport.cash > 20) {
-        const paid = take(transport, transport.cash - 12, true)
+      if (e > 29 && transport.cash > 0) {
+        const paid = take(transport, transport.cash, true)
         view.stats.jackpots++
         chain()
         popup('jackpot', 'JACKPOT', '+' + paid + ' C', transport.id)
@@ -461,6 +463,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     if (view.drone) view.action = 'jam'
     // Fortress zone from 30 to 36: the AR layer drops out.
     const inside = e >= 30 && e < 36
+    view.midnightBeat = e >= 36 ? midnightBeat(e - 36) : undefined
     view.signal = inside ? Math.max(0, 1 - (e - 30) / 0.3) : Math.min(1, view.signal + dt * 3)
     arLayer.value = view.signal
     once('fortressIn', 30, () => say('ナビ', 'フォートレス帯。ここから先は圏外だ'))
@@ -648,6 +651,7 @@ export function HudPreview() {
       <ArHud view={run.view} course={course} />
       <group position={courseOrigin}>
         <CourseScene view={run.view} />
+        <MidnightLights view={run.view} />
         <RigidBody type="fixed" colliders={false} position={[stand.p.x, stand.p.y - 0.5, stand.p.z]} rotation-y={stand.yaw}>
           <CuboidCollider args={[16, 0.5, 40]} />
         </RigidBody>

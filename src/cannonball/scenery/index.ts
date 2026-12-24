@@ -2,7 +2,7 @@
 // centerline, x across it, height above the road) through the Builder, relative to course.ts marks.
 //
 //   kit.ts       shared parts and the light-spot types (append only)
-//   route.ts     guide boards, DAK gates, roadblocks, searchlight towers (whole route)
+//   route.ts     guide boards, Ghost Gates, roadblocks, searchlight towers (whole route)
 //   kisara.ts    the hideout, Kisara Tatara, the elevated road, the AR wheel          (north)
 //   midnight.ts  the Midnight Road: lake, river, hills                               (north)
 //   junction.ts  the Fesslar wall and gate, the gate link road, Temple Float, coast   (north)

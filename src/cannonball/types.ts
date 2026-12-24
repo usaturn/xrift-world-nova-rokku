@@ -15,6 +15,7 @@ export const courseOrigin: Point = [6000, 0, 0]
 export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
 export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
 export const darkTumbler = 'ダークタンブラー'
+export const ghostGate = 'ゴーストゲート'
 export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '最重要手配']
 
 // ---------------------------------------------------------------------------
@@ -64,7 +65,7 @@ export function sideGap(player: { x: number }, car: { x: number; kind: CarKind }
  */
 export const cockpit: { seat: Point; eye: Point } = { seat: [0.42, 0.55, 0.38], eye: [0.42, 1.2, 0.38] }
 
-/** Opacity of everything drawn as AR (tags, DAK arches, holo signs, strips). core copies RunView.signal here every frame */
+/** Opacity of everything drawn as AR (tags, Ghost Gate arches, holo signs, strips). core copies RunView.signal here every frame */
 export const arLayer = { value: 1 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ export type Section = {
  */
 export type RoadFrame = { x: number; y: number; z: number; yaw: number }
 
-/** Street DAK gate across all lanes: adds `bonus` seconds, banks and repairs on the left, increases risk on the right */
+/** Ghost Gate across all lanes: adds `bonus` seconds, banks and repairs on the left, increases risk on the right */
 export type Checkpoint = { s: number; bonus: number }
 
 /** 'shinsei' (added by shinsei): the biker union 新星狂走會 rolls across every lane ahead and rams the player */
@@ -208,7 +209,7 @@ export interface Course {
   outline: [number, number][]
   /** Fog and sky before the run starts (boarding). During the run Cannonball.tsx applies lookAt(s) */
   atmosphere: { background: string; fog: string; density: number }
-  /** DAK gates in order, after the start. The goal is not included */
+  /** Ghost Gates in order, after the start. The goal is not included */
   checkpoints: Checkpoint[]
   /** Clock at the start (s) */
   startClock: number
@@ -433,7 +434,7 @@ export type Result = {
   bonus: number
   /** Highest army reward, already included in bonus */
   armyBonus?: number
-  /** Banked at DAK gates, and held copper kept */
+  /** Banked at Ghost Gates, and held copper kept */
   sent: number
   held: number
   grade: Grade
@@ -463,6 +464,8 @@ export interface RunView {
   phase: Phase
   /** Title of the playing BGM, absent when the drive is silent. */
   musicTitle?: string
+  /** Beat of the west portal chorus, negative during its pickup. Absent when it isn't playing. */
+  midnightBeat?: number
   /** Seconds left on the countdown (phase 'countdown') */
   countdown: number
   /** Seconds since the race started */
@@ -505,9 +508,9 @@ export interface RunView {
 
   /** Star mode the run started with */
   mode: StarMode
-  /** Copper banked at DAK gates; held = cash - sent */
+  /** Copper banked at Ghost Gates; held = cash - sent */
   sent: number
-  /** Index into course.checkpoints of the next DAK (checkpoints.length after the last) */
+  /** Index into course.checkpoints of the next Ghost Gate (checkpoints.length after the last) */
   next: number
   tether: Tether | null
   action: ActionHint

@@ -264,7 +264,7 @@ test('reverse capture needs the escort, stops the RTA at capture and never award
   assert.equal(lost.view.result.race, undefined)
 })
 
-test('the gate opens only with both achievements, then the city and the road rejoin before the fourth DAK', () => {
+test('the gate opens only with both achievements, then the city and the road rejoin before the fourth Ghost Gate', () => {
   const setup = { style: 'fessler' }
   const earn = (profile, completed) => settle(profile, { completed, earned: 0 })
   const jobs = jobIds.reduce(earn, freshProfile())

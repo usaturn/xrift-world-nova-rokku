@@ -21,6 +21,11 @@ const opening = (view: RunView) => view.setup?.remix ? 'ignition' : 'run'
 const [entrance, exit] = marks.undersea
 // Play only the lead-in at the east portal. Keep the same buffer for the chorus at the west portal.
 const tunnel = { from: 50.68, until: 58.42 }
+// Measured in Beyond the Midnight: the first kick lands 770 ms after the west portal cue.
+export function midnightBeat(seconds: number) {
+  return (seconds - 0.77) * (178.2 / 60)
+}
+
 const recording = (cue: Cue): Song => (cue === 'tunnel' ? 'midnight' : cue)
 
 /** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
@@ -197,6 +202,9 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     dispose,
     get title() {
       return live && current ? tracks[recording(current)].title : undefined
+    },
+    get midnightBeat() {
+      return live && current === 'midnight' ? midnightBeat(ctx.currentTime - live.at - tracks.midnight.from) : undefined
     },
   }
 }
