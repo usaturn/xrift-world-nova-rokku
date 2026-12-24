@@ -108,6 +108,9 @@ export const chats = {
   houndGone: { who: leon, lines: ['追手は消えた。今のうちに稼げ'], cool: 25 },
   // Added by kaze: a pursuer still close as a cut ends, so it reads as having chased the car over the road skipped
   cutChase: { who: destruct, lines: ['まだ食らいついてくる。しつこいね'], cool: 20 },
+  tumblerHint: { who: leon, lines: ['速さじゃ負ける。紅蓮の輸送車を探せ！'], urgent: true, once: true },
+  tumblerLure: { who: leon, lines: ['輸送車の前に出ろ！　奴を突っ込ませるんだ'], urgent: true, once: true },
+  tumblerImpact: { who: leon, lines: ['ジェットが止まった！　今だ、ニトロを使え！'], urgent: true },
   tumblerGone: { who: leon, lines: ['軍の試作車をちぎったぞ。もう後ろは気にするな'], once: true },
   tumblerDown: { who: destruct, lines: ['おい、あの分厚い装甲ごと転がしやがった！'], once: true },
   goal: { who: period, lines: ['上出来だ。今夜はこれで XYZ'], urgent: true },

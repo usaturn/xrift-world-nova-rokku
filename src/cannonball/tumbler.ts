@@ -12,6 +12,7 @@ export const tumbler = {
   burn: 3,
   interval: 12,
   launchGap: 80,
+  impactLock: 8,
   impact: {
     truck: { speed: 52, recovery: 0.5 },
     armored: { speed: 28, recovery: 2 },
@@ -36,7 +37,9 @@ export function updateJet(jet: Jet, t: number, gap: number) {
   if (jet.phase === 'warning' && t >= jet.ignition) jet.phase = 'firing'
   if (jet.phase === 'firing' && t >= jet.ignition + tumbler.burn) jet.phase = jet.narukami ? 'cooling' : 'idle'
   if (jet.phase === 'cooling' && t >= jet.ignition + tumbler.burn + 4) jet.phase = 'idle'
-  if (jet.phase === 'idle' && gap >= (jet.narukami ? -6 : tumbler.launchGap) && t + tumbler.warning >= jet.ignition + tumbler.interval) {
+  // The warning may occupy the last second of the lockout, but ignition must satisfy both timers.
+  const ready = jet.impactLock <= tumbler.warning && t + tumbler.warning >= jet.ignition + tumbler.interval
+  if (jet.phase === 'idle' && ready && gap >= (jet.narukami ? -6 : tumbler.launchGap)) {
     jet.phase = 'warning'
     jet.ignition = t + tumbler.warning
   }

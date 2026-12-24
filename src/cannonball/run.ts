@@ -794,7 +794,8 @@ export function createRun(
     t: 0,
     get intro() { return intros[0] ?? null },
     finishIntro() {
-      intros.shift()
+      const intro = intros.shift()
+      if (intro?.kind === 'tumbler' && tumblerChasing()) chatter('tumblerHint')
       view.action = hint()
     },
     loot: [],
@@ -828,6 +829,7 @@ export function createRun(
   let pursuitClock = 4
   let houndRestUntil = 0
   let army: keyof typeof armyRewards | null = null
+  const tumblerChasing = () => army === 'chasing' && !duel
   let armyPending = !!options.previewTumbler
   let spawnClock = 0
   let lockAge = 0
@@ -1190,7 +1192,12 @@ export function createRun(
   }
 
   function pick(z: Zone): Traffic {
-    const entries = Object.entries(z.mix) as [Traffic, number][]
+    // Exchange ordinary truck slots for transports only while the Dark Tumbler is in pursuit.
+    const weights = z.mix
+    const traffic = tumblerChasing() && z.army
+      ? { ...weights, truck: weights.truck - weights.armored, armored: weights.armored * 2 }
+      : weights
+    const entries = Object.entries(traffic) as [Traffic, number][]
     let roll = random() * entries.reduce((sum, [, weight]) => sum + weight, 0)
     for (const [kind, weight] of entries) {
       roll -= weight
@@ -1346,6 +1353,7 @@ export function createRun(
       if (run.intro) return
       const phase = car.jet.phase
       car.react = Math.max(0, car.react - dt)
+      car.jet.impactLock = Math.max(0, car.jet.impactLock - dt)
       if (car.react <= 0 && car.jammed <= 0) updateJet(car.jet, run.t, -dx)
       if (car.jet.narukami) {
         if (phase === 'warning' && car.jet.phase === 'firing') car.goal = course.laneX(laneOf(car.x))
@@ -1465,7 +1473,7 @@ export function createRun(
     chatter(duel ? 'duelAlarm' : 'reiWithdraw')
     armyPending = false
     army = 'chasing'
-    unit.jet = { phase: 'idle', ignition: -Infinity, narukami: duel, separated: 0, armor: duel }
+    unit.jet = { phase: 'idle', ignition: -Infinity, impactLock: 0, narukami: duel, separated: 0, armor: duel }
     introduce('tumbler')
     if (duel) {
       chatter('duelWarning')
@@ -1642,7 +1650,15 @@ export function createRun(
       if (!cars.some((car) => car.active && car.role === 'pursuit')) chatter('houndGone')
     }
     // Neither agency sends reinforcements after the handover, even at maximum HEAT.
-    if (army) return
+    if (army) {
+      if (tumblerChasing() && !spoken.has('tumblerLure') && run.t - airedAt >= tuning.feed.gap) {
+        const ahead = cars.some(car =>
+          car.active && car.role === 'traffic' && car.kind === 'armored' && car.s > view.s && car.s - view.s <= tuning.scan.ahead
+        )
+        if (ahead) chatter('tumblerLure')
+      }
+      return
+    }
     let chasing = 0
     for (const car of pursuers) if (car.active) car.slot = chasing++
     if (duel && view.s >= route.baseFrom) armyPending = true
@@ -2075,6 +2091,10 @@ export function createRun(
               }
               const impact = tumbler.impact[other.kind]
               cop.jet.phase = 'idle'
+              if (!cop.jet.narukami) {
+                if (cop.jet.impactLock <= 0) chatter('tumblerImpact')
+                cop.jet.impactLock = tumbler.impactLock
+              }
               cop.speed = Math.min(cop.speed, impact.speed)
               cop.react = Math.max(cop.react, impact.recovery)
             }
