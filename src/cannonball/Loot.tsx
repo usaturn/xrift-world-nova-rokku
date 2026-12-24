@@ -67,7 +67,7 @@ export function Loot({ run }: { run: Run }) {
         if (!piece.live) continue
         piece.age += dt
         const t = (piece.age - piece.delay) / flight
-        if (t >= 1) {
+        if (!run.loot.length || t >= 1) {
           piece.live = false
           continue
         }

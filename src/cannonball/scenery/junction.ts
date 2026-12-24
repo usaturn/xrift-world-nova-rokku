@@ -1,41 +1,21 @@
-// The Boso trunk road junction and Temple Float (gate − 550 to the undersea tunnel's approach): the Fesslar wall
-// and main gate on the right, the link road that climbs off the leftmost lane over the road to the gate, the access
-// road and its checkpoint booths, the principality's spires, then the coast with Temple Float, the torii and boats.
-// Owner from phase 8 stage 1: north (marks.gateSpur's middle points too).
-// Stage 0 placeholder: the old gate() and temple() moved onto the new marks.
+// The Fessler border wall along the trunk road, Temple Float and the coast.
 import { random } from '../../build'
 import { SEA, marks } from '../course'
-import { Builder, dim, gantry, groundAt, spur, spurAt, spurLength, spurRoadAt, type SpurRoad, type SpurSpot } from '../road'
+import { rejoinS } from '../fesslerLinks'
+import { Builder, dim, groundAt } from '../road'
 import type { SignSet } from '../signArt'
-import type { SpurPoint } from '../types'
 import { RIGHT, beacon, billboard, facade, pick, ships, type BeamSpot, type Rabbit, type RadarSpot } from './kit'
 
 const rand = random(3303)
 
-/** The access road from the end of the link road to the plaza before the main gate */
-const j = marks.junction,
-  g = marks.gate.s
-export const gateAccess: SpurPoint[] = [
-  [j + 130, 80],
-  [j + 120, 120],
-  [j + 80, 150],
-  [j + 10, 170],
-  [g + 80, 182],
-  [g + 10, 200],
-]
-
 /** Wall of the principality (lateral x of its road face) */
 const wallX = marks.gate.x - 4
 
-export const beams: BeamSpot[] = [
-  // Sky beams from the main gate's towers
-  { mode: 'sky', s: marks.gate.s - 30, x: marks.gate.x, up: 67, tint: '#ffe2a0' },
-  { mode: 'sky', s: marks.gate.s + 30, x: marks.gate.x, up: 67, tint: '#ffe2a0' },
-]
+export const beams: BeamSpot[] = []
 export const radars: RadarSpot[] = []
 export const rabbits: Rabbit[] = []
 
-function gate(b: Builder, art: SignSet) {
+function border(b: Builder, art: SignSet) {
   const from = marks.gate.s - 550,
     to = marks.junction + 300,
     H = 26
@@ -63,36 +43,6 @@ function gate(b: Builder, art: SignSet) {
     b.flat('halo', s - 20, wallX - 30, 0.08, 40, 50, '#1c2838')
     beacon(b, s, b.p(s, wallX + 4, 48.5), 1.4)
   }
-  // The main gate (GLB, 90 m wide): armoured towers and a glowing doorway; the crest floats above it
-  b.prop('gate', gs, marks.gate.x, Math.PI / 2, 1.5, 0)
-  for (const ds of [-24, 24]) beacon(b, gs + ds, b.p(gs + ds, wallX - 2, 66), 1.6)
-  b.card('halo', gs, wallX - 14, 16, 70, 40, '#0c2a36', undefined, RIGHT)
-  b.card('sign', gs, wallX - 11.5, 46, 13, 13, '#ffffff', art.crest, RIGHT)
-  b.card('halo', gs, wallX - 11.7, 46, 26, 26, '#3a2a08', undefined, RIGHT)
-  b.card('holo', gs - 60, wallX - 6, 34, 22, 12.4, '#ffffff', art.holo[3])
-  // The link road over the trunk road, and the access road to the plaza before the gate
-  spur(b, marks.gateSpur)
-  spur(b, gateAccess, { width: 8, lampEvery: 30 })
-  // The border guards' booths (GLB) on the access road, with floodlights
-  const spot: SpurSpot = { x: 0, y: 0, z: 0, yaw: 0, s: 0 }
-  const half = spurLength(gateAccess) / 2
-  const here = spurRoadAt(gateAccess, half, { s: 0, x: 0, up: 0 })
-  spurAt(gateAccess, half, spot)
-  b.prop('toll', here.s, here.x, spot.yaw - b.yaw(here.s), 1, spot.y)
-  for (const [ds, dx] of [
-    [-16, -14],
-    [16, -14],
-    [-16, 14],
-    [16, 14],
-  ]) {
-    const s = here.s + ds,
-      x = here.x + dx
-    const up = groundAt(s, x, b.y(s)) - b.y(s)
-    b.box('solid', s, x, up, 0.5, 18, 0.5, '#4a4f59')
-    b.box('glow', s, x, up + 17.6, 3, 0.8, 1.2, '#f2f8ff')
-    b.card('halo', s, x, up + 17.6, 10, 6, '#4a5260')
-    b.flat('halo', s, x, up + 0.06, 34, 34, '#2c3644')
-  }
   // Spires of the principality behind the wall (x 300–430, 100–180 m)
   for (let i = 0; i < 11; i++) {
     const s = from + 50 + i * 100 + rand() * 60,
@@ -111,58 +61,6 @@ function gate(b: Builder, art: SignSet) {
     b.boxAt('solid', s, x, ground - 0.3, 10, 4, 8, '#13151a')
     b.boxAt('glow', s - 4.1, x, ground + 1.2, 3, 1.2, 0.05, '#ffd99a')
   }
-  plaza(b)
-}
-
-/** The plaza before the main gate, where the access road ends: paving, bays and the border guards' vehicles */
-function plaza(b: Builder) {
-  const gs = marks.gate.s
-  const x1 = gateAccess[gateAccess.length - 1][1]
-  b.flat('solid', gs + 15, x1 - 10, 0.01, 34, 110, '#1c1f26')
-  // Parking bays along the plaza's inner edge
-  for (let s = gs - 30; s < gs + 64; s += 6) b.flat('paint', s, x1 - 24, 0.03, 6, 0.14, '#7a808c')
-  b.strip('paint', gs - 30, gs + 64, x1 - 21.1, 0.03, x1 - 20.9, 0.03, '#7a808c', 8)
-  // Bollard lights along the gate's frontage
-  for (let s = gs - 36; s <= gs + 66; s += 12) {
-    b.box('solid', s, x1 + 4, 0, 0.3, 1, 0.3, '#3a3f48')
-    b.box('glow', s, x1 + 4, 1, 0.34, 0.2, 0.34, '#fff1c8')
-    b.flat('halo', s, x1 + 2, 0.05, 6, 6, '#2a2618')
-  }
-  // Border guards' armoured cars parked facing out
-  for (const ds of [30, 46]) b.prop('apc', gs + ds, x1 - 24, Math.PI / 2)
-}
-
-/** Junction diagram on a gantry 450 m before the link road leaves, the gore at the split, and its striped taper */
-function branch(b: Builder, art: SignSet) {
-  const exit = marks.gateSpur[0][0]
-  const at = exit - 450
-  gantry(b, at, '#6a717d', 8.2)
-  b.card('sign', at - 0.4, -2.2, 6.3, 9, 3.6, '#ffffff', art.junction.gate)
-  for (const x of [-5.6, -2.2, 1.2]) {
-    b.box('glow', at - 0.8, x, 8.05, 0.6, 0.12, 0.3, '#f4f7ff')
-    b.card('halo', at - 0.9, x, 7.6, 2.6, 1.4, '#30363c')
-  }
-  // The striped taper between our leftmost lane and the link road, up to the gore
-  const spot: SpurRoad = { s: 0, x: 0, up: 0 }
-  const len = spurLength(marks.gateSpur)
-  let nose = exit
-  for (let d = 0; d < len; d += 2) {
-    spurRoadAt(marks.gateSpur, d, spot)
-    const edge = spot.x + 4.5
-    if (edge > -7.3) continue
-    if (edge < -10.6) {
-      nose = spot.s
-      break
-    }
-    if (Math.round(d) % 6 === 0) b.quad('paint', spot.s, b.p(spot.s, -7.3, 0.03), b.p(spot.s + 2.4, -7.3, 0.03), b.p(spot.s + 4.2, edge, 0.03), b.p(spot.s + 1.8, edge, 0.03), '#d8dce4')
-  }
-  // Crash cushion on the nose, and the exit sign on its posts
-  b.box('solid', nose, -10.4, 0, 1.2, 1, 3, '#d8b018')
-  for (let k = 0; k < 3; k++) b.box('solid', nose - 1 + k, -10.4, 1, 1.22, 0.02, 0.5, '#111111')
-  b.box('glow', nose - 1.55, -10.4, 0.5, 0.9, 0.3, 0.05, '#ffcc33')
-  for (const dx of [-1.1, 1.1]) b.box('solid', nose + 2, -10.4 + dx, 0, 0.14, 2.2, 0.14, '#7a808a')
-  b.card('sign', nose + 1.9, -10.4, 2.9, 2.6, 1.3, '#ffffff', art.gore.gate)
-  b.card('halo', nose + 1.8, -10.4, 2.9, 4.5, 2.6, '#14301e')
 }
 
 function temple(b: Builder, art: SignSet) {
@@ -204,7 +102,10 @@ function temple(b: Builder, art: SignSet) {
     b.prop(palms[i % 3], s, x, rand() * 6.28, 0.9 + rand() * 0.25, sandY(x))
   }
   // Fishing boats and moored ships in the bay beyond
-  ships(b, rand, marks.junction + 300, marks.undersea[0] - 150, 150, 300, [[ts - 260, ts + 260]])
+  ships(b, rand, marks.junction + 300, marks.undersea[0] - 150, 150, 300, [
+    [ts - 260, ts + 260],
+    [rejoinS - 210, rejoinS + 20],
+  ])
   billboard(b, art, 7600, -36, 1)
   b.prop('billboard-b', 7650, -36, Math.PI + 0.3)
 }
@@ -238,8 +139,7 @@ function hills(b: Builder) {
 }
 
 export function build(b: Builder, art: SignSet) {
-  gate(b, art)
-  branch(b, art)
+  border(b, art)
   temple(b, art)
   skyline(b, art)
   hills(b)

@@ -4,7 +4,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
-import { course } from './course'
 import { acid, gild, paintFlag, paintPlate } from './limitsArt'
 import { gangLooks, gangModel, glowTexture } from './models'
 import type { Run } from './run'
@@ -64,7 +63,7 @@ export function LimitsGang({ run }: { run: Run }) {
       const look = gangLooks[model]
       const head = car.gang === 'head' ? 1 : 0
       const bike = model === 'limits-bike'
-      roadPoint(course, car.s, car.x, 0, frame, point)
+      roadPoint(run.course, car.s, car.x, 0, frame, point)
       rig.visible = true
       rig.position.set(point.x, point.y, point.z)
       rig.rotation.set(0, frame.yaw - car.yaw, 0)

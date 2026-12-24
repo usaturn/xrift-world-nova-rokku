@@ -16,6 +16,9 @@ export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強�
 export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
 export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
+export const guardRadius = 1.8
+export const guardOffset = 4.5
+export const cityCopperMultiplier = 16
 export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '最重要手配']
 
 // ---------------------------------------------------------------------------
@@ -263,6 +266,8 @@ export type Car = {
   x: number
   /** m/s along the course */
   speed: number
+  /** Multiplier on whole copper stolen by tethering or skimming. */
+  copperMultiplier?: number
   /** Copper still on board that can be snatched */
   cash: number
   /** 0..1: AR scan progress. 1 = cash amount revealed to the player */
@@ -356,6 +361,7 @@ export type PopupKind =
   | 'checkpoint'
   | 'section'
   | 'warning'
+  | 'guardHit'
   | 'crash'
   | 'nitro'
   | 'bonus'
@@ -397,10 +403,11 @@ export type Radio = { who: string; text: string; age: number }
 
 /**
  * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
- * 'hound' Black Hound, 'army' the Dark Tumbler pilot, 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
+ * 'hound' Black Hound, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
+ * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
  * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
  */
-export type Side = 'crew' | 'hound' | 'army' | 'limits' | 'shinsei' | 'civilian' | 'other'
+export type Side = 'crew' | 'hound' | 'army' | 'guard' | 'limits' | 'shinsei' | 'civilian' | 'other'
 
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
 export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
@@ -457,6 +464,9 @@ export type RunStats = {
 }
 
 export interface RunView {
+  /** Access permission and the driver's pending turn at either Fessler junction. */
+  gateUnlocked: boolean
+  turnRight: boolean
   chase?: import('./reverse').Chase
   risk?: number
   blockedScan?: boolean
@@ -522,6 +532,8 @@ export interface RunView {
   roadblock: { s: number; lane: number; width: number } | null
   /** SSS drone hovering ahead (heat 3+) */
   drone: { s: number; x: number; h: number } | null
+  /** Airborne border patrol. Left/right are road distances, target is fixed across the road during a shot. */
+  guard: { left: number; right: number; side: number; target: number; charge: number; pulse: number; hit: boolean } | null
   /** The newest comms log line while it is still active (the same object as the last of `feed`), or null */
   radio: Radio | null
   /** Added by messages: the comms log, oldest first, at most five lines. Older lines stay until pushed out */

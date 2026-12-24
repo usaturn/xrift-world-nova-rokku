@@ -2,7 +2,7 @@
 // speaks, for which side, and the lines. All lines are written for this game; none are taken from the sourcebooks.
 // At most 24 characters per line. run.ts decides when a key speaks (chatter) and keeps the queue.
 import type { CannonballMode } from '../stars'
-import { darkTumbler, ghostGate, type SectionId, type Side } from './types'
+import { cityCopperMultiplier, darkTumbler, ghostGate, type SectionId, type Side } from './types'
 
 export type Speaker = { name: string; side: Side }
 
@@ -32,6 +32,7 @@ const period: Speaker = { name: 'アフター・ピリオド', side: 'crew' },
   miroir: Speaker = { name: '“鉄壁の”ミロワール', side: 'other' },
   patrol: Speaker = { name: '交通機動隊の無線', side: 'hound' },
   rei: Speaker = { name: '“暴走課長”レイ', side: 'hound' },
+  guard: Speaker = { name: 'フェスラー国境警備隊', side: 'guard' },
   pilot: Speaker = { name: darkTumbler, side: 'army' },
   command: Speaker = { name: 'N◎VA軍管制', side: 'army' },
   gang: Speaker = { name: 'LIMITS の無線', side: 'limits' },
@@ -76,9 +77,18 @@ export const chats = {
   tunnelOut: { who: leon, lines: ['電波が戻った。手配も少し薄れたぞ'], once: true },
   convoy: { who: destruct, lines: ['紅蓮の輸送車だ。張り付いて吸い尽くせ'], once: true },
   // Entering the sections of the phase 8 route (the branch boards announce the exits, the log does not)
-  gateOpen: { who: miroir, lines: ['正門が開いたわ。サンライズストリートへ！　国境警備隊に気をつけて'], once: true },
-  gateReturn: { who: miroir, lines: ['公宮スタジアムを抜けたわね。本線に合流して、空港へ！'], once: true },
-  trunk: { who: miroir, lines: ['正門は閉じている。幹線道へ回りなさい'], once: true },
+  gateFork: { who: miroir, lines: ['直進は房総幹線道。公国へ行くなら、ここで右よ！'], urgent: true, once: true },
+  gateClosed: { who: miroir, lines: ['公国への連絡路は封鎖中よ。幹線道を直進して'], once: true },
+  gateApproach: { who: tuner, lines: ['連絡路に入った。トンネルを抜けたら正門だ！'], urgent: true, once: true },
+  gateExit: { who: leon, lines: ['出口だ！　右に切って房総幹線道に戻るぞ'], urgent: true, once: true },
+  gateOpen: { who: miroir, lines: ['公国にはブラックハウンドもSSSもN◎VA軍も入れない'], urgent: true, once: true },
+  guardLaunch: { who: guard, lines: ['両翼、追跡開始。女大公の名において停車せよ！'], urgent: true, once: true },
+  guardAim: { who: tuner, lines: ['一発で車体が半壊するぞ！　光の帯から横に抜けろ！'], once: true },
+  guardLoot: { who: leon, lines: [`公国内はテザーもかすめ取りも${cityCopperMultiplier}倍だぞ！`], once: true },
+  guardFire: { who: guard, lines: ['警告射撃を続行。市民の車両には当てるな', '両翼、隊形を維持。公宮には近づけるな'], cool: 25 },
+  guardRecall: { who: guard, lines: ['領境に到達。追跡を終了、正門へ帰投せよ'], urgent: true, once: true },
+  gateReturn: { who: miroir, lines: ['本線に合流したわ。ハウンドに気をつけて！'], once: true },
+  trunk: { who: miroir, lines: ['幹線道に入ったわ。そのまま館山へ！'], once: true },
   temple: { who: leon, lines: ['沖の浮島が光ってる。見とれるなよ'], once: true },
   undersea: { who: leon, lines: ['館山港の下へ潜る。海底トンネルだ'], once: true },
   base: { who: leon, lines: ['地上に出た。ここから先は軍の庭だ'], once: true },

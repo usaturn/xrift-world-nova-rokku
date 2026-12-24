@@ -8,6 +8,7 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
+import { toMain } from './fessler'
 import { marks, sample } from './course'
 import type { Tracker } from './CourseSky'
 import type { SceneView } from './Hideout'
@@ -155,7 +156,7 @@ function points(count: number) {
 /** CourseScene passes the run's view: besides s it carries the car's speed and the race's elapsed time */
 type RunView = SceneView & { speed?: number; elapsed?: number }
 
-export function Flights({ view, track }: { view?: RunView; track: Tracker }) {
+export function Flights({ view, track, fessler }: { view?: RunView; track: Tracker; fessler?: boolean }) {
   const models = useModels(planes)
   const material = useMemo(lampMaterial, [])
   const centre = useMemo(() => lineLocal(0, 0, new T.Vector3()), [])
@@ -239,7 +240,7 @@ export function Flights({ view, track }: { view?: RunView; track: Tracker }) {
     let timeTo = Infinity,
       raceDt = dt
     if (view) {
-      const s = view.s
+      const s = fessler ? toMain(view.s) : view.s
       const ds = s - st.lastS
       const jumped = !Number.isFinite(ds) || Math.abs(ds) > 200
       if (jumped && s < marks.airport.approach - 150) st.landingArmed = st.takeoffArmed = true

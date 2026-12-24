@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
 import { random } from '../build'
 import { PRE, POST, length, sample } from './course'
+import { oncomingDepth } from './road'
 import type { RoadFrame } from './types'
 import type { Tracker } from './CourseSky'
 
@@ -84,10 +85,12 @@ export function Oncoming({ track }: { track: Tracker }) {
     cars.forEach((car, i) => {
       car.s -= car.speed * dt
       if (car.s < 0) car.s += SPAN
-      sample(car.s - PRE, f)
-      p.set(f.x + Math.cos(f.yaw) * car.lane, f.y, f.z - Math.sin(f.yaw) * car.lane)
-      // Far cars grow a little so their lights stay a few pixels wide in the fog
-      const grow = car.size * (1 + p.distanceTo(track.cam) / 140)
+      const s = car.s - PRE
+      sample(s, f)
+      const depth = oncomingDepth(s)
+      p.set(f.x + Math.cos(f.yaw) * car.lane, f.y - depth, f.z - Math.sin(f.yaw) * car.lane)
+      // Keep distant headlights legible, but don't let them protrude through a tunnel roof.
+      const grow = car.size * (1 + p.distanceTo(track.cam) / 140 * Math.max(0, 1 - depth))
       p.y += 0.75 * grow
       q.setFromAxisAngle(up, f.yaw)
       m.compose(p, q, k.set(grow, grow, grow))

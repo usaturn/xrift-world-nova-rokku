@@ -1,5 +1,5 @@
 import { tumbler } from '../cannonball/tumbler.ts'
-import { darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
+import { cityCopperMultiplier, darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
@@ -150,7 +150,7 @@ export const cannonballGuide: GuideSection[] = [
       ['自己ベスト', 'GO から空港まで、一時停止や区間演出を含めて計測。完走後に右操作で区間比較、左操作で精算に戻る。前進しながらアクションで再挑戦。'],
       ['決戦', 'ダークタンブラーを振り切ると解放。鳴雷の突進をかわし、排熱中にニトロで 50 m 以上離して 2 秒保て。撃破には装甲を破ってもう一撃。結果は空港で確定する。'],
       ['追う者', '鳴雷を振り切って完走すると解放。鳴雷で AX5 に迫り、55 m 以内でアクションを押して EMP を使え。味方と挟んで確保しろ。'],
-      ['公国正門', 'NEURO と全 10 件の依頼達成で開通。店頭で走行を切り替え、公国経由で空港を目指せ。'],
+      ['公国正門', `NEURO と全 10 件の依頼達成で開通。3 番目のゲートを抜けたら右操作で正門へ。直進なら本線だ。公国内はテザーもかすめ取りも通常の ${cityCopperMultiplier} 倍。出口で右に切って本線に戻れ。`],
     ],
   },
   {
@@ -163,6 +163,7 @@ export const cannonballGuide: GuideSection[] = [
         '暴走族の連合。前で全車線に広がって蛇行し、道をふさぐ。揺れる壁のすき間を抜けるか、ニトロで突っ切れ。横から体当たりしてくる族車は押し返せば転ぶ。狂戦士ハンスと女王キャサリンに注意。',
       ],
       ['LIMITS', 'ストリートギャングの改造車が後ろから群れで迫って煽ってくる。ニトロで振り切るか、追手と同じように返り討ちにしてやれ。'],
+      ['フェスラー国境警備隊', '正門を抜けるとホバー車 2 台が追ってくる。警告射撃は 1 発で車体に 50% の損傷だ。速度もコンボも落ちないが、2 発で大破するぞ。光の帯から横に抜けろ！'],
     ],
   },
 ]

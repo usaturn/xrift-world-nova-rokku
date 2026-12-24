@@ -3,6 +3,7 @@
 import { BufferGeometry, Color } from 'three'
 import { Batch, random, type XYZ } from '../build'
 import { PRE, POST, SEA, gantries, hideout, length, marks, road, sample, sections } from './course'
+import { forkS, rejoinS } from './fesslerLinks'
 import type { RoadFrame, SectionId, SpurPoint } from './types'
 import type { UV } from './signArt'
 
@@ -232,6 +233,18 @@ const BLEND = 70
 export const covered: (readonly [number, number])[] = [marks.undersea]
 export const isCovered = (s: number) => covered.some((r) => inside(s, r))
 
+// At the two Fessler junctions the oncoming carriageway passes under the turn.
+const crossings = [[forkS, forkS + 100], [rejoinS - 100, rejoinS]] as const
+const atCrossing = (s: number, e = s) => crossings.some(([a, b]) => e >= a && s <= b)
+const clearance = 5
+export function oncomingDepth(s: number) {
+  for (const [a, b] of crossings) {
+    const t = Math.max(a - s, s - b, 0) / 96
+    if (t < 1) return clearance * (1 - t * t * (3 - 2 * t))
+  }
+  return 0
+}
+
 function absolute(rel: number, roadY: number) {
   return rel <= W ? SEA - 2.5 : roadY + rel
 }
@@ -305,7 +318,7 @@ export function buildGround(b: Builder) {
         const x = side === 'left' ? road.left : road.right,
           out = side === 'left' ? -0.4 : 0.4
         b.quad('solid', s, b.p(s, x, 0), b.p(e, x, 0), b.pa(e, x + out, Math.max(SEA - 1, ha[0] - 1)), b.pa(s, x + out, Math.max(SEA - 1, ha[0] - 1)), '#1d222b')
-        if (side === 'right' && ha[0] < SEA) {
+        if (side === 'right' && ha[0] < SEA && !atCrossing(s, e)) {
           b.strip('solid', s, e, x - 0.1, 0, x - 0.1, 1.1, '#3b414c', step)
           b.strip('solid', s, e, x - 0.1, 1.1, x + 0.4, 1.1, '#4a515d', step)
           if (Math.round(s / step) % 3 === 0) b.card('glow', s, x - 0.12, 0.85, 0.5, 0.08, '#2f8dff', undefined, -Math.PI / 2)
@@ -321,45 +334,79 @@ export function buildGround(b: Builder) {
 
 const ASPHALT = '#1b1e25',
   ASPHALT_FAR = '#181a20'
+const farEdge = 9.6
+
+/** Continuous stretches of barrier or markings on either side of the openings. */
+function spans(from: number, gaps: readonly (readonly [number, number])[]) {
+  const list: [number, number][] = []
+  for (const [a, b] of [...gaps].sort((p, q) => p[0] - q[0])) {
+    if (a > from) list.push([from, a])
+    from = Math.max(from, b)
+  }
+  list.push([from, S1])
+  return list
+}
+
+function oncomingRoad(b: Builder) {
+  const left = farEdge, right = road.right
+  for (const [a, c] of crossings) {
+    b.strip('solid', a, c, left, 0, right, 0, ASPHALT)
+    for (const s of [a, c]) {
+      b.card('solid', s, (left + right) / 2, -clearance / 2, right - left, clearance, '#05070a')
+      b.box('solid', s, road.median, 0, 1.6, 0.9, 0.2, '#e7aa13')
+      b.box('glow', s, road.median, 0.56, 1.4, 0.14, 0.22, '#ffe77a')
+    }
+  }
+  // Sample the slope for the asphalt, lane paint and retaining walls together.
+  const line = (s: number, e: number, x: number, half: number, col: string) => {
+    const y0 = 0.02 - oncomingDepth(s), y1 = 0.02 - oncomingDepth(e)
+    b.quad('paint', s, b.p(s, x - half, y0), b.p(s, x + half, y0), b.p(e, x + half, y1), b.p(e, x - half, y1), col)
+  }
+  for (const [a, c] of spans(S0, crossings)) {
+    for (let s = a; s < c; s += 8) {
+      const e = Math.min(s + 8, c)
+      const y0 = -oncomingDepth(s), y1 = -oncomingDepth(e)
+      b.quad('solid', s, b.p(s, left, y0), b.p(s, right, y0), b.p(e, right, y1), b.p(e, left, y1), ASPHALT_FAR)
+      if (y0 || y1) {
+        for (const x of [left, right]) b.quad('solid', s, b.p(s, x, y0), b.p(e, x, y1), b.p(e, x, 0), b.p(s, x, 0), '#30353d')
+      }
+      if (s >= hideout.front) for (const x of [10.1, 24.7]) line(s, e, x, 0.08, '#747b88')
+    }
+    for (let s = Math.max(0, Math.ceil(a / 20) * 20); s + 8 <= c; s += 20) {
+      for (const x of [13.8, 17.4, 21]) line(s, s + 8, x, 0.07, '#6c7380')
+    }
+  }
+}
 
 export function buildRoad(b: Builder) {
-  // Surface
-  b.strip('solid', S0, S1, road.left, 0, 7.8, 0, ASPHALT, 8)
-  b.strip('solid', S0, S1, 9.6, 0, road.right, 0, ASPHALT_FAR, 8)
-  // Edge lines and lane dashes (our side and the oncoming side)
-  const solid = [-7.2, 7.2, 10.1, 24.7]
-  for (const x of solid) b.strip('paint', hideout.front, S1, x - 0.08, 0.02, x + 0.08, 0.02, x < 0 ? '#8a7a3e' : '#747b88', 8)
+  // The asphalt continues under the median and across the two openings.
+  b.strip('solid', S0, S1, road.left, 0, farEdge, 0, ASPHALT, 8)
+  oncomingRoad(b)
+  b.strip('paint', hideout.front, S1, -7.28, 0.02, -7.12, 0.02, '#8a7a3e')
+  for (const [a, c] of spans(hideout.front, crossings)) b.strip('paint', a, c, 7.12, 0.02, 7.28, 0.02, '#747b88')
   for (let s = 0; s < S1; s += 20)
-    for (const x of [-3.6, 0, 3.6, 13.8, 17.4, 21]) b.strip('paint', s, s + 8, x - 0.07, 0.02, x + 0.07, 0.02, '#6c7380', 8)
+    for (const x of [-3.6, 0, 3.6]) b.strip('paint', s, s + 8, x - 0.07, 0.02, x + 0.07, 0.02, '#6c7380', 8)
   // Reflective studs on the edge lines
   for (let s = hideout.front; s < S1; s += 12) {
     b.card('glow', s, -7.05, 0.05, 0.16, 0.06, '#ffb53d')
-    b.card('glow', s, 7.05, 0.05, 0.16, 0.06, '#e8f4ff')
+    if (!atCrossing(s)) b.card('glow', s, 7.05, 0.05, 0.16, 0.06, '#e8f4ff')
   }
 
   // Median barrier with the cyan neon line that runs the whole night road
-  for (const [x0, x1] of [[7.9, 9.5]] as const) {
-    b.wall('solid', S0, S1, x0, 0, 0.9, '#353a42', 8)
-    b.wall('solid', S0, S1, x1, 0, 0.9, '#2e3239', 8)
-    b.strip('solid', S0, S1, x0, 0.9, x1, 0.9, '#454a53', 8)
+  for (const [a, c] of spans(S0, crossings)) {
+    b.wall('solid', a, c, 7.9, 0, 0.9, '#353a42')
+    b.wall('solid', a, c, 9.5, 0, 0.9, '#2e3239')
+    b.strip('solid', a, c, 7.9, 0.9, 9.5, 0.9, '#454a53')
+    b.wall('glow', a, c, 7.88, 0.62, 0.7, '#19d6ff')
+    b.wall('glow', a, c, 9.52, 0.62, 0.7, '#19d6ff')
   }
-  b.wall('glow', S0, S1, 7.88, 0.62, 0.7, '#19d6ff', 8)
-  b.wall('glow', S0, S1, 9.52, 0.62, 0.7, '#19d6ff', 8)
-  for (let s = S0; s < S1; s += 24) b.card('glow', s, 8.7, 1.05, 0.14, 0.14, '#dff3ff')
+  for (let s = S0; s < S1; s += 24) if (!atCrossing(s)) b.card('glow', s, 8.7, 1.05, 0.14, 0.14, '#dff3ff')
 
-  // Guardrails (outside the tunnels, where walls take over). The left one opens where a link road leaves our
-  // leftmost lane, up to just past its gore (phase 8, north)
-  const links = [marks.gateSpur, marks.plantSpur]
-  const linkMouths = links.map((p) => [p[0][0], p[0][0] + 95] as const)
+  // The plant flyover leaves on the left. Both Fessler ramps open on the right.
+  const plant = marks.plantSpur[0][0]
   for (const x of [road.leftRail, road.rightRail]) {
-    const spans: [number, number][] = []
-    let from = x < 0 ? hideout.front : S0
-    for (const [a, c] of [...covered, ...(x < 0 ? linkMouths : [])].sort((p, q) => p[0] - q[0])) {
-      spans.push([from, a])
-      from = c
-    }
-    spans.push([from, S1])
-    for (const [a, c] of spans) {
+    const gaps = x < 0 ? [[plant, plant + 95] as const] : crossings
+    for (const [a, c] of spans(x < 0 ? hideout.front : S0, [...covered, ...gaps])) {
       b.wall('solid', a, c, x, 0.52, 0.86, '#4a515c', 8)
       for (let s = a; s < c; s += 8) b.box('solid', s, x + Math.sign(x) * 0.12, 0, 0.12, 0.8, 0.12, '#30353d')
       for (let s = a; s < c; s += 12) b.card('glow', s, x - Math.sign(x) * 0.02, 0.98, 0.15, 0.15, x < 0 ? '#ffae2e' : '#ffffff')
@@ -370,10 +417,10 @@ export function buildRoad(b: Builder) {
   // crosses over the median (its arms and heads would stick up through the deck)
   // The decks cross at a slant, so their edges reach a few metres further along s than the centre line
   const ARM = 2.9
-  const overLamps = links.map((p) => spurSpan(p, 8.7 - ARM - 1, 8.7 + ARM + 1, 6))
+  const flyover = spurSpan(marks.plantSpur, 8.7 - ARM - 1, 8.7 + ARM + 1, 6)
   for (let s = 20; s < S1; s += 40) {
     if (isCovered(s) || inside(s, marks.elevated) || gantries.some((g) => Math.abs(g - s) < 8)) continue
-    if (overLamps.some((r) => r && inside(s, r))) continue
+    if (atCrossing(s) || (flyover && inside(s, flyover))) continue
     const lamp = lampColor(s)
     const top = 10.6
     b.rod('solid', s, b.p(s, 8.7, 0.9), b.p(s, 8.7, top), 0.16, '#59606c', 5)
@@ -398,7 +445,7 @@ export function gantry(b: Builder, s: number, col = '#6a717d', top = 7.6) {
 }
 
 // ---------------------------------------------------------------------------
-// Side roads (link roads to the gate and the hydrogen plant): spur()
+// Side roads (hydrogen plant flyover): spur()
 // ---------------------------------------------------------------------------
 
 export type SpurStyle = {

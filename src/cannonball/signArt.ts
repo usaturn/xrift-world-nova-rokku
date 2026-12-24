@@ -123,11 +123,10 @@ export const DEPTHS = [3, 6, 9] as const
 
 const pickOf = <T,>(r: () => number, list: readonly T[]) => list[Math.floor(r() * list.length)]
 
-/** An arrow for a branch that leaves `exit` lane: up out of the lane, then over to the right */
-function exitArrow(c: Ctx, x: number, y: number, size: number, exit: 'left' | 'right') {
+/** Both the right turn to Fessler and the plant flyover from the left lane lead to the right. */
+function exitArrow(c: Ctx, x: number, y: number, size: number) {
   c.save()
   c.translate(x, y)
-  if (exit === 'right') c.scale(-1, 1)
   c.strokeStyle = '#ffffff'
   c.fillStyle = '#ffffff'
   c.lineWidth = size * 0.16
@@ -397,7 +396,14 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
       rows.forEach(([place, km], i) => {
         const y = h / 2 + (i - (rows.length - 1) / 2) * 78
         const arrow = exit && i === 0
-        if (arrow) exitArrow(c, 52, y, 60, exit)
+        if (arrow) exitArrow(c, 52, y, 60)
+        if (!km) {
+          c.fillStyle = '#ffe17b'
+          c.textAlign = 'center'
+          c.font = fit(c, place, w - 56, 54, '800', JP)
+          c.fillText(place, w / 2, y)
+          return
+        }
         c.fillStyle = '#ffffff'
         // The distance first: the place name gets what is left of the row (it is wider now that distances run to 106 km)
         c.font = `700 56px ${LATIN}`
@@ -748,38 +754,6 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
   )
   const warning = { base: warnings[0], garrison: warnings[1], plant: warnings[2] }
 
-  const crest = atlas.add(256, 256, (c, w, h) => {
-    c.fillStyle = '#000'
-    c.fillRect(0, 0, w, h)
-    c.shadowColor = '#ffcf5a'
-    c.shadowBlur = 18
-    c.strokeStyle = '#ffd770'
-    c.lineWidth = 7
-    c.beginPath()
-    c.arc(w / 2, h / 2, 104, 0, Math.PI * 2)
-    c.stroke()
-    c.beginPath()
-    c.arc(w / 2, h / 2, 82, 0, Math.PI * 2)
-    c.stroke()
-    // A crown of five points above a shield
-    c.beginPath()
-    c.moveTo(70, 104)
-    for (let i = 0; i <= 4; i++) {
-      c.lineTo(70 + i * 29, 70)
-      if (i < 4) c.lineTo(84 + i * 29, 98)
-    }
-    c.lineTo(186, 104)
-    c.stroke()
-    c.beginPath()
-    c.moveTo(84, 118)
-    c.lineTo(172, 118)
-    c.lineTo(172, 160)
-    c.quadraticCurveTo(128, 205, 84, 160)
-    c.closePath()
-    c.stroke()
-    c.shadowBlur = 0
-  })
-
   const temple = atlas.add(512, 128, (c, w, h) => {
     c.fillStyle = '#000'
     c.fillRect(0, 0, w, h)
@@ -834,11 +808,9 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
 
   // Branch gantries (junction diagrams) and the exit signs on the gores
   const junction = {
-    gate: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '公国正門', 'FESSLER MAIN GATE', '房総南国際空港・館山', 'BOSO-MINAMI AIRPORT  TATEYAMA')),
     plant: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '水素プラント', 'HYDROGEN PLANT', '房総南国際空港', 'BOSO-MINAMI AIRPORT')),
   }
   const gore = {
-    gate: atlas.add(320, 160, (c, w, h) => goreBoard(c, w, h, '公国正門')),
     plant: atlas.add(320, 160, (c, w, h) => goreBoard(c, w, h, '水素プラント')),
   }
 
@@ -1047,7 +1019,6 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
     holo,
     facade,
     warning,
-    crest,
     temple,
     port,
     speed,

@@ -4,7 +4,8 @@ import { achieved, jobs, type Job } from './jobs'
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
-import { cityCourse, inCity, enter, leave } from './fessler'
+import { cityCourse, inCity, enter, leave, gateS, fromMain, detourSeconds, mergeS, entryCue, exitCue, turnS } from './fessler'
+import { forkS } from './fesslerLinks'
 import { availableStyles, canAcceptJob, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
 import { armyRewards, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
@@ -13,6 +14,8 @@ import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
   carSize,
+  cityCopperMultiplier,
+  guardRadius,
   cutFrozen,
   cutTiming,
   cutLength,
@@ -62,6 +65,8 @@ export type Cue =
   | 'heat'
   | 'warning'
   | 'jet'
+  | 'guardLock'
+  | 'guardShot'
   | 'takedown'
   | 'tick'
   | 'goal'
@@ -128,8 +133,9 @@ export const tuning = {
   wallBreaksCombo: 0.5,
   /** Top speed × (1 - damageSlow × damage) */
   damageSlow: 0.15,
-  /** Every hit is scaled by this: the body wore out too fast at 1 */
+  /** Scale collision damage. The border guard deals a fixed share of maximum body. */
   damageScale: 0.5,
+  guardShotDamage: 0.5,
   /** Body repaired at a Ghost Gate: `amount` for a transfer of `standard` C (× payoutScale), in proportion, at most `max`.
    *  Nothing is repaired when nothing is held */
   dakRepair: { standard: 40, amount: 0.4, max: 1 },
@@ -360,6 +366,13 @@ const zones: Record<SectionId, Zone> = {
   airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
 }
 
+// Few trucks and no armed transports or escort cars inside the border.
+const cityTraffic: Zone = { ...zones.trunk, density: 5, mix: mix(2, 3, 8, 1, 0, 0), patrol: 0, skins: {} }
+
+export function heatName(view: RunView, level: number) {
+  return view.setup?.style === 'fessler' && inCity(view.s) ? '公国警戒' : heatNames[level]
+}
+
 /** Body repaired at a Ghost Gate for `held` C transferred: proportional, capped by the damage and `dakRepair.max`; 0 if nothing is held */
 export function dakRepairFor(held: number, damage: number) {
   if (held <= 0) return 0
@@ -374,7 +387,6 @@ export function barricadeAt(course: Course, s: number): Barricade {
 
 /** Phase 8: the hydrogen plant link road. Tankers leave the leftmost lane at its first point (design 8.7 3) */
 const plantSpur = marks.plantSpur
-const plantExit = plantSpur[0][0]
 /** m/s on the link road; the tanker sent over the road crosses when the player is `lead` m short of the crossing */
 const spurTune = { speed: 21, lead: 125, signal: 350 }
 
@@ -581,10 +593,28 @@ export function createRun(
   const profile = options.profile ?? freshProfile()
   const style = options.setup?.style ?? 'normal'
   const preview = import.meta.env.DEV ? options.previewStyle : undefined
-  const selected = preview ?? (availableStyles(profile).includes(style) ? style : 'normal')
+  const unlocked = availableStyles(profile)
+  const selected = preview ?? (unlocked.includes(style) ? style : 'normal')
+  const gateUnlocked = selected === 'fessler' || (selected === 'normal' && unlocked.includes('fessler'))
   let cityActive = false
   let traversed = false
-  if (selected === 'fessler') course = cityCourse(course, () => cityActive)
+  // A point preview can start on the other side of the fork. Otherwise the
+  // route is decided on the road, even when the driver chose guidance at the shop.
+  if (selected === 'fessler' && options.from !== undefined && options.from > forkS) {
+    course = cityCourse(course, () => cityActive)
+  }
+  // The spur geometry is sampled on the original road. Convert its s, like the mainline landmarks,
+  // only when comparing with the race odometer or positioning a vehicle.
+  const raceS = (s: number) => course.fessler ? fromMain(s) : s
+  function landmarks() {
+    const [tunnelIn, tunnelOut] = marks.undersea.map(raceS)
+    const [baseFrom, baseTo] = marks.base.map(raceS)
+    const plantExit = raceS(plantSpur[0][0])
+    const plantJunction = raceS(marks.plantJunction)
+    const plantCut = course.cuts.find(cut => cut.at === plantJunction)
+    return { tunnelIn, tunnelOut, baseFrom, baseTo, plantExit, plantJunction, plantCut }
+  }
+  let route = landmarks()
   const timer = trial(profile, options.now ?? (() => performance.now()))
   const random = options.random ?? Math.random
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
@@ -608,7 +638,7 @@ export function createRun(
   const nitroTop = chase ? narukami.top : boostTop(mode)
   // 《突破》: nitro clears nearby traffic (breakout), and closed lanes do no harm (roadblock).
   const breakthrough = mode === 'breakthrough'
-  const checkpoints = course.checkpoints
+  let checkpoints = course.checkpoints
   const garage = course.garage
 
   const cars: Vehicle[] = Array.from({ length: tuning.capacity }, (_, id) => ({
@@ -666,6 +696,8 @@ export function createRun(
     voiced: 0,
   }))
   const view: RunView = {
+    gateUnlocked,
+    turnRight: false,
     phase: 'boarding',
     chase,
     setup: {
@@ -703,6 +735,7 @@ export function createRun(
     signal: 1,
     roadblock: null,
     drone: null,
+    guard: null,
     radio: null,
     feed: [],
     hint: null,
@@ -747,10 +780,12 @@ export function createRun(
   let heatQuiet = 0
   let maxHeat = 0
   let lastLevel = 0
+  let guardStart = 0
+  let nextShot = 0
+  let guardDamage = 0
   let pursuitClock = 4
   let army: keyof typeof armyRewards | null = null
   let armyPending = !!options.previewTumbler
-  const plantCut = course.cuts.find((cut) => cut.at === marks.plantJunction)
   let spawnClock = 0
   let lockAge = 0
   let lastTetherable = -Infinity
@@ -819,7 +854,8 @@ export function createRun(
   let wallBroken = false
   let honkClock = 0
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
-  const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth, hitByNarukami: false }))
+  const newEvents = () => course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth, hitByNarukami: false }))
+  let events = newEvents()
   // The comms log: lines waiting for the air in order (the traffic's lines behind the others; stale ones are dropped,
   // and an event's ending drops its side's taunts), when each key last spoke, the line each key picked last, and when
   // the last line (and the last traffic line) went on the air.
@@ -864,7 +900,8 @@ export function createRun(
    */
   function chatter(key: ChatKey, car?: Vehicle): string | null {
     const chat: Chat = chats[key]
-    if (army && chat.who.side === 'hound') return null
+    if ((army || cityActive) && chat.who.side === 'hound') return null
+    if (cityActive && chat.who.side === 'army') return null
     const last = spoken.get(key)
     if (last !== undefined && (chat.once || run.t - last < (chat.cool ?? 0))) return null
     let who = duel && chat.who.name === darkTumbler ? '鳴雷' : chat.who.name
@@ -923,7 +960,7 @@ export function createRun(
   }
 
   function zone(s: number) {
-    return zones[course.sectionAt(s).id]
+    return cityActive ? cityTraffic : zones[course.sectionAt(s).id]
   }
 
   function laneOf(x: number) {
@@ -941,8 +978,8 @@ export function createRun(
     return (1 + 0.15 * Math.min(view.combo, 10)) * (1 + 0.1 * Math.floor(view.heat))
   }
 
-  /** Pays `base` copper times the multiplier; fractions carry over. Returns the whole copper paid */
-  function payout(base: number, factor = 1, minimum = 0) {
+  /** Apply the vehicle's copper multiplier only to whole copper, keeping fractional carry at the normal rate. */
+  function payout(base: number, factor = 1, minimum = 0, exchange = 1) {
     const raw = base * multiplier() * factor * tuning.payoutScale + carry
     let whole = Math.floor(raw)
     carry = raw - whole
@@ -950,6 +987,7 @@ export function createRun(
       whole = minimum
       carry = 0
     }
+    whole *= exchange
     view.cash += whole
     return whole
   }
@@ -1040,6 +1078,7 @@ export function createRun(
     car.desired = speed ?? between(spec.speed) * zone(s).pace
     car.speed = car.desired
     car.cash = car.full = integer(spec.cash)
+    car.copperMultiplier = cityActive ? cityCopperMultiplier : 1
     car.scan = 0
     car.locked = false
     car.hit = Infinity
@@ -1068,7 +1107,7 @@ export function createRun(
     car.skin = role === 'traffic' && kind === 'truck' ? dress(s) : undefined
     if (car.skin) car.paint = 'plain'
     // Some tankers from well before the plant branch take its link road (design 8.7 3).
-    car.exit = car.skin === 'tanker' && s < plantExit - 300 && random() < 0.6
+    car.exit = car.skin === 'tanker' && s < route.plantExit - 300 && random() < 0.6
     car.lift = 0
     car.spur = undefined
     car.pay = 1
@@ -1089,7 +1128,7 @@ export function createRun(
 
   /** A traffic truck's skin where it appears (zone shares; past the plant branch the airport's) */
   function dress(s: number): Skin | undefined {
-    const skins = s >= marks.plantJunction ? zones.airport.skins : zone(s).skins
+    const skins = s >= route.plantJunction ? zones.airport.skins : zone(s).skins
     let roll = random()
     for (const [skin, share] of Object.entries(skins) as [Skin, number][]) {
       roll -= share
@@ -1119,7 +1158,7 @@ export function createRun(
 
   function density(s: number) {
     // Leave more room for passing while the tunnel walls block the radar signal.
-    if (s >= marks.undersea[0] && s < marks.undersea[1]) return 16
+    if (s >= route.tunnelIn && s < route.tunnelOut) return 16
     const z = zone(s)
     const here = course.sectionAt(s)
     return z.rush && s >= here.start + 0.7 * (here.end - here.start) ? 24 : z.density
@@ -1130,10 +1169,16 @@ export function createRun(
   }
 
   function addTraffic(s: number, lane: number, speed?: number) {
-    const kind = course.fessler && inCity(s) && random() < 0.55 ? 'limo' : pick(zone(s))
+    const kind = pick(zone(s))
     const car = spawn(kind, s, lane, 'traffic', speed)
     if (car && kind === 'armored') escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
     return car
+  }
+
+  function trafficLane() {
+    // Leave more space to dodge between the two outer lanes under the patrol.
+    if (cityActive && random() < 0.8) return random() < 0.5 ? 0 : course.lanes - 1
+    return integer([0, course.lanes - 1])
   }
 
   function populate(dt: number) {
@@ -1146,7 +1191,9 @@ export function createRun(
     const fromBehind = view.speed < 24 && random() < 0.4
     const s = fromBehind ? view.s - tuning.despawnBehind + 10 : view.s + between(tuning.spawnAhead)
     if (s > course.length - 30 || s < 40 || blockedAt(s)) return
-    const lane = integer([0, course.lanes - 1])
+    // Stagger the city traffic so two lanes don't close together during a warning shot.
+    if (cityActive && cars.some(car => car.active && Math.abs(car.s - s) < 75)) return
+    const lane = trafficLane()
     if (!free(s, course.laneX(lane), 24)) return
     addTraffic(s, lane, fromBehind ? Math.max(view.speed + 10, 30) : undefined)
     spawnClock = 0.12
@@ -1156,7 +1203,7 @@ export function createRun(
     // Traffic already on the road, leaving the start clear.
     const spacing = 1000 / density(from + 100)
     for (let s = Math.max(from + 60, 50); s < from + tuning.spawnAhead[0]; s += spacing) {
-      const lane = integer([0, course.lanes - 1])
+      const lane = trafficLane()
       if (!free(s, course.laneX(lane), 20) || blockedAt(s)) continue
       addTraffic(s + random() * spacing * 0.5, lane)
     }
@@ -1219,7 +1266,7 @@ export function createRun(
     } else if (car.lane === car.goal && car.blink === 0) {
       const stuck = leader && gap < safe * 1.6 && leader.speed < car.desired - 2
       const merging = road && car.s > road.s - 260 && car.s < road.s && car.lane !== road.lane
-      if (car.exit && car.s > plantExit - spurTune.signal) {
+      if (car.exit && car.s > route.plantExit - spurTune.signal) {
         // Bound for the plant: over to the leftmost lane and signal left for the link road.
         if (car.lane > 0) {
           if (canEnter(car, car.lane - 1)) signal(car, -1, 0.6)
@@ -1227,7 +1274,7 @@ export function createRun(
       } else if (merging) {
         const direction = Math.sign(road.lane - car.lane)
         if (canEnter(car, car.lane + direction)) signal(car, direction, 0.6)
-      } else if (stuck || car.restless <= 0) {
+      } else if (stuck || (!cityActive && car.restless <= 0)) {
         car.restless = between([6, 15])
         const options = [-1, 1].filter((d) => canEnter(car, car.lane + d))
         if (options.length) signal(car, options[Math.floor(random() * options.length)], 1.2)
@@ -1386,6 +1433,134 @@ export function createRun(
     }
   }
 
+  /** The mainline vehicles keep going straight. Never move them (or a tether) onto a link. */
+  function clearRoad() {
+    release()
+    lastTetherable = -Infinity
+    tetherCooldown = 0
+    view.target = -1
+    view.bust = 0
+    view.drone = null
+    view.guard = null
+    crew = null
+    view.shinsei = null
+    run.loot.length = 0
+    feedQueue.length = 0
+    view.feed.length = 0
+    view.radio = null
+    view.popups.length = 0
+    for (const car of cars) {
+      car.active = car.locked = false
+      car.withdrawing = 0
+    }
+  }
+
+  function crossBorder(entering: boolean) {
+    cityActive = entering
+    if (entering) fill(gateS)
+    else {
+      clearRoad()
+      chatter('guardRecall')
+    }
+  }
+
+  /** Only the right turn earns the extra time. Keep the checkpoint count, split
+   * times and the original road intact for a driver who goes straight. */
+  function takeFork() {
+    course = run.course = cityCourse(course, () => cityActive)
+    checkpoints = course.checkpoints
+    route = landmarks()
+    events = newEvents().filter(event => event.start >= forkS)
+    // Both routes have exactly the same cuts up to the fork.
+    nextCut = course.cuts.findIndex(cut => cut.s >= enter)
+    clearRoad()
+    view.setup!.style = 'fessler'
+    view.turnRight = false
+    view.clock += detourSeconds
+    popup('checkpoint', `公国正門 +${detourSeconds}s`)
+    emit('checkpoint')
+  }
+
+  function junctions(previous: number, right: number) {
+    const entering = !course.fessler && previous < forkS && view.s >= entryCue
+    const leaving = course.fessler && previous < turnS && view.s >= exitCue
+    if (entering || leaving) {
+      if (entering) chatter(gateUnlocked ? 'gateFork' : 'gateClosed')
+      // A short steering input also works on a touch stick. Left cancels the pending turn.
+      if (gateUnlocked && Math.abs(right) > 0.3) view.turnRight = right > 0
+    }
+    if (entering && view.s >= forkS) {
+      if (view.turnRight) takeFork()
+      else if (view.setup?.style === 'fessler') view.setup.style = 'normal'
+    }
+    if (leaving) {
+      if (!view.turnRight) {
+        // Wait at the last bend if the driver missed the sign. Keep steering
+        // available even at rest; do not roll onto the wrong carriageway.
+        const stop = turnS - 2
+        view.s = Math.min(view.s, stop)
+        view.speed = Math.min(view.speed, Math.sqrt(90 * (stop - view.s)))
+      } else if (view.s >= turnS) view.turnRight = false
+    }
+    if (course.fessler && previous < mergeS && view.s >= mergeS) {
+      traversed = true
+      pursuitClock = 2
+      fill(view.s)
+    }
+  }
+
+  /** Two flying interceptors come up from behind, then take turns painting a strip across the road.
+   * The lock stays where it was announced. A lane change always clears it, even under full boost. */
+  function guardPatrol(dt: number) {
+    if (view.s < gateS) return
+    if (!view.guard) {
+      guardStart = run.t
+      nextShot = run.t + 5
+      view.guard = { left: view.s - 24, right: view.s - 32, side: 1, target: 0, charge: 0, pulse: 0, hit: false }
+      chatter('guardLaunch')
+      chatter('guardAim')
+      chatter('guardLoot')
+    }
+    const guard = view.guard
+    const age = run.t - guardStart
+    const lead = 3 * Math.sin(age * 0.85)
+    guard.left = view.s + Math.min(21 + lead, -24 + age * 20)
+    guard.right = view.s + Math.min(21 - lead, -32 + age * 17)
+    guard.pulse = Math.max(0, guard.pulse - dt / 0.65)
+    const remaining = nextShot - run.t
+    if (remaining >= 1.5) return
+    if (!guard.charge) {
+      guard.side *= -1
+      guard.target = view.x
+      emit('guardLock', guard.side)
+      if (age > 10) chatter('guardFire')
+    }
+    if (remaining > 0) {
+      guard.charge = 1 - remaining / 1.5
+      return
+    }
+    nextShot += 8
+    guard.charge = 0
+    guard.pulse = 1
+    guard.hit = Math.abs(view.x - guard.target) <= guardRadius
+    emit('guardShot', guard.side)
+    if (!guard.hit) {
+      popup('near', '回避', '国境警備隊')
+      return
+    }
+    if (invincible) {
+      popup('near', '警告射撃 無効', '無敵')
+      return
+    }
+    // Track this share separately so it never reduces top speed or breaks the combo.
+    const damage = Math.min(tuning.guardShotDamage, 1 - view.damage)
+    timer.hurt()
+    guardDamage += damage
+    view.damage += damage
+    popup('guardHit', '警告射撃 命中', `車体 −${Math.round(damage * 100)}%`)
+    checkDamage()
+  }
+
   function police(dt: number) {
     pursuitClock -= dt
     const level = Math.min(5, Math.floor(view.heat))
@@ -1424,10 +1599,10 @@ export function createRun(
     if (army) return
     const section = view.section.id
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
-    if (duel && view.s >= marks.base[0]) armyPending = true
+    if (duel && view.s >= route.baseFrom) armyPending = true
     const rear = view.s - (duel && armyPending ? 35 : 110)
     // The military clearance is earned at the gate, independent of police spawn slots or later HEAT.
-    const dispatch = armyPending && !view.cut && (duel || (view.s > (plantCut?.s ?? marks.base[1]) && rear > marks.base[1] + 5))
+    const dispatch = armyPending && !view.cut && (duel || (view.s > (route.plantCut?.s ?? route.baseTo) && rear > route.baseTo + 5))
     const tier = dispatch ? 2 : chasing === 2 && level >= 4 ? 1 : 0
     if (dispatch || (!armyPending && chasing < cap && pursuitClock <= 0 && section !== 'kisara')) {
       let lane = laneOf(view.x)
@@ -1545,6 +1720,10 @@ export function createRun(
       breakCombo()
       popup('crash', text ?? 'CRASH', `損傷 ${Math.round(view.damage * 100)}%`)
     }
+    checkDamage()
+  }
+
+  function checkDamage() {
     if (view.damage >= 0.75 && !warnedDamage) {
       warnedDamage = true
       popup('warning', 'DAMAGE', '車体損傷 危険')
@@ -1581,7 +1760,7 @@ export function createRun(
       breakout()
     }
     if (!view.boosting) shielded = false
-    const slow = 1 - tuning.damageSlow * view.damage
+    const slow = 1 - tuning.damageSlow * (view.damage - guardDamage)
     run.car.braking = forward < -0.3 || run.ended >= 0
     if (run.ended >= 0) {
       // Endings: the goal and time up coast down over 2 s, a wreck spins out, a bust stops hard.
@@ -1615,7 +1794,11 @@ export function createRun(
     if (Math.abs(view.x) > course.edge) {
       view.x = Math.sign(view.x) * course.edge
       run.car.lat = -Math.sign(view.x) * 1.2
-      if (racing) {
+      const turningRight = gateUnlocked && right > 0.3 && (
+        view.s >= entryCue && (view.s < forkS || course.fessler && view.s < forkS + 150) ||
+        course.fessler && view.s >= exitCue && view.s < mergeS
+      )
+      if (racing && !turningRight) {
         view.speed = Math.max(0, view.speed - tuning.wallDrag * dt)
         run.car.scraping = 1
         walled += dt
@@ -1663,7 +1846,7 @@ export function createRun(
       if (car.cash === 0 && car.role === 'gold') completed.add('gold')
       car.skimmed = true
       car.hit = 0
-      const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1)
+      const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1, car.copperMultiplier)
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
@@ -2210,7 +2393,7 @@ export function createRun(
     while (drainCarry >= 1 && car.cash > 0) {
       drainCarry -= 1
       car.cash -= 1
-      tether.taken += payout(1, car.pay * risk())
+      tether.taken += payout(1, car.pay * risk(), 0, car.copperMultiplier)
       if (drainSound <= 0) {
         drainSound = 1 / Math.min(tuning.tether.drainSounds, rate)
         emit('drain', rate)
@@ -2387,7 +2570,7 @@ export function createRun(
       if (view.s >= line) {
         event.state = 2
         // This run's cash includes Ghost Gate transfers. Check before the checkpoint pays out or raises HEAT.
-        if (!duel && line === marks.base[1] && view.cash >= tumbler.minCash && view.heat >= 5) {
+        if (!duel && line === route.baseTo && view.cash >= tumbler.minCash && view.heat >= 5) {
           armyPending = true
           chatter('armyClearance')
         }
@@ -3436,7 +3619,7 @@ export function createRun(
 
   function begin() {
     if (view.phase !== 'boarding') return
-    const location = chase ? marks.base[0] : options.from
+    const location = chase ? route.baseFrom : options.from
     if (location !== undefined) {
       const from = clamp(location, 0, course.length - 50)
       for (const car of cars) car.active = false
@@ -3444,6 +3627,7 @@ export function createRun(
       cityActive = !!course.fessler && inCity(from)
       view.x = course.laneX(1)
       view.clock = 45
+      if (course.fessler && from < mergeS) view.clock += detourSeconds
       if (options.previewTumbler) view.heat = 5
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
@@ -3456,7 +3640,7 @@ export function createRun(
         view.nitro = 1
         view.clock = (course.length - from) / 61
         view.checkpoint = course.length
-      } else fill(from)
+      } else if (!course.fessler || cityActive || from >= mergeS) fill(from)
     }
     view.phase = 'countdown'
     view.countdown = tuning.countdown
@@ -3493,7 +3677,8 @@ export function createRun(
     view.target = -1
     view.hint = null
     for (const car of cars) car.locked = false
-    const pursued = !!view.drone || cars.some(car => car.active && (car.role === 'pursuit' || riding(car) || (car.role === 'shinsei' && car.job >= 0)))
+    const pursued = !!view.guard || !!view.drone || cars.some(car => car.active && (car.role === 'pursuit' || riding(car) || (car.role === 'shinsei' && car.job >= 0)))
+    view.guard = null
     // The run is over: a LIMITS pack still on the car rides off instead of circling the stopped car.
     if (pack) for (const car of pack.members) if (riding(car)) car.job = -2
     if (crew) for (const car of crew.members) if (car.active && car.role === 'shinsei' && car.job >= 0) car.job = -2
@@ -3601,7 +3786,7 @@ export function createRun(
       view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
-    if (!duel && view.s > marks.undersea[1] && view.s < marks.base[1] && view.cash >= tumbler.minCash) {
+    if (!duel && view.s > route.tunnelOut && view.s < route.baseTo && view.cash >= tumbler.minCash) {
       chatter('armyRadio')
       if (level === 5) {
         chatter('reiStandBy')
@@ -3609,7 +3794,7 @@ export function createRun(
       }
     }
     if (level > lastLevel) {
-      popup('warning', `HEAT ${level}`, heatNames[level])
+      if (!cityActive || view.s >= gateS) popup('warning', `HEAT ${level}`, heatName(view, level))
       emit('heat', level)
       if (level >= 4) {
         chatter('heat4')
@@ -3630,7 +3815,9 @@ export function createRun(
       view.section = section
       popup('section', section.name, section.caption)
       emit('section')
-      if (course.fessler && inCity(view.s)) {
+      if (course.fessler && section.start === forkS) chatter('gateApproach')
+      else if (course.fessler && section.start === leave) chatter('gateExit')
+      else if (course.fessler && inCity(view.s)) {
         if (section.start === enter) {
           addHeat(3, false)
           chatter('gateOpen')
@@ -3662,6 +3849,7 @@ export function createRun(
         const repair = dakRepairFor(held, view.damage)
         view.sent = view.cash
         view.damage -= repair
+        guardDamage = Math.min(guardDamage, view.damage)
         const percent = Math.round(repair * 100)
         popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `GHOST GATE  修理 +${percent}%` : 'GHOST GATE')
         chatter('dak')
@@ -3712,7 +3900,7 @@ export function createRun(
     }
     spurRoadAt(plantSpur, on.d, spot)
     spurRoadAt(plantSpur, on.d + 4, spotAhead)
-    car.s = spot.s
+    car.s = raceS(spot.s)
     car.x = spot.x + on.shift * Math.max(0, 1 - on.d / 50)
     car.lift = spot.up
     car.yaw = Math.atan2(spotAhead.x - spot.x, Math.max(0.5, spotAhead.s - spot.s))
@@ -3721,7 +3909,7 @@ export function createRun(
 
   /** Seconds until the player is spurTune.lead m short of the crossing at the current speed */
   function crossingEta() {
-    return (crossing.s - spurTune.lead - view.s) / Math.max(view.speed, 8)
+    return (raceS(crossing.s) - spurTune.lead - view.s) / Math.max(view.speed, 8)
   }
 
   /**
@@ -3732,7 +3920,7 @@ export function createRun(
    */
   function tankers() {
     if (show) {
-      const p = show.spur ? show.spur.d : show.s - plantExit
+      const p = show.spur ? show.spur.d : show.s - route.plantExit
       if (!show.active || !show.exit) show = null
       else if (p >= crossing.d) show.desired = spurTune.speed
       else {
@@ -3741,12 +3929,12 @@ export function createRun(
       }
       return
     }
-    if (tankerSent || view.phase !== 'race' || view.s < plantExit - 1600) return
+    if (tankerSent || view.phase !== 'race' || view.s < route.plantExit - 1600) return
     const eta = crossingEta()
     const p = crossing.d - spurTune.speed * eta
     if (p < -120) return
     tankerSent = true
-    const s = p < 0 ? plantExit + p : plantExit
+    const s = p < 0 ? route.plantExit + p : route.plantExit
     // Too late to show it crossing ahead (a start past the base, or a crawl): skip rather than pop it in close.
     if (eta < 3 || s - view.s < 250) return
     if (p < 0 && !free(s, course.laneX(0), 20)) {
@@ -3799,7 +3987,7 @@ export function createRun(
       else steerTraffic(car, dt)
       car.s += car.speed * dt
       car.yaw = approach(car.yaw, car.speed > 1 ? Math.atan2(car.lat, car.speed) : 0, 1.2 * dt)
-      if (car.exit && car.s >= plantExit && car.role === 'traffic') {
+      if (car.exit && car.s >= route.plantExit && car.role === 'traffic') {
         enterSpur(car)
         if (car.spur) continue
       }
@@ -3834,11 +4022,8 @@ export function createRun(
       cut.age += dt
       if (course.fessler && cut.age >= cutTiming.out) {
         const boundary = course.cuts[cut.index].s
-        if (boundary === enter) cityActive = true
-        if (boundary === leave && cityActive) {
-          traversed = true
-          cityActive = false
-        }
+        if (boundary === enter && !cityActive) crossBorder(true)
+        if (boundary === leave && cityActive) crossBorder(false)
       }
       if (cutFrozen(cut)) return
       // Driving on: a pursuer still close gets a line, so it reads as having chased the car over the road skipped.
@@ -3867,7 +4052,8 @@ export function createRun(
         // A start inside a section (?cannonball=<section>) hears its line here: progress() only speaks on a change.
         const line = sectionLines[view.section.id]
         // A preview starting inside the tunnel or at the port has already passed the approach.
-        if (line && (line !== 'undersea' || view.s < marks.undersea[0])) chatter(line)
+        if (cityActive) chatter('gateOpen')
+        else if (line && (line !== 'undersea' || view.s < route.tunnelIn)) chatter(line)
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {
@@ -3881,6 +4067,7 @@ export function createRun(
       run.ended += dt
       if (!chase && view.result?.race && run.ended > 1 && Math.abs(controls.right) > 0.55) view.result.details = controls.right > 0
     }
+    const previous = view.s
     drive(dt, controls)
     if (chase) {
       if (view.phase === 'race') {
@@ -3896,9 +4083,23 @@ export function createRun(
       return
     }
     if (view.phase === 'race') {
+      junctions(previous, controls.right)
+      // The scene changes under the veil. No old pursuer gets a final collision across the border.
+      if (course.fessler && cityActive !== inCity(view.s)) {
+        progress(dt)
+        return
+      }
+      if (course.fessler && !cityActive && view.s >= forkS && view.s < mergeS) {
+        progress(dt)
+        view.action = hint()
+        return
+      }
       populate(dt)
-      tankers()
-      police(dt)
+      if (cityActive) guardPatrol(dt)
+      else {
+        tankers()
+        police(dt)
+      }
     }
     scripted(dt)
     traffic(dt)

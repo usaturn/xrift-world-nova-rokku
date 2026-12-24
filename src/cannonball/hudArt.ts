@@ -1,5 +1,6 @@
 import { jobs } from './jobs'
-import { inCity } from './fessler'
+import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
+import { forkS } from './fesslerLinks'
 import { checkpoints } from './course'
 import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
@@ -16,7 +17,8 @@ import {
   cutTiming,
   darkTumbler,
   gameName,
-  heatNames,
+  guardOffset,
+  guardRadius,
   type Car,
   type CarKind,
   type Course,
@@ -31,7 +33,7 @@ import {
 import { pauseScreen } from './pauseArt'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
-import { boostTop, goalCaption, grades, nitroCells, tuning } from './run'
+import { boostTop, goalCaption, grades, heatName, nitroCells, tuning } from './run'
 import { drawModeFlash, drawModePanel, drawModeRush, markReach, modeFiring, modeHit, modeLook } from './modeArt'
 
 export type Pen = CanvasRenderingContext2D
@@ -77,6 +79,7 @@ export const popupColors: Record<PopupKind, string> = {
   checkpoint: green,
   section: cyan,
   warning: red,
+  guardHit: red,
   crash: red,
   nitro: cyan,
   bonus: gold,
@@ -397,7 +400,9 @@ function remember(view: RunView, memo: Memo, t: number) {
     if (memo.section && view.phase === 'race') memo.sectionAt = t
     memo.section = view.section.id
   }
-  if (view.damage > memo.damage + 0.004) memo.damageAt = t
+  // The red flash signals a hit without scrambling the instruments.
+  const warningHit = view.guard?.pulse && view.guard.hit
+  if (!warningHit && view.damage > memo.damage + 0.004) memo.damageAt = t
   memo.damage = view.damage
   if (view.comboTime > memo.comboTop || view.combo === 0) memo.comboTop = Math.max(1, view.comboTime)
   const signal = view.signal ?? 1
@@ -416,7 +421,7 @@ export function glitchLevel(view: RunView, memo: Memo, t: number) {
   const signal = view.signal ?? 1
   const drop = signal > 0.02 && signal < 0.98 ? 0.9 : 0
   const restored = 1 - clamp01((t - memo.restoredAt) / 0.5)
-  const spike = hash(Math.floor(t * 4), 7) > 0.96 - view.heat * 0.01 ? 0.16 : 0
+  const spike = !view.guard && hash(Math.floor(t * 4), 7) > 0.96 - view.heat * 0.01 ? 0.16 : 0
   return Math.max(hit, crash, drop, restored * 0.7, spike, view.damage >= 0.75 ? 0.14 : 0)
 }
 
@@ -523,7 +528,7 @@ function chain(c: Pen, x: number, y: number, w: number, view: RunView, memo: Mem
     const fill = clamp01(view.heat - i)
     star(c, x + (tight ? 24 + i * 21 : 26 + i * 30), y + 99, tight ? 9 : 11, fill, flash ? white : hot ? red : amber)
   }
-  pair(c, heatNames[level], 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', tight ? 13 : 16, hot ? red : '#ffe2b8')
+  pair(c, heatName(view, level), 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', tight ? 13 : 16, hot ? red : '#ffe2b8')
 }
 
 function star(c: Pen, x: number, y: number, r: number, fill: number, color: string) {
@@ -545,6 +550,19 @@ function star(c: Pen, x: number, y: number, r: number, fill: number, color: stri
   }
 }
 
+function nextGate(view: RunView, course: Course) {
+  if (course.fessler && view.s >= forkS && view.s < mergeS) {
+    if (view.s < gateS) return { label: '正門まで ' + distance(gateS - view.s), color: gold }
+    return { label: '本線まで ' + distance(mergeS - view.s), color: green }
+  }
+  const cp = course.checkpoints?.[view.next ?? 0]
+  const to = cp ? course.mapDistance(cp.s) : course.mapLength
+  const left = distance(Math.max(0, to - course.mapDistance(view.s)))
+  return cp
+    ? { label: 'GATE ' + left + ' +' + cp.bonus + 's', color: green }
+    : { label: 'GOAL ' + left, color: magenta }
+}
+
 /** Section number and name, the security rank chip, and the distance to the next Ghost Gate */
 function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Course) {
   const accent = accentOf(view)
@@ -563,11 +581,8 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
     frame(c, x + 16, y + 62, 112, 28, color, 7, color + '30')
     write(c, rankNames[rank], x + 72, y + 76, 15, color, 'center', 100)
   }
-  const cps = course.checkpoints ?? []
-  const next = view.next ?? 0
-  const cp = cps[next]
-  const label = cp ? 'GATE ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
-  shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
+  const gate = nextGate(view, course)
+  shine(c, gate.label, x + w - 16, y + 77, 20, gate.color, 'right', w - 150, 6)
 }
 
 function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size = 52) {
@@ -665,6 +680,24 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
       c.fillRect(px - half, py - 3, half * 2, 6)
     }
   }
+  const guard = view.guard
+  if (guard) {
+    for (const side of [-1, 1]) {
+      const px = sx(side * guardOffset)
+      const py = sy((side < 0 ? guard.left : guard.right) - view.s)
+      c.fillStyle = guard.side === side && guard.charge ? white : gold
+      c.beginPath()
+      c.moveTo(px - 7, py - 4)
+      c.lineTo(px, py + 5)
+      c.lineTo(px + 7, py - 4)
+      c.closePath()
+      c.fill()
+    }
+    if (guard.charge) {
+      c.fillStyle = '#ff208e77'
+      c.fillRect(sx(guard.target - guardRadius), sy(26), 2 * guardRadius * k, zero - sy(26))
+    }
+  }
   if (view.drone) {
     // Interference while the SSS drone is overhead.
     for (let i = 0; i < 26; i++) {
@@ -688,6 +721,7 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
  */
 const sideColors: Record<Exclude<Side, 'crew'>, string> = {
   hound: '#6aa8ff',
+  guard: '#ff81bd',
   army: amber,
   limits: '#b6ff1f',
   shinsei: '#ff2e55',
@@ -709,17 +743,27 @@ export function pcCardTop() {
   return pcRightY + pcClockH + 12 + pcWalletH + 12 + 122 + 16
 }
 
+const atGate = (view: RunView) => view.setup?.style === 'fessler' && view.s >= enter && view.s < gateS
+
 /** The radio drum, viewed along its side. Rows travel up the front of the cylinder.
  * Projecting the row angles compresses the older lines near the rim. The last row
  * has a wider pitch to keep the incoming call large and clear of the lower rim. */
 export function comms(c: Pen, x: number, y: number, w: number, h: number, view: RunView, t: number) {
   const accent = accentOf(view)
+  const latest = view.feed[view.feed.length - 1]
+  // Leave the crest and the opening doors visible on the approach.
+  if (atGate(view)) {
+    if (latest) {
+      frame(c, x, y, w, 42, accent, 9, '#081526de')
+      shine(c, latest.who + '　' + latest.text, x + w / 2, y + 21, 20, white, 'center', w - 32, 6)
+    }
+    return
+  }
   const r = h / 2
   const cap = r * 0.19
   const left = x + cap + 2
   const right = x + w - cap - 2
   const cy = y + r
-  const latest = view.feed[view.feed.length - 1]
   const rise = latest ? 1 - ease(latest.age / 0.28) : 0
   const surface = c.createLinearGradient(0, y, 0, y + h)
   surface.addColorStop(0, '#07182efa')
@@ -1054,7 +1098,7 @@ function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, s
   const list: Popup[] = []
   for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
     const p = view.popups[i]
-    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.kind === 'mode' || p.age > 2.6) continue
+    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'guardHit' || p.kind === 'checkpoint' || p.kind === 'mode' || p.age > 2.6) continue
     list.push(p)
   }
   let yy = y
@@ -1098,11 +1142,19 @@ function crosshair(c: Pen, cx: number, cy: number, view: RunView) {
   c.fillRect(cx - 2, cy - 2, 4, 4)
 }
 
-type Warning = [string, string, number]
+type Warning = [string, string, number, directionColor?: string]
 
 /** Live jet and roadblock warnings first, then popups newest first, then heavy damage */
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
+  if (view.s >= entryCue && view.s < forkS) {
+    if (!view.gateUnlocked) rows.push(['公国正門　進入禁止', '↑ 本線直進', 1])
+    else rows.push([view.turnRight ? '正門へ右折　◀ 左で取消' : '↑ 本線　右操作で公国', distance(forkS - view.s), 1, view.turnRight ? green : gold])
+  }
+  if (view.setup?.style === 'fessler' && view.s >= exitCue && view.s < turnS) {
+    rows.push([view.turnRight ? '本線へ右折' : '右操作で本線へ', distance(turnS - view.s), 1, view.turnRight ? green : gold])
+  }
+  if (view.guard?.charge) rows.push(['光の帯から離れろ', 'LOCK ' + Math.floor(view.guard.charge * 100) + '%', 2])
   const jet = view.cars.find((car) => car.active && car.role === 'pursuit' && car.jet)?.jet
   if (jet?.narukami && jet.phase !== 'idle') {
     const labels = { warning: '突進予告　スキャン妨害', firing: '突進中', cooling: '排熱中　今だ！' }
@@ -1115,7 +1167,7 @@ function collectWarnings(view: RunView) {
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
     const p = view.popups[i]
-    if (p.kind !== 'warning' || p.age >= 2.6 || (rb && p.text.startsWith('検問'))) continue
+    if ((p.kind !== 'warning' && p.kind !== 'guardHit') || p.age >= 2.6 || (rb && p.text.startsWith('検問'))) continue
     // LIMITS warnings belong to the LIMITS board on the right (ArTags / limitsArt), not to this row.
     if (p.text.startsWith('LIMITS')) continue
     rows.push([p.text, p.sub ?? '', 2.5])
@@ -1162,11 +1214,18 @@ function warnings(c: Pen, cx: number, y: number, view: RunView, t: number, size:
     const top = y + k * step
     let left = cx - (items.reduce((sum, i) => sum + widths[i], 0) + gap * (items.length - 1)) / 2
     for (const i of items) {
-      const [jp, en, rate] = rows[i]
+      const [jp, en, rate, direction] = rows[i]
       const on = blink(t, rate)
-      frame(c, left, top, widths[i], chipH, red, 7, on ? '#5a061670' : '#22030a48')
-      warnSign(c, left + size * 1.1, top + chipH / 2, size * 0.5, on ? red : '#ff315699')
-      halo(c, () => pair(c, jp, en, left + size * 2.1, top + chipH / 2, on ? white : red, 'left', size, on ? white : '#ffd0d8'))
+      const cy = top + chipH / 2
+      if (direction) {
+        frame(c, left, top, widths[i], chipH, direction, 7, '#041422e0')
+        write(c, '▶', left + size * 1.1, cy, size, direction, 'center')
+        halo(c, () => pair(c, jp, en, left + size * 2.1, cy, white, 'left', size, direction))
+      } else {
+        frame(c, left, top, widths[i], chipH, red, 7, on ? '#5a061670' : '#22030a48')
+        warnSign(c, left + size * 1.1, cy, size * 0.5, on ? red : '#ff315699')
+        halo(c, () => pair(c, jp, en, left + size * 2.1, cy, on ? white : red, 'left', size, on ? white : '#ffd0d8'))
+      }
       left += widths[i] + gap
     }
   })
@@ -1193,6 +1252,8 @@ function bannerAge(view: RunView, memo: Memo, t: number) {
  * `size` is the name's height; the whole line shrinks to fit `width`.
  */
 function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, course: Course, memo: Memo, t: number, size: number) {
+  // The gatehouse already carries this district's name directly behind the banner.
+  if (course.fessler && view.section.start === enter) return false
   const a = bannerAge(view, memo, t)
   if (a < 0) return false
   const accent = accentOf(view)
@@ -1200,7 +1261,7 @@ function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, co
   const number = course.fessler && inCity(view.s) ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
   const rank = view.section.rank
   const cp = (course.checkpoints ?? [])[view.next ?? 0]
-  const gateBonus = cp ? 'GATE +' + cp.bonus + 's' : ''
+  const gateBonus = cp && !(course.fessler && inCity(view.s)) ? 'GATE +' + cp.bonus + 's' : ''
   // Measure at `size`, then scale the line down to the width.
   const small = (s: number) => Math.max(12, s * 0.44)
   setFont(c, size)
@@ -1405,6 +1466,27 @@ function nowPlaying(c: Pen, B: Box, title: string, driving: boolean) {
   c.restore()
 }
 
+// Use the popup's age so the flash survives a fatal hit, when the patrol disappears.
+// Tint the road and instruments more lightly than the edges on both pulses.
+const guardFlashTime = 0.9
+function guardFlash(c: Pen, { w, h }: Box, age: number) {
+  const impact = 1 - clamp01(age / 0.38)
+  const echo = 0.65 * clamp01((age - 0.28) / 0.16) * clamp01((guardFlashTime - age) / 0.46)
+  c.save()
+  c.globalAlpha = impact + echo
+  c.fillStyle = 'rgba(255, 0, 38, 0.42)'
+  c.fillRect(0, 0, w, h)
+  for (const gradient of [c.createLinearGradient(0, 0, w, 0), c.createLinearGradient(0, 0, 0, h)]) {
+    gradient.addColorStop(0, '#ff0026')
+    gradient.addColorStop(0.18, '#ff002600')
+    gradient.addColorStop(0.82, '#ff002600')
+    gradient.addColorStop(1, '#ff0026')
+    c.fillStyle = gradient
+    c.fillRect(0, 0, w, h)
+  }
+  c.restore()
+}
+
 /** Speed lines, the heat strobe (red/blue at 1 Hz), the last-5-seconds red edge and the hit flash */
 function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: boolean) {
   const { w, h } = B
@@ -1412,7 +1494,7 @@ function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: bool
     cy = h / 2
   const far = Math.hypot(cx, cy)
   const glows: [number, string][] = []
-  if (view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
+  if (!view.guard && view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
   if (view.clock < 5 && view.phase === 'race') glows.push([0.55, '255, 30, 60'])
   const hit = 1 - clamp01((t - memo.damageAt) / 0.2)
   if (hit > 0) glows.push([0.6 * hit, '255, 20, 50'])
@@ -1772,7 +1854,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   if (kind === 'portrait') {
     const compact = h < 1300
     let y = Math.min(B.top, Math.max(86, h / 2 - 454))
-    const radioH = compact ? 130 : 162
+    const radioH = atGate(view) ? 42 : compact ? 130 : 162
     const coinSize = compact ? 21 : 28
     ar(() => wallet(c, 16, y, w - 304, view, memo, t, coinSize))
     clock(c, w - 144, y + 15, view, t, tone, compact ? 38 : 46)
@@ -1786,7 +1868,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
       for (let i = 0; i < 5; i++) star(c, 152 + i * 32, y + 14, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
       const bonus = '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : '')
-      pair(c, heatNames[level], bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
+      pair(c, heatName(view, level), bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
     })
     bars(c, 330, y, w - 346, view, t, false)
     y += 58
@@ -1795,9 +1877,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const notice = !marking && signalNotice(c, w / 2, y + 22, view, memo, t, 22)
     if (!marking && !notice) ar(() => {
       if (banner(c, w / 2, y + 24, w - 32, view, course, memo, t, 28)) return
-      const cp = (course.checkpoints ?? [])[view.next ?? 0]
+      const gate = nextGate(view, course)
       write(c, view.section.name, 20, y + 15, 17, white, 'left', w * 0.5)
-      write(c, cp ? 'GATE ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 20, y + 15, 16, cp ? green : magenta, 'right')
+      write(c, gate.label, w - 20, y + 15, 16, gate.color, 'right')
     })
     y += 60
     const mapH = Math.min(200, h / 2 - 40 - y)
@@ -1841,8 +1923,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const chainY = walletY + walletH + 12
   const right = w - 24 - colW
   const mid = w / 2
-  const radioY = phone ? 24 : topY
-  const radioH = phone ? 144 : 172
+  const radioY = phone || atGate(view) ? 24 : topY
+  const radioH = atGate(view) ? 42 : phone ? 144 : 172
   const radioW = Math.min(1080, w - 2 * (colW + 36))
   // Phones: the multiplier sits under the nav, above the radar and route map.
   const phoneChainY = topY + 104 + 8
@@ -2115,7 +2197,7 @@ export function repaintGap(view: RunView, memo: Memo, t: number) {
     t - memo.gainAt < 0.6 ||
     t - memo.damageAt < 0.4 ||
     view.boosting || view.nitroGains.length > 0 || view.nitro >= 1 - 1e-6 ||
-    view.popups.some((p) => p.age < 0.4) ||
+    view.popups.some((p) => p.age < (p.kind === 'guardHit' ? guardFlashTime : 0.4)) ||
     // A hidden mode's mark (and the panel flashing with it), also on the VR banner board
     !!modeFiring(view) ||
     // A new transmission rolls the drum.
@@ -2199,6 +2281,10 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   else if (layout === 'banner') {
     if (!paused) paintBoard(c, B, view, course, memo, t)
   } else paintScreen(c, B, view, course, memo, t)
+  if (!paused && !cutting) {
+    const hit = view.popups.find(p => p.kind === 'guardHit' && p.age < guardFlashTime)
+    if (hit) guardFlash(c, B, hit.age)
+  }
   if (paused) pauseScreen(c, B, view, course, t, pauseLines[B.kind], modeLook(view))
   else if (view.musicTitle) nowPlaying(c, B, view.musicTitle, !cutting && view.phase === 'race')
 }
@@ -2272,10 +2358,12 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     cells(c, 84, top + 14, tagW - 114, 16, car.scan, 8, cyan, '#3ef4ff22')
     write(c, kindNames[car.kind][0], 20, top + 48, 14, steel, 'left', tagW - 40)
   } else if (car.cash > 0) {
-    const i = coinFor(car.cash)
+    const multiplier = car.copperMultiplier ?? 1
+    const amount = car.cash * multiplier
+    const i = coinFor(amount)
     coin(c, 32, top + 24, 14, i)
-    shine(c, '+' + car.cash + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
-    write(c, practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
+    shine(c, '+' + amount + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
+    write(c, multiplier > 1 ? '公国×' + multiplier : practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
     cells(c, 20, top + 46, tagW - 40, 8, car.full ? car.cash / car.full : 1, 10, metals[i], '#9fd8ff1a')
   } else {
     write(c, 'EMPTY', tagW / 2, top + 33, 26, '#8cb3cc', 'center')

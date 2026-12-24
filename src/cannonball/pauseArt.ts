@@ -36,9 +36,9 @@ import {
   type Box,
   type Pen,
 } from './hudArt'
-import { nitroCells } from './run'
+import { heatName, nitroCells } from './run'
 import { drawRouteMap } from './routeMap'
-import { cutSlide, gameName, ghostGate, heatNames, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
+import { cutSlide, gameName, ghostGate, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
 
 /** The run's star mode as the HUD names it (modeArt's modeLook), or null in a plain run */
 export type PauseMode = { name: string; color: string } | null
@@ -595,7 +595,7 @@ function tiles(c: Pen, x: number, y: number, w: number, h: number, cols: number,
     box(tx, ty, '手配度', 'HEAT ' + level, hot ? red : amber)
     const r = Math.min(S.value * 0.36, (tw - pad * 2) / 13)
     for (let k = 0; k < 5; k++) star(c, tx + pad + r + k * r * 2.6, valueY(ty), r, clamp01(view.heat - k), hot ? red : amber)
-    sub(tx, ty, heatNames[level] + '　倍率 ×' + view.multiplier.toFixed(1) + (view.combo ? '　' + view.combo + ' COMBO' : ''), hot ? '#ffb0bc' : '#ffe2b8')
+    sub(tx, ty, heatName(view, level) + '　倍率 ×' + view.multiplier.toFixed(1) + (view.combo ? '　' + view.combo + ' COMBO' : ''), hot ? '#ffb0bc' : '#ffe2b8')
   }
   {
     const [tx, ty] = place()

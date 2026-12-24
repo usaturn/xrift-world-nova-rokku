@@ -5,6 +5,7 @@ import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo } from 'react'
 import { FileLoader } from 'three'
 import { marks } from './course'
+import { toMain } from './fessler'
 import { tuning, type Cue, type Run } from './run'
 import { createSoundtrack } from './soundtrack'
 
@@ -347,6 +348,14 @@ export function useDriveAudio(enabled: boolean) {
         note([660, 660, 0.07, 0.07], pitch)
         note([880, 880, 0.22, 0.06, 0.06], pitch)
       }
+      if (name === 'guardLock') {
+        for (let i = 0; i < 3; i++) note([660, 880, 0.16, 0.05, i * 0.32, 'sine'], 1 + 0.25 * i)
+      }
+      if (name === 'guardShot') {
+        burst('bandpass', 5500, 380, 0.42, 0.16, (strength ?? 0) * 0.65)
+        note([1800, 105, 0.36, 0.08])
+        note([330, 55, 0.45, 0.08, 0.05, 'sine'])
+      }
       if (name === 'drain') {
         box.combo = (box.combo + 1) % 2
         note([box.combo ? 1800 : 2400, box.combo ? 1800 : 2400, 0.05, 0.035, 0, 'sine'])
@@ -581,7 +590,8 @@ export function useDriveAudio(enabled: boolean) {
         voices.bus.gain.gain.setTargetAtTime(duck, t, 0.3)
       }
       // Open on the first syllable at the portal, before the AR signal has fully recovered.
-      const tunnel = view.s >= marks.undersea[0] && view.s < marks.undersea[1]
+      const s = run.course.fessler ? toMain(view.s) : view.s
+      const tunnel = s >= marks.undersea[0] && s < marks.undersea[1]
       voices.bus.filter.frequency.setTargetAtTime(tunnel ? 1200 : view.cut ? 900 : 20000, t, tunnel || view.cut ? 0.2 : 0.03)
     },
     [box],
