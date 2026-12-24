@@ -59,6 +59,7 @@ export const voices: Record<Voice, string> = {
 
 export const chats = {
   // --- the crew: the run, the sections, the gates --------------------------------------------------------
+  reverse: { who: rei, lines: ['速い奴を捕まえるには、もっと速い奴が必要でな'], urgent: true },
   countdown: { who: period, lines: ['空港で待つ。手ぶらで来るなよ'], urgent: true, once: true },
   // A run with a hidden mode (not invincible): the boss, then the member the mode suits (modeLines)
   modeStart: { who: period, lines: ['今夜は特別な走りを見せてもらう'], once: true },
