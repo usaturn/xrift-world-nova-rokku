@@ -351,7 +351,7 @@ const tiers = [
 /** Pursuers allowed at each wanted level */
 const pursuitCap = [0, 1, 1, 2, 3, 3]
 
-function pursuingHound(car: Car) {
+export function pursuingHound(car: Car) {
   return car.active && car.kind === 'police' && car.tier !== 2 && car.role === 'pursuit'
 }
 
