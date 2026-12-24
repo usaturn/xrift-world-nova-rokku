@@ -151,3 +151,15 @@ test('only a finish after deferring every transfer earns ALL IN', () => {
   cross(run, course.length)
   assert.ok(run.view.result.race.divisions.includes('ALL IN RTA'))
 })
+test('holding boost disqualifies a no-nitro finish and one settlement cannot unlock an unselected job', () => {
+  const profile = settle(freshProfile(), { earned: 200 })
+  function finish(boost, job) {
+    const run = launch({ profile, setup: { job } })
+    tick(run, 4, { ...input, nitro: boost })
+    cross(run, course.length)
+    return settle(profile, run.view.result)
+  }
+  assert.equal(finish(false, 'eco').jobs.length, 1)
+  assert.equal(finish(true, 'eco').jobs.length, 0)
+  assert.equal(finish(false).jobs.length, 0)
+})

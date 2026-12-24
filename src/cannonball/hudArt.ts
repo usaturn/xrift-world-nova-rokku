@@ -1,3 +1,4 @@
+import { jobs } from './jobs'
 import { checkpoints } from './course'
 import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
@@ -1619,7 +1620,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
+  write(c, r?.completed ? '依頼達成　' + jobs[r.completed][0] : r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
@@ -1979,7 +1980,8 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     }
     // Title, its caption, and the way back under them
     shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
-    if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
+    if (r?.completed) write(c, '依頼達成　' + jobs[r.completed][0], w / 2, h * 0.59, 26, gold, 'center')
+    else if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
     else write(c, sub, w / 2, h * 0.59, 26, white, 'center')
     if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)
     return

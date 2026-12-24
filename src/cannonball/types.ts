@@ -409,6 +409,7 @@ export type NitroGain = { source: string; amount: number; age: number }
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
 export type Result = {
+  completed?: import('./jobs').Job
   duel?: 'chasing' | 'escaped' | 'down'
   titles?: import('./records').Title[]
   ending?: 'escape'

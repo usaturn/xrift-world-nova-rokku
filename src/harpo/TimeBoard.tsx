@@ -1,3 +1,4 @@
+import { jobs, jobIds } from '../cannonball/jobs'
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import type { Career } from '../cannonball/useCareer'
@@ -9,6 +10,9 @@ import { Hotspot } from './Hotspot'
 type Button = { id: string; label: string; rect: Rect; act: () => void }
 
 export function TimeBoard({ career, close }: { career: Career; close: () => void }) {
+  const [orders, showOrders] = useState(false)
+  const [jobIndex, chooseJob] = useState(0)
+  const job = jobIds[jobIndex]
   const [ranking, showRanking] = useState(false)
   const { setup, configure, profile } = career
   const [index, select] = useState(0)
@@ -16,12 +20,24 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
   const buttons: Button[] = ranking ? [
     { id: 'prev', label: '◀', rect: { x: 500, y: 135, w: 94, h: 88 }, act: () => select((index + divisions.length - 1) % divisions.length) },
     { id: 'next', label: '▶', rect: { x: 1006, y: 135, w: 94, h: 88 }, act: () => select((index + 1) % divisions.length) },
-    { id: 'close', label: '店頭に戻る', rect: { x: 510, y: 747, w: 580, h: 89 }, act: () => showRanking(false) },
+    { id: 'close', label: '走行設定に戻る', rect: { x: 510, y: 747, w: 580, h: 89 }, act: () => showRanking(false) },
   ] : []
   function option(id: string, label: string, act: () => void, y: number) {
     buttons.push({ id, label, rect: { x: 510, y, w: 580, h: 75 }, act })
   }
-  if (!ranking) {
+  if (orders) {
+    option('prev', '▲　前の依頼', () => chooseJob((jobIndex + jobIds.length - 1) % jobIds.length), 128)
+    option('next', '▼　次の依頼', () => chooseJob((jobIndex + 1) % jobIds.length), 480)
+    const locked = job === 'army' && profile.high < thresholds.S
+    option('accept', locked ? 'Sランクで決戦を解放' : 'この依頼を受ける', () => {
+      if (!locked) {
+        configure({ ...setup, job, style: job === 'army' ? 'duel' : setup.style })
+        showOrders(false)
+      }
+    }, 580)
+    option('cancel', '依頼なしで走る', () => { configure({ ...setup, job: undefined }); showOrders(false) }, 680)
+    option('return', '戻る', () => showOrders(false), 775)
+  } else if (!ranking) {
     option('style', '走行　' + styles[setup.style] + (profile.high < thresholds.S ? '　Sで決戦解放' : ' ▶'), () => {
       if (profile.high >= thresholds.S) configure({ ...setup, style: setup.style === 'duel' ? 'normal' : 'duel' })
     }, 157)
@@ -31,6 +47,13 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     option('music', profile.high < thresholds.B ? 'B で解放　走行BGM' : '♪  ' + (setup.remix ? '真夜中弾丸行' : 'IGNITION') + '  ▶', () => {
       if (profile.high >= thresholds.B) configure({ ...setup, remix: !setup.remix })
     }, 343)
+    const contract = setup.job ? jobs[setup.job][0] : '特別依頼'
+    option('orders', profile.high < thresholds.A ? 'A で解放　特別依頼' : contract + '　' + profile.jobs.length + '/' + jobIds.length + ' ▶', () => {
+      if (profile.high >= thresholds.A) {
+        chooseJob(setup.job ? jobIds.indexOf(setup.job) : 0)
+        showOrders(true)
+      }
+    }, 436)
     option('rank', '部門別ランキング', () => showRanking(true), 622)
     option('back', '決定して店頭へ', close, 750)
   }
@@ -41,7 +64,14 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
       plate(c, 40 + 30 * i, 0, 10, 880, '#103344')
       plate(c, 1220 + 30 * i, 0, 10, 880, '#321431')
     }
-    if (ranking) {
+    if (orders) {
+      const [name, condition, line] = jobs[job]
+      const complete = profile.jobs.includes(job)
+      text(c, 'アフター・ピリオドからの依頼', 800, 71, 40, aqua, 580, true)
+      text(c, (complete ? '✓ ' : '') + name, 800, 270, 48, ice, 580, true)
+      text(c, condition, 800, 340, 31, rose, 580, true)
+      text(c, complete ? line : '達成すると専用通信を解放', 800, 412, 28, mist, 580, true)
+    } else if (ranking) {
     text(c, 'KAZE   /   TIME ATTACK', 800, 78, 48, aqua, 580, true)
     text(c, category, 800, 178, 48, ice, 380, true)
     const best = career.profile.best[category]
@@ -68,7 +98,7 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     const map = new CanvasTexture(c.canvas)
     map.colorSpace = SRGBColorSpace
     return map
-  }, [category, career.board, profile, setup, ranking, career.status])
+  }, [job, orders, category, career.board, profile, setup, ranking, career.status])
   useEffect(() => () => texture.dispose(), [texture])
   return <group position-z={0.04}>
     <mesh>

@@ -1,3 +1,4 @@
+import { achieved, jobs, type Job } from './jobs'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
@@ -575,6 +576,9 @@ export function createRun(
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
   const duel = options.setup?.style === 'duel' && (options.profile?.high ?? 0) >= thresholds.S
+  const job = (options.profile?.high ?? 0) >= thresholds.A ? options.setup?.job : undefined
+  const completed = new Set<Job>()
+  let usedNitro = false
   let holds = 0
   const risk = () => [1, 1.25, 1.5, 2, 3, 4, 5][Math.min(6, holds)]
   let separated = 0
@@ -1487,6 +1491,7 @@ export function createRun(
     car.locked = false
     if (car.tier === 2) {
       view.blockedScan = false
+      if (duel) completed.add('army')
       army = 'down'
       hush('army')
     }
@@ -1534,6 +1539,7 @@ export function createRun(
     if (!controls.nitro) holdAnnounced = false
     const holding = racing && controls.nitro && view.nitro > 0
     if (holding) {
+      usedNitro = true
       // The practice's nitro step is done with Shift / B as with a tap
       if (tutorial === 2) tutorial = 3
       view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / burnScale) * dt)
@@ -1629,6 +1635,7 @@ export function createRun(
       const neuro = gap <= reach.neuro
       const take = Math.min(car.cash, skim * (car.role === 'tutorial' ? 2 : 1))
       car.cash -= take
+      if (car.cash === 0 && car.role === 'gold') completed.add('gold')
       car.skimmed = true
       car.hit = 0
       const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1)
@@ -2047,6 +2054,7 @@ export function createRun(
       return
     }
     const use = Math.min(tuning.nitro.tap, view.nitro)
+    usedNitro = true
     view.nitro -= use
     if (view.nitro < 1e-6) view.nitro = 0
     burst = Math.min(tuning.nitro.bank * burnScale, burst + (tuning.nitro.burn * burnScale * use) / tuning.nitro.tap)
@@ -2178,6 +2186,8 @@ export function createRun(
     }
     if (car.cash > 0) return
     // Emptied.
+    if (car.role === 'jackpot') completed.add('convoy')
+    if (car.role === 'gold') completed.add('gold')
     chain(1)
     gainNitro(0.05, '吸い切り')
     if (car.kind === 'armored') {
@@ -2724,6 +2734,7 @@ export function createRun(
     p.amount = 0
     hush('limits')
     if (phase === 'crushed') {
+      completed.add('limits')
       const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
       p.amount = paid
       chain(3)
@@ -3201,6 +3212,7 @@ export function createRun(
       chatter('shinseiBreach')
       boss('breach', 1.2)
     } else if (phase === 'smashed') {
+      completed.add('crew')
       wallBroken = true
       oniMarked = true
       const paid = payout(crewTune.smashPay + 5 * c.members.length)
@@ -3402,6 +3414,7 @@ export function createRun(
     view.phase = 'countdown'
     view.countdown = tuning.countdown
     chatter('countdown')
+    if (job) popup('bonus', jobs[job][0], jobs[job][1])
     // A hidden mode (not invincible): the crew's lines wait in the queue behind the countdown's and go on the air
     // once the race is on.
     if (isCannonballMode(mode)) {
@@ -3433,6 +3446,7 @@ export function createRun(
     view.target = -1
     view.hint = null
     for (const car of cars) car.locked = false
+    const pursued = !!view.drone || cars.some(car => car.active && (car.role === 'pursuit' || riding(car) || (car.role === 'shinsei' && car.job >= 0)))
     // The run is over: a LIMITS pack still on the car rides off instead of circling the stopped car.
     if (pack) for (const car of pack.members) if (riding(car)) car.job = -2
     if (crew) for (const car of crew.members) if (car.active && car.role === 'shinsei' && car.job >= 0) car.job = -2
@@ -3476,6 +3490,9 @@ export function createRun(
       grade,
       title,
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
+    }
+    if (job && achieved(job, view.result, completed, maxHeat, view.damage, usedNitro, pursued)) {
+      view.result.completed = job
     }
     if (reason === 'goal') {
       if (duel && army) {

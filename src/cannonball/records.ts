@@ -1,3 +1,4 @@
+import { jobIds, type Job } from './jobs.ts'
 import type { Result, RunView } from './types'
 import { playerName } from '../harpo/scores.ts'
 
@@ -21,17 +22,19 @@ export type Title = typeof titles[number]
 export const styles = { normal: '通常走行', duel: '決戦　鳴雷' }
 export type Setup = {
   style: keyof typeof styles
+  job?: Job
   paint: number
   remix: boolean
 }
 export const baseSetup: Setup = { paint: 0, remix: false, style: 'normal' }
 
 export type Profile = {
+  jobs: Job[]
   titles: Title[]
   high: number
   best: Partial<Record<Division, Times>>
 }
-export const freshProfile = (): Profile => ({ best: {}, high: 0, titles: [] })
+export const freshProfile = (): Profile => ({ best: {}, high: 0, titles: [], jobs: [] })
 
 export type Attempt = {
   times: Times
@@ -87,13 +90,15 @@ export function settle(profile: Profile, result: Result): Profile {
   const race = result.race
   if (race) for (const key of race.divisions) best[key] = improve(best[key], race.times)
   const titles = [...new Set([...profile.titles, ...(result.titles ?? [])])]
-  return { best, titles, high: Math.max(profile.high, result.earned) }
+  const jobs = result.completed ? [...new Set([...profile.jobs, result.completed])] : profile.jobs
+  return { best, titles, jobs, high: Math.max(profile.high, result.earned) }
 }
 
 const validTime = (n: number) => Number.isSafeInteger(n) && n > 0
 export function readProfile(raw: unknown, gateCount: number): Profile {
   const data = raw as Partial<Profile> | null
   const profile = freshProfile()
+  profile.jobs = jobIds.filter((id) => Array.isArray(data?.jobs) && data.jobs.includes(id))
   profile.titles = titles.filter((title) => Array.isArray(data?.titles) && data.titles.includes(title))
   if (data?.high && validTime(data.high)) profile.high = data.high
   for (const key of divisions) {
