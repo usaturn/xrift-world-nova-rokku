@@ -41,7 +41,12 @@ function checkpoints(b: Builder, art: SignSet) {
     for (let k = 0; k < 6; k++)
       for (const x of [l + 0.45, r - 0.45]) b.card('ar', s - 0.05, x, 0.8 + k * 1.1, 0.5, 0.18, k % 2 ? '#ff2bd6' : '#2fe8ff')
     b.card('arSign', s - 0.1, -0.4, 5.1, 7.6, 2.2, '#ffffff', art.checkpoint[i])
-    b.flat('ar', s, -0.4, 0.06, 16, 1.2, '#1a6a80')
+    for (const side of [-1, 1]) {
+      const color = side < 0 ? '#36ff8a' : '#ff3148'
+      b.flat('ar', s, side * 4, 0.06, 8, 1.2, color)
+      b.card('ar', s - 0.2, side * 4, 6.84, 8, 0.38, color)
+      for (let k = 0; k < 4; k++) b.flat('ar', s - 12 - k * 9, side * 4, 0.05, 7.5, 1, color)
+    }
     // Chequered line across our lanes
     for (let k = 0; k < 12; k++)
       for (let j = 0; j < 2; j++) b.flat('paint', s + 0.6 * (j ? 1 : -1), -6.6 + k * 1.2, 0.025, 1.2, 1.2, (k + j) % 2 ? '#e8e8e8' : '#141414')

@@ -1,3 +1,4 @@
+import { checkpoints } from './course'
 import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
@@ -472,7 +473,7 @@ function wallet(c: Pen, x: number, y: number, w: number, view: RunView, memo: Me
   const h = size * 2.4 + 46
   frame(c, x, y, w, h, flash > 0 ? gold : cyan)
   pair(c, '手持ち', 'HELD', x + 16, y + 17, cyan)
-  write(c, '確保で没収', x + w - 16, y + 17, 13, '#ff8fa3', 'right')
+  write(c, (view.risk ?? 1) > 1 ? '保留 ×' + view.risk + '　確保で没収' : '確保で没収', x + w - 16, y + 17, 13, '#ff8fa3', 'right')
   if (flash > 0) {
     c.fillStyle = `rgba(255, 204, 51, ${0.14 * flash})`
     c.fillRect(x + 6, y + 34, w - 12, size * 1.5)
@@ -1103,6 +1104,8 @@ function collectWarnings(view: RunView) {
     const labels = { warning: '突進予告　スキャン妨害', firing: '突進中', cooling: '排熱中　今だ！' }
     rows.push([labels[jet.phase], '鳴雷', 3])
   } else if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
+  const gate = view.checkpoint - view.s
+  if (gate > 0 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'DAK ' + distance(gate), 2])
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {

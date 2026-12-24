@@ -118,7 +118,7 @@ export type Section = {
  */
 export type RoadFrame = { x: number; y: number; z: number; yaw: number }
 
-/** Street DAK gate across all lanes: adds `bonus` seconds, banks the held cash and repairs the car */
+/** Street DAK gate across all lanes: adds `bonus` seconds, banks and repairs on the left, increases risk on the right */
 export type Checkpoint = { s: number; bonus: number }
 
 /** 'shinsei' (added by shinsei): the biker union 新星狂走會 rolls across every lane ahead and rams the player */
@@ -452,6 +452,7 @@ export type RunStats = {
 }
 
 export interface RunView {
+  risk?: number
   blockedScan?: boolean
   setup?: import('./records').Setup
   phase: Phase

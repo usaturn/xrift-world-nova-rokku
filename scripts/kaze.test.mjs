@@ -127,3 +127,27 @@ test('the first heavy impact breaks only the armor, the next one defeats Narukam
   assert.equal(run.view.result.duel, 'down')
   assert.equal(run.view.result.ending, undefined)
 })
+test('both sides extend the deadline, but repair and banking end the risk streak only on the left', () => {
+  const run = launch()
+  const { view } = run
+  Object.assign(view, { cash: 33, damage: 0.6 })
+  const start = { ...view }
+  cross(run, course.checkpoints[0].s, 3)
+  assert.ok(view.clock > start.clock && view.risk > 1)
+  assert.equal(view.sent, start.sent)
+  assert.equal(view.damage, start.damage)
+  const risk = view.risk
+  cross(run, course.checkpoints[1].s, 2)
+  assert.ok(view.risk > risk)
+  cross(run, course.checkpoints[2].s)
+  assert.equal(view.sent, view.cash)
+  assert.ok(view.damage < start.damage && view.risk === 1)
+})
+
+test('only a finish after deferring every transfer earns ALL IN', () => {
+  const run = launch()
+  for (const gate of course.checkpoints) cross(run, gate.s, 2)
+  assert.equal(run.view.sent, 0)
+  cross(run, course.length)
+  assert.ok(run.view.result.race.divisions.includes('ALL IN RTA'))
+})

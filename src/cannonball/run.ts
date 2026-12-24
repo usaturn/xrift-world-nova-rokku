@@ -575,6 +575,8 @@ export function createRun(
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
   const duel = options.setup?.style === 'duel' && (options.profile?.high ?? 0) >= thresholds.S
+  let holds = 0
+  const risk = () => [1, 1.25, 1.5, 2, 3, 4, 5][Math.min(6, holds)]
   let separated = 0
   let armor = duel
   const invincible = mode === 'invincible'
@@ -1629,7 +1631,7 @@ export function createRun(
       car.cash -= take
       car.skimmed = true
       car.hit = 0
-      const paid = payout(take, (neuro ? neuroScale : 1) * car.pay, 1)
+      const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1)
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
@@ -2167,7 +2169,7 @@ export function createRun(
     while (drainCarry >= 1 && car.cash > 0) {
       drainCarry -= 1
       car.cash -= 1
-      tether.taken += payout(1, car.pay)
+      tether.taken += payout(1, car.pay * risk())
       if (drainSound <= 0) {
         drainSound = 1 / Math.min(tuning.tether.drainSounds, rate)
         emit('drain', rate)
@@ -3486,6 +3488,10 @@ export function createRun(
         }
         view.result.title = view.result.titles.join(' / ')
       }
+      if (holds === checkpoints.length && holds > 0) {
+        ;(view.result.titles ??= []).push('一攫千金')
+        view.result.title = view.result.titles.join(' / ')
+      }
       if (options.from === undefined) view.result.race = timer.finish(view, view.result)
       popup('bonus', 'XYZ', goalCaption(course))
       chatter('goal')
@@ -3571,7 +3577,12 @@ export function createRun(
       view.clock += checkpoint.bonus
       popup('checkpoint', `DAK ${view.next + 1}  +${checkpoint.bonus}s`, timer.gate())
       const held = view.cash - view.sent
-      if (held > 0) {
+      const defer = view.x >= 0
+      holds = defer ? holds + 1 : 0
+      view.risk = risk()
+      if (defer) {
+        popup('bonus', '送金保留 ×' + risk(), '手持ち ' + held + ' C　修理なし')
+      } else if (held > 0) {
         const repair = dakRepairFor(held, view.damage)
         view.sent = view.cash
         view.damage -= repair

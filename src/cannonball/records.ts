@@ -1,7 +1,7 @@
 import type { Result, RunView } from './types'
 import { playerName } from '../harpo/scores.ts'
 
-export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA'] as const
+export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA', 'ALL IN RTA'] as const
 export type Division = typeof divisions[number]
 export type Times = { total: number; gates: number[]; sectors: number[] }
 export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
@@ -16,7 +16,7 @@ export const paints = [
 ]
 export const military = { name: '軍用オリーブ', color: '#93a569' }
 paints.push(military)
-export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE'] as const
+export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金'] as const
 export type Title = typeof titles[number]
 export const styles = { normal: '通常走行', duel: '決戦　鳴雷' }
 export type Setup = {
@@ -70,6 +70,7 @@ export function trial(profile: Profile, now: () => number) {
       if (result.earned - result.bonus >= 100) qualified.push('1P RTA')
       if (result.earned >= thresholds.NEURO) qualified.push('NEURO RTA')
       if (result.duel === 'escaped') qualified.push('NARUKAMI RTA')
+      if (result.titles?.includes('一攫千金')) qualified.push('ALL IN RTA')
       return { times: { total, gates, sectors }, previous, divisions: qualified }
     },
   }
