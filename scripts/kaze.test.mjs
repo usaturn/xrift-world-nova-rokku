@@ -11,7 +11,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
-const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
@@ -440,37 +440,59 @@ function challenge(mode, job) {
   return { run, unit }
 }
 
-test('only an active Tumbler pursuit trades truck spawns for twice as many transports', () => {
-  // Sweep equal slices of the traffic roll and count actual spawns, including the first wave after escape.
-  let roll = 0.4
-  const { run, unit } = pursuit(() => roll)
-  function sample() {
-    const counts = { truck: 0, armored: 0 }
-    const samples = 100
-    for (let i = 0; i < samples; i++) {
-      roll = (i + 0.5) / samples
-      for (const car of run.cars) if (car.role !== 'pursuit') car.active = false
-      for (let frame = 0; frame < 6; frame++) {
-        run.view.s = marks.base[1] + 400
-        run.view.speed = 60
-        if (unit.active) unit.s = run.view.s - 110
-        tick(run)
-        const car = run.cars.find(c => c.active && c.role === 'traffic')
-        if (!car) continue
-        if (car.kind in counts) counts[car.kind]++
-        break
-      }
-    }
-    return counts
+test('the handover keeps transports, removes their escorts and releases only departed tether targets', () => {
+  for (const keep of [false, true]) {
+    const run = launch({ from: marks.base[0] - 5, profile: order('army').profile, setup: { style: 'duel' }, random: () => 0.95 })
+    const { view, cars } = run
+    const transports = cars.filter(c => c.active && c.kind === 'armored')
+    const escort = cars.find(c => c.active && c.role === 'escort')
+    assert.ok(transports.length >= 2 && escort)
+    const [target, other] = transports
+    if (!keep) target.kind = 'sedan'
+    Object.assign(view, { speed: target.speed, target: target.id, s: marks.base[0] - 1 })
+    Object.assign(target, { s: view.s + 1, x: view.x + 3 })
+    run.action()
+    assert.equal(view.tether?.car, target.id)
+    tick(run)
+    assert.equal(run.intro?.kind, 'tumbler')
+    assert.ok(other.active && !escort.active && !escort.withdrawing)
+    assert.equal(target.active, keep)
+    assert.equal(view.tether?.car, keep ? target.id : undefined)
+    assert.equal(target.locked, keep)
   }
-  const during = sample()
-  unit.s = run.view.s - tumbler.escape
-  tick(run)
-  assert.ok(!unit.active)
-  const after = sample()
-  assert.ok(after.armored > 0)
-  assert.equal(during.armored, after.armored * 2)
-  assert.equal(during.truck + during.armored, after.truck + after.armored)
+})
+
+test('both army pursuits leave room between unescorted transports and defer the gold truck until escape', () => {
+  const gold = course.events.find(e => e.kind === 'goldTruck')
+  for (const { run, unit } of [pursuit(), challenge()]) {
+    const { view, cars } = run
+    const arrivals = new Set()
+    for (let i = 0; i < 1500 && view.s < gold.start; i++) {
+      assert.ok(unit.active && view.phase === 'race')
+      let inScanRange = 0
+      for (const car of cars) {
+        if (car === unit || (!car.active && !car.withdrawing)) continue
+        assert.equal(car.kind, 'armored')
+        arrivals.add(car.rank)
+        if (car.s > view.s && car.s - view.s <= tuning.scan.ahead) inScanRange++
+      }
+      assert.ok(inScanRange <= 1, 'the next transport should not crowd the one being passed')
+      // Keep the pursuer close, in the lane beside the transports, through the plant and airport.
+      Object.assign(view, { speed: 65, x: course.laneX(3) })
+      unit.s = view.s - 30
+      tick(run)
+    }
+    assert.ok(view.s >= gold.start && arrivals.size >= 2)
+    for (let i = 0; i < 60 && unit.active; i++) {
+      assert.ok(!cars.some(c => c.active && c.role === 'gold'))
+      unit.s = view.s - tumbler.escape - 10
+      tick(run)
+    }
+    assert.ok(!unit.active)
+    tick(run, 5)
+    assert.ok(cars.some(c => c.active && c.role === 'gold'))
+    assert.ok(cars.some(c => c.active && c.role === 'traffic' && c.kind !== 'armored'))
+  }
 })
 
 test('a new heavy impact restarts the HUD countdown and the jet waits for both cooldowns', () => {
@@ -483,11 +505,11 @@ test('a new heavy impact restarts the HUD countdown and the jet waits for both c
     lead()
     tick(run)
   }
-  const hit = (kind) => {
+  const hit = () => {
     lead()
     Object.assign(unit, { s: run.view.s - 50, speed: 80 })
     const car = run.cars.find(c => !c.active && !c.withdrawing)
-    Object.assign(car, carSize[kind], { active: true, kind, role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
+    Object.assign(car, carSize.armored, { active: true, kind: 'armored', role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
     tick(run)
     assert.equal(car.role, 'down')
     assert.equal(unit.jet.phase, 'idle')
@@ -496,7 +518,7 @@ test('a new heavy impact restarts the HUD countdown and the jet waits for both c
   for (let i = 0; i < 50 && unit.jet.phase !== 'firing'; i++) advance()
   assert.equal(unit.jet.phase, 'firing')
   const first = run.t
-  hit('truck')
+  hit()
   const initial = remaining()
   assert.ok(initial > 0)
   for (let i = 0; i < 200 && run.t - first < tumbler.interval / 2; i++) advance()
@@ -506,7 +528,7 @@ test('a new heavy impact restarts the HUD countdown and the jet waits for both c
   tick(run, 20)
   run.togglePause()
   assert.equal(remaining(), beforePause)
-  hit('armored')
+  hit()
   assert.equal(remaining(), initial)
   const impact = run.t
   const nextBurst = () => {
@@ -517,7 +539,7 @@ test('a new heavy impact restarts the HUD countdown and the jet waits for both c
   }
   const second = nextBurst()
   assert.ok(Math.abs(second - impact - tumbler.impactLock) < 0.11)
-  hit('truck')
+  hit()
   assert.ok(Math.abs(nextBurst() - second - tumbler.interval) < 0.11)
 })
 
@@ -585,7 +607,7 @@ function defeatNarukami(job) {
     for (const car of run.cars) if (car !== unit) car.active = false
     Object.assign(unit, { s: run.view.s - 18, speed: 80, jammed: 1 })
     const truck = run.cars.find((c) => !c.active && !c.withdrawing)
-    Object.assign(truck, { active: true, kind: 'truck', role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
+    Object.assign(truck, carSize.armored, { active: true, kind: 'armored', role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
     tick(run)
   }
   assert.ok(unit.jet.armor)
@@ -605,6 +627,8 @@ test('defeating Narukami ends the army job immediately but an ordinary duel cont
   assert.equal(ordered.view.result.duel, undefined)
   const run = defeatNarukami()
   assert.equal(run.view.phase, 'race')
+  tick(run, 5)
+  assert.ok(run.cars.some(c => c.active && c.role === 'traffic' && c.kind !== 'armored'))
   cross(run, course.length)
   assert.equal(run.view.result.duel, 'down')
   assert.equal(run.view.result.ending, undefined)
@@ -983,6 +1007,7 @@ test('one impact against the same barricade cannot break both layers of Narukami
   Object.assign(run.view, { s: barrier - 42, speed: 70 })
   Object.assign(unit, { s: barrier - 1.6, x: 5.4, speed: 70 })
   for (let i = 0; i < 6; i++) run.tick(1 / 60, input)
+  assert.ok(run.view.roadblock.boardsOnly)
   assert.ok(unit.s > barrier)
   assert.ok(unit.active && unit.role === 'pursuit')
   assert.ok(unit.speed < run.view.speed)

@@ -1118,6 +1118,8 @@ export function createRun(
   }
 
   function spawn(kind: CarKind, s: number, lane: number, role: CarRole, speed?: number): Vehicle | null {
+    // Applies to escorts and scripted vehicles as well as ordinary traffic.
+    if (army === 'chasing' && kind !== 'armored') return null
     const car = cars.find((c) => !c.active && !c.withdrawing)
     if (!car) return null
     const spec = kinds[kind]
@@ -1201,14 +1203,13 @@ export function createRun(
     car.cash = car.full = 0
   }
 
+  function totalWeight(z: Zone) {
+    return Object.values(z.mix).reduce((sum, weight) => sum + weight, 0)
+  }
+
   function pick(z: Zone): Traffic {
-    // Exchange ordinary truck slots for transports only while the Dark Tumbler is in pursuit.
-    const weights = z.mix
-    const traffic = tumblerChasing() && z.army
-      ? { ...weights, truck: weights.truck - weights.armored, armored: weights.armored * 2 }
-      : weights
-    const entries = Object.entries(traffic) as [Traffic, number][]
-    let roll = random() * entries.reduce((sum, [, weight]) => sum + weight, 0)
+    const entries = Object.entries(z.mix) as [Traffic, number][]
+    let roll = random() * totalWeight(z)
     for (const [kind, weight] of entries) {
       roll -= weight
       if (roll <= 0 && weight > 0) return kind
@@ -1229,7 +1230,14 @@ export function createRun(
   }
 
   function addTraffic(s: number, lane: number, speed?: number) {
-    const kind = pick(zone(s))
+    const z = zone(s)
+    if (army === 'chasing') {
+      // Keep the former transport density (double for the Tumbler) without filling the vacated lanes.
+      const perKm = z.density * z.mix.armored * (duel ? 1 : 2) / totalWeight(z)
+      if (!perKm || cars.some(c => c.active && c.kind === 'armored' && Math.abs(c.s - s) < 1000 / perKm)) return null
+      return spawn('armored', s, lane, 'traffic', speed)
+    }
+    const kind = pick(z)
     const car = spawn(kind, s, lane, 'traffic', speed)
     if (car && kind === 'armored') escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
     return car
@@ -1480,6 +1488,7 @@ export function createRun(
   /** Hand over only once the army car actually has a free spawn point and a slot in the pool. */
   function handOverPursuit(unit: Vehicle) {
     hush('hound')
+    hush('civilian')
     chatter(duel ? 'duelAlarm' : 'reiWithdraw')
     armyPending = false
     army = 'chasing'
@@ -1491,10 +1500,16 @@ export function createRun(
     } else chatter('tumblerLaunch')
     view.drone = null
     view.bust = 0
+    show = null
+    if (view.roadblock) view.roadblock.boardsOnly = true
     for (const car of cars) {
-      if (!car.active || car === unit || (car.role !== 'pursuit' && car.role !== 'patrol')) continue
-      withdraw(car)
+      if (car === unit || car.kind === 'armored') continue
+      car.active = car.locked = false
+      car.withdrawing = 0
     }
+    if (view.target >= 0 && !cars[view.target].active) view.target = -1
+    if (view.tether && !cars[view.tether.car].active) release()
+    lastTetherable = -Infinity
   }
 
   /** The mainline vehicles keep going straight. Never move them (or a tether) onto a link. */
@@ -2610,7 +2625,7 @@ export function createRun(
         } else if (event.state === 0 && view.s > end) event.state = 9
       } else if (kind === 'roadblock') roadblock(event)
       else if (kind === 'goldTruck') {
-        if (event.state === 0 && view.s >= start - 300) {
+        if (event.state === 0 && army !== 'chasing' && view.s >= start - 300 && view.s < end) {
           event.state = 1
           const car = spawn('truck', Math.max(start, view.s + 300), integer([0, course.lanes - 1]), 'gold', 22)
           if (car) {
@@ -2631,13 +2646,14 @@ export function createRun(
       event.state = 1
       event.lane = integer([0, course.lanes - 1])
       event.width = view.heat >= 3 ? 2.4 : course.laneWidth
-      view.roadblock = { s: line, lane: event.lane, width: event.width }
+      const boardsOnly = army === 'chasing'
+      view.roadblock = { s: line, lane: event.lane, width: event.width, boardsOnly }
       // Clear the stretch out of sight so the barricade is not jammed with traffic.
       for (const car of cars)
         if (car.active && car.role === 'traffic' && car.s > line - 300 && car.s < line + 40 && car.s - view.s > 150) car.active = false
       popup('warning', `検問 ${Math.round(line - view.s)}m`, `開いている車線 ${event.lane + 1}`)
       emit('warning')
-      chatter(zone(line).army ? 'roadblockArmy' : 'roadblockAhead')
+      chatter(zone(line).army && !boardsOnly ? 'roadblockArmy' : 'roadblockAhead')
       chatter('reiRoadblock')
     }
     const standing = event.state === 1 || (event.state === 2 && view.roadblock?.s === line)
@@ -4218,7 +4234,7 @@ export function createRun(
       populate(dt)
       if (cityActive) guardPatrol(dt)
       else {
-        tankers()
+        if (army !== 'chasing') tankers()
         police(dt)
       }
     }
