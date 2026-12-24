@@ -14,7 +14,7 @@ import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
   carSize,
-  cityTether,
+  cityCopperMultiplier,
   guardRadius,
   cutFrozen,
   cutTiming,
@@ -978,7 +978,7 @@ export function createRun(
     return (1 + 0.15 * Math.min(view.combo, 10)) * (1 + 0.1 * Math.floor(view.heat))
   }
 
-  /** Carry fractional copper at the normal rate. The city's tether pays five times the whole amount. */
+  /** Apply the vehicle's copper multiplier only to whole copper, keeping fractional carry at the normal rate. */
   function payout(base: number, factor = 1, minimum = 0, exchange = 1) {
     const raw = base * multiplier() * factor * tuning.payoutScale + carry
     let whole = Math.floor(raw)
@@ -1078,7 +1078,7 @@ export function createRun(
     car.desired = speed ?? between(spec.speed) * zone(s).pace
     car.speed = car.desired
     car.cash = car.full = integer(spec.cash)
-    car.tetherValue = cityActive ? cityTether : 1
+    car.copperMultiplier = cityActive ? cityCopperMultiplier : 1
     car.scan = 0
     car.locked = false
     car.hit = Infinity
@@ -1519,7 +1519,7 @@ export function createRun(
       view.guard = { left: view.s - 24, right: view.s - 32, side: 1, target: 0, charge: 0, pulse: 0, hit: false }
       chatter('guardLaunch')
       chatter('guardAim')
-      chatter('guardTether')
+      chatter('guardLoot')
     }
     const guard = view.guard
     const age = run.t - guardStart
@@ -1846,7 +1846,7 @@ export function createRun(
       if (car.cash === 0 && car.role === 'gold') completed.add('gold')
       car.skimmed = true
       car.hit = 0
-      const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1)
+      const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1, car.copperMultiplier)
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
@@ -2393,7 +2393,7 @@ export function createRun(
     while (drainCarry >= 1 && car.cash > 0) {
       drainCarry -= 1
       car.cash -= 1
-      tether.taken += payout(1, car.pay * risk(), 0, car.tetherValue)
+      tether.taken += payout(1, car.pay * risk(), 0, car.copperMultiplier)
       if (drainSound <= 0) {
         drainSound = 1 / Math.min(tuning.tether.drainSounds, rate)
         emit('drain', rate)

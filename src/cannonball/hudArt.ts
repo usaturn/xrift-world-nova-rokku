@@ -2358,11 +2358,12 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     cells(c, 84, top + 14, tagW - 114, 16, car.scan, 8, cyan, '#3ef4ff22')
     write(c, kindNames[car.kind][0], 20, top + 48, 14, steel, 'left', tagW - 40)
   } else if (car.cash > 0) {
-    const amount = car.cash * (car.tetherValue ?? 1)
+    const multiplier = car.copperMultiplier ?? 1
+    const amount = car.cash * multiplier
     const i = coinFor(amount)
     coin(c, 32, top + 24, 14, i)
     shine(c, '+' + amount + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
-    write(c, (car.tetherValue ?? 1) > 1 ? 'テザー×' + car.tetherValue : practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
+    write(c, multiplier > 1 ? '公国×' + multiplier : practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
     cells(c, 20, top + 46, tagW - 40, 8, car.full ? car.cash / car.full : 1, 10, metals[i], '#9fd8ff1a')
   } else {
     write(c, 'EMPTY', tagW / 2, top + 33, 26, '#8cb3cc', 'center')

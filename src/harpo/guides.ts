@@ -1,5 +1,5 @@
 import { tumbler } from '../cannonball/tumbler.ts'
-import { darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
+import { cityCopperMultiplier, darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
@@ -150,7 +150,7 @@ export const cannonballGuide: GuideSection[] = [
       ['自己ベスト', 'GO から空港まで、一時停止や区間演出を含めて計測。完走後に右操作で区間比較、左操作で精算に戻る。前進しながらアクションで再挑戦。'],
       ['決戦', 'ダークタンブラーを振り切ると解放。鳴雷の突進をかわし、排熱中にニトロで 50 m 以上離して 2 秒保て。撃破には装甲を破ってもう一撃。結果は空港で確定する。'],
       ['追う者', '鳴雷を振り切って完走すると解放。鳴雷で AX5 に迫り、55 m 以内でアクションを押して EMP を使え。味方と挟んで確保しろ。'],
-      ['公国正門', 'NEURO と全 10 件の依頼達成で開通。3 番目のゲートを抜けたら右操作で正門へ。直進なら本線だ。公国内はテザーの稼ぎが 5 倍。出口で右に切って本線に戻れ。'],
+      ['公国正門', `NEURO と全 10 件の依頼達成で開通。3 番目のゲートを抜けたら右操作で正門へ。直進なら本線だ。公国内はテザーもかすめ取りも通常の ${cityCopperMultiplier} 倍。出口で右に切って本線に戻れ。`],
     ],
   },
   {

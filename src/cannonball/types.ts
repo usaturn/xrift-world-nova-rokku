@@ -18,7 +18,7 @@ export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
 export const guardRadius = 1.8
 export const guardOffset = 4.5
-export const cityTether = 5
+export const cityCopperMultiplier = 32
 export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '最重要手配']
 
 // ---------------------------------------------------------------------------
@@ -266,8 +266,8 @@ export type Car = {
   x: number
   /** m/s along the course */
   speed: number
-  /** Base copper per unit drained by a tether. Skimming always uses the ordinary rate. */
-  tetherValue?: number
+  /** Multiplier on whole copper stolen by tethering or skimming. */
+  copperMultiplier?: number
   /** Copper still on board that can be snatched */
   cash: number
   /** 0..1: AR scan progress. 1 = cash amount revealed to the player */

@@ -12,7 +12,7 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
-const { carSize } = await vite.ssrLoadModule('/src/cannonball/types.ts')
+const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
 const tick = (run, n = 1, controls = input) => {
   for (let i = 0; i < n; i++) run.tick(0.05, controls)
@@ -429,14 +429,21 @@ test('a border shot can be dodged, halves a fresh body without braking or breaki
   assert.equal(hit.result?.reason, 'wrecked')
 })
 
-test('city traffic is lighter and the same tether pays five times as much only inside Fessler', () => {
-  function take(previewStyle, from) {
+test('city traffic is lighter and the city multiplier applies to tethers and skims only inside Fessler', () => {
+  function take(previewStyle, from, method) {
     const run = launch({ previewStyle, from })
     const { view, cars } = run
     const traffic = cars.filter(c => c.active && c.role === 'traffic')
     const target = traffic[0]
     for (const car of cars) if (car !== target) car.active = false
     Object.assign(target, { kind: 'limo', x: view.x + 3, s: view.s + 1, speed: 30, cash: 20, full: 20 })
+    if (method === 'skim') {
+      Object.assign(target, { scan: 1, touched: 2, dx: 1 })
+      view.speed = 70
+      tick(run)
+      assert.ok(view.stats.skims > 0)
+      return { cash: view.cash, count: traffic.length }
+    }
     Object.assign(view, { speed: 30, target: target.id })
     run.action()
     assert.ok(view.tether)
@@ -449,11 +456,14 @@ test('city traffic is lighter and the same tether pays five times as much only i
     assert.equal(target.cash, 0)
     return { cash: view.cash, count: traffic.length }
   }
-  const inside = take('fessler', waypoints[1].s)
-  const ordinary = take('normal', waypoints[1].s)
-  assert.ok(ordinary.cash > 0 && inside.count < ordinary.count)
-  assert.equal(inside.cash, ordinary.cash * 5)
-  assert.equal(take('fessler', mergeS + 100).cash, ordinary.cash)
+  for (const method of ['tether', 'skim']) {
+    const inside = take('fessler', waypoints[1].s, method)
+    const ordinary = take('normal', waypoints[1].s, method)
+    assert.ok(inside.count < ordinary.count)
+    assert.ok(ordinary.cash > 0 && inside.cash > ordinary.cash)
+    assert.equal(inside.cash, ordinary.cash * cityCopperMultiplier)
+    assert.equal(take('fessler', mergeS + 100, method).cash, ordinary.cash)
+  }
 })
 
 test('one impact against the same barricade cannot break both layers of Narukami armor', () => {

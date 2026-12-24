@@ -2,7 +2,7 @@
 // speaks, for which side, and the lines. All lines are written for this game; none are taken from the sourcebooks.
 // At most 24 characters per line. run.ts decides when a key speaks (chatter) and keeps the queue.
 import type { CannonballMode } from '../stars'
-import { darkTumbler, ghostGate, type SectionId, type Side } from './types'
+import { cityCopperMultiplier, darkTumbler, ghostGate, type SectionId, type Side } from './types'
 
 export type Speaker = { name: string; side: Side }
 
@@ -84,7 +84,7 @@ export const chats = {
   gateOpen: { who: miroir, lines: ['公国にはブラックハウンドもSSSもN◎VA軍も入れない'], urgent: true, once: true },
   guardLaunch: { who: guard, lines: ['両翼、追跡開始。女大公の名において停車せよ！'], urgent: true, once: true },
   guardAim: { who: tuner, lines: ['一発で車体が半壊するぞ！　光の帯から横に抜けろ！'], once: true },
-  guardTether: { who: leon, lines: ['公国内だ。テザーの稼ぎはいつもの５倍だぞ'], once: true },
+  guardLoot: { who: leon, lines: [`公国内はテザーもかすめ取りも${cityCopperMultiplier}倍だぞ！`], once: true },
   guardFire: { who: guard, lines: ['警告射撃を続行。市民の車両には当てるな', '両翼、隊形を維持。公宮には近づけるな'], cool: 25 },
   guardRecall: { who: guard, lines: ['領境に到達。追跡を終了、正門へ帰投せよ'], urgent: true, once: true },
   gateReturn: { who: miroir, lines: ['本線に合流したわ。ハウンドに気をつけて！'], once: true },
