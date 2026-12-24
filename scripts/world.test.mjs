@@ -224,6 +224,7 @@ async function cabinet(t, search) {
   let tree = h(sdk.UsersProvider, { value: {} }, h(Cabinet))
   for (const service of ['InstanceEvent', 'WorldStorage', 'ServerClock'])
     tree = h(sdk[service + 'Provider'], { value: sdk['createDefault' + service + 'Implementation']() }, tree)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   root.render(h(sdk.TeleportProvider, { value: { teleport() {} } }, tree))
   return {
     get controls() { return controls },
@@ -235,6 +236,9 @@ test('Cannonball keeps the requested preview mode when restarting from the cabin
   const shop = await cabinet(t, '?cannonball=tumbler&mode=invincible')
   shop.act(c => c.start())
   shop.act(c => c.finish(0))
+  // Leaving a manual launch before the delayed auto-start must keep us at the cabinet.
+  shop.act(() => t.mock.timers.tick(3000))
+  assert.ok(shop.controls.start)
   const { index, games } = shop.controls
   shop.act(c => c.choose(games.findIndex((game) => game.id !== 'cannonball')))
   assert.equal(shop.controls.mode, undefined, 'the preview must not affect another game')
@@ -254,7 +258,7 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   const shop = await cabinet(t, '?cannonball=fessler')
   const { bank, career, scores } = shop.controls
   const result = { earned: 500, ending: 'true', completed: 'eco' }
-  shop.act(c => c.start())
+  shop.act(() => t.mock.timers.tick(3000))
   const route = window.location.searchParams.get('cannonball')
   assert.equal(shop.controls.previewStyle, route)
   shop.act(c => c.report(result, true))

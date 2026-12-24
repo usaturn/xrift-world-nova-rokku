@@ -138,6 +138,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
   }
   function start() {
+    if (preview) select(selected) // Cancel a pending auto-start even if the player exits immediately.
     if (game.start) move(game.start)
     play({ mode, previewStyle })
   }
@@ -167,7 +168,6 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
       record(earned, run?.mode === 'invincible')
     }
     if (retry && run) return play({ ...run, attempt: (run.attempt ?? 0) + 1 })
-    if (run?.previewStyle) select(selected)
     move(lobby)
     play(null)
   }
