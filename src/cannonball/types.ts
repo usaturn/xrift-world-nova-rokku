@@ -554,7 +554,7 @@ export interface RunView {
   /** 1 normally, fades to 0 inside a fortress zone (no AR) */
   signal: number
   /** Announced roadblock: barricade line, open lane and its width (m) */
-  roadblock: { s: number; lane: number; width: number } | null
+  roadblock: { s: number; lane: number; width: number; boardsOnly?: boolean } | null
   /** SSS drone hovering ahead (heat 3+) */
   drone: { s: number; x: number; h: number } | null
   /** Airborne border patrol. Left/right are road distances, target is fixed across the road during a shot. */

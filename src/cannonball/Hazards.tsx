@@ -111,7 +111,7 @@ export function Hazards({ run }: { run: Run }) {
       const openX = course.laneX(block.lane)
       const halfOpen = block.width / 2
       const who = barricadeAt(course, block.s)
-      for (let lane = 0; lane < course.lanes; lane++) {
+      for (let lane = 0; !block.boardsOnly && lane < course.lanes; lane++) {
         if (lane === block.lane) continue
         const x = course.laneX(lane)
         const vehicle = blocks.current[cars++]

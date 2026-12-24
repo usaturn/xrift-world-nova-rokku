@@ -500,8 +500,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   const position = gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION]
   assert.ok(Math.abs(position.max[0] - position.min[0] - army.width) < 0.01)
   assert.ok(Math.abs(position.max[2] - position.min[2] - army.length) < 0.01)
-  const rear = hounds[0]
-  const { x, speed } = rear
+  assert.ok(hounds.every(car => !car.active && !car.withdrawing), 'no patrol cars remain visible at handover')
   army.s = run.view.s - 220
   tick()
   assert.ok(army.active, 'the army stays in pursuit beyond the police escape distance')
@@ -512,10 +511,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
     assert.equal(run.intro, null)
     assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
     assert.ok(!run.view.feed.some((line) => line.side === 'army' && !messages.has(line)), 'no new pursuit orders after escape')
-    if (i === 10) {
-      assert.ok(rear.speed < speed && Math.abs(rear.x) > Math.abs(x))
-      assert.equal(run.view.bust, 0)
-    }
+    assert.equal(run.view.bust, 0)
   }
   assert.equal(run.view.phase, 'race')
 
@@ -585,7 +581,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
     tick()
     assert.ok(army.speed <= afterImpact, 'a heavy hit prevents an immediate return to full throttle')
     jam()
-    ram('truck')
+    ram('armored')
     assert.equal(army.role, 'down')
     assert.equal(view.stats.takedowns, before + 1)
     const down = finish(run)
