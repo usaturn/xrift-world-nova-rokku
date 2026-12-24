@@ -164,13 +164,16 @@ export function paintMenu(menu: Menu) {
       const rect = { x: x + (i % 2) * (half + 16), y: 192 + Math.floor(i / 2) * 76, w: half, h: 66 }
       const selected = job === id
       const color = selected ? ink : ice
-      const visible = canAcceptJob(profile, id) || profile.jobs.includes(id)
-      const status = setup.job === id ? '受注中' : profile.jobs.includes(id) ? '達成' : ''
+      const done = profile.jobs.includes(id)
+      const visible = canAcceptJob(profile, id) || done
+      const status = [done && '達成', setup.job === id && '受注中'].filter(Boolean).join('・')
+      const badge = done && setup.job === id ? 120 : 82
+      const center = rect.x + half - 11 - badge / 2
       const fresh = visible && unread.has('orders/' + id)
       plate(c, rect.x, rect.y, half, rect.h, selected ? pink : '#213450', 9)
-      text(c, visible ? jobs[id][0] : '？？？', rect.x + 16, rect.y + 33, portrait ? 29 : 33, color, half - (status || fresh ? 110 : 32))
-      if (status) text(c, status, rect.x + half - 52, rect.y + (fresh ? 47 : 33), 24, selected ? ink : aqua, 82, true)
-      if (fresh) newBadge(rect.x + half - 84, rect.y + (status ? 18 : 33))
+      text(c, visible ? jobs[id][0] : '？？？', rect.x + 16, rect.y + 33, portrait ? 29 : 33, color, half - (status || fresh ? badge + 40 : 32))
+      if (status) text(c, status, center, rect.y + (fresh ? 47 : 33), 24, selected ? ink : done ? gold : aqua, badge, true)
+      if (fresh) newBadge(center - 32, rect.y + (status ? 18 : 33))
       const label = visible ? jobs[id][0] + 'の詳細' : '依頼 ' + (i + 1) + ' の解放条件'
       buttons.push({ id: 'job-' + id, label, rect, act: () => chooseJob(id) })
     })

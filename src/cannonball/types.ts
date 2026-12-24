@@ -370,7 +370,11 @@ export type CrewView = {
   boss: { text: string; age: number } | null
 }
 
-export type Phase = 'boarding' | 'countdown' | 'race' | 'goal' | 'wrecked' | 'busted' | 'timeup' | 'quit'
+export type Ending = 'goal' | 'job' | 'wrecked' | 'busted' | 'timeup' | 'quit'
+export type Phase = 'boarding' | 'countdown' | 'race' | Ending
+
+/** Share of unbanked copper kept at settlement, also displayed on the HUD. */
+export const keepRate: Record<Ending, number> = { goal: 1, job: 1, timeup: 1, wrecked: 0.5, quit: 0.5, busted: 0 }
 
 export type PopupKind =
   | 'snatch'
@@ -449,7 +453,7 @@ export type Result = {
   earned: number
   /** Held copper lost (half on wrecked / quit, all on busted) */
   penalty: number
-  reason: Phase
+  reason: Ending
   capturedBy?: 'hound' | 'army'
   distance: number
   /** Skims and tethers that took cash */

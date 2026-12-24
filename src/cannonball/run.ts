@@ -1,5 +1,5 @@
 import { newChase, canPulse, pursue } from './reverse'
-import { achieved, jobs, type Job } from './jobs'
+import { achievedAtGoal, comboTarget, jobs, type Job } from './jobs'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
@@ -22,6 +22,7 @@ import {
   cutLength,
   darkTumbler,
   heatNames,
+  keepRate,
   reach,
   sideGap,
   type ActionHint,
@@ -31,11 +32,11 @@ import {
   type Course,
   type CourseEvent,
   type CrewView,
+  type Ending,
   type FeedLine,
   type GangView,
   type Grade,
   type Look,
-  type Phase,
   type PopupKind,
   type Rank,
   type RoadFrame,
@@ -657,7 +658,11 @@ export function createRun(
   const requestedJob = options.setup?.job
   const job = !chase && requestedJob && canAcceptJob(profile, requestedJob) && (requestedJob !== 'army' || duel)
     ? requestedJob : undefined
-  const completed = new Set<Job>()
+  // Let the event pay out before settling the run. One input or collision can award several bonuses.
+  let completed: Job | undefined
+  function completeJob(id: Job) {
+    if (job === id) completed = id
+  }
   let usedNitro = false
   let holds = 0
   const risk = () => [1, 1.25, 1.5, 2, 3, 4, 5][Math.min(6, holds)]
@@ -801,7 +806,11 @@ export function createRun(
     loot: [],
     begin,
     tick,
-    action,
+    action(nitro) {
+      handleAction(nitro)
+      // Hooking a car or firing nitro can complete a job between ticks.
+      if (completed && run.ended < 0) end('job')
+    },
     quit,
     paused: false,
     togglePause,
@@ -1060,6 +1069,7 @@ export function createRun(
     view.combo += count
     view.comboTime = comboWindow()
     bestCombo = Math.max(bestCombo, view.combo)
+    if (view.combo >= comboTarget) completeJob('chain')
     if (before < 10 && view.combo >= 10) chatter('topCombo')
     if (Math.floor(view.combo / 5) > Math.floor(before / 5)) {
       popup('combo', `${view.combo} COMBO`, `×${multiplier().toFixed(2)}`)
@@ -1762,7 +1772,7 @@ export function createRun(
     car.locked = false
     if (car.tier === 2) {
       view.blockedScan = false
-      if (duel) completed.add('army')
+      if (duel) completeJob('army')
       army = 'down'
       hush('army')
     }
@@ -1829,6 +1839,7 @@ export function createRun(
       if (mode === 'escape' && !holdAnnounced) modeFlash(`ニトロ持続 ×${burnScale}`)
       holdAnnounced = true
       breakout()
+      if (completed) return end('job')
     }
     if (!view.boosting) shielded = false
     const slow = 1 - tuning.damageSlow * (view.damage - guardDamage)
@@ -1914,7 +1925,7 @@ export function createRun(
       const neuro = gap <= reach.neuro
       const take = Math.min(car.cash, skim * (car.role === 'tutorial' ? 2 : 1))
       car.cash -= take
-      if (car.cash === 0 && car.role === 'gold') completed.add('gold')
+      if (car.cash === 0 && car.role === 'gold') completeJob('gold')
       car.skimmed = true
       car.hit = 0
       const paid = payout(take, risk() * (neuro ? neuroScale : 1) * car.pay, 1, car.copperMultiplier)
@@ -2288,6 +2299,14 @@ export function createRun(
     const count = view.stats.takedowns - before
     if (count) modeFlash(`${count} 台テイクダウン`)
     else if (surrounded) modeFlash('包囲を突破')
+    resolveGroupJob()
+  }
+
+  // The last opponent can fall between ticks or just before a crash. Pay the group bonus
+  // through the normal encounter logic without advancing the simulation.
+  function resolveGroupJob() {
+    if (job === 'limits' && pack && pack.defeated === pack.members.length) gang(0)
+    if (job === 'crew' && crew && crew.downs === crew.members.length) crewTick(0)
   }
 
   /**
@@ -2300,7 +2319,7 @@ export function createRun(
     return true
   }
 
-  function action(nitro = true) {
+  function handleAction(nitro = true) {
     // While paused the action only resumes: the same tap must not also fire nitro or miss a tether.
     if (run.paused) return togglePause()
     // Behind a cut's veil it does nothing: taps held through it must not fire a tether or nitro on resuming.
@@ -2477,11 +2496,11 @@ export function createRun(
     }
     if (car.cash > 0) return
     // Emptied.
-    if (car.role === 'gold') completed.add('gold')
+    if (car.role === 'gold') completeJob('gold')
     chain(1)
     gainNitro(0.5 * chargePerCell, '吸い切り')
     if (car.kind === 'armored') {
-      completed.add('convoy')
+      completeJob('convoy')
       view.stats.jackpots++
       const paid = payout(tuning.jackpot)
       addHeat(1)
@@ -3039,7 +3058,7 @@ export function createRun(
     p.amount = 0
     hush('limits')
     if (phase === 'crushed') {
-      completed.add('limits')
+      completeJob('limits')
       const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
       p.amount = paid
       chain(3)
@@ -3529,7 +3548,7 @@ export function createRun(
       chatter('shinseiBreach')
       boss('breach', 1.2)
     } else if (phase === 'smashed') {
-      completed.add('crew')
+      completeJob('crew')
       wallBroken = true
       oniMarked = true
       const paid = payout(crewTune.smashPay + 5 * c.members.length)
@@ -3757,11 +3776,14 @@ export function createRun(
     view.paused = run.paused
   }
 
-  function end(reason: Phase) {
+  function end(reason: Ending) {
     // A quit or a stand-up behind a cut's veil: the result comes up at once.
     view.cut = null
     intros.length = 0
     if (run.ended >= 0) return
+    // A job already cleared in this tick takes precedence over a subsequent crash or arrest.
+    if (!completed && (reason === 'wrecked' || reason === 'busted')) resolveGroupJob()
+    if (completed) reason = 'job'
     // Quitting from the pause: the result is not paused.
     run.paused = false
     view.paused = false
@@ -3785,8 +3807,7 @@ export function createRun(
     crew = null
     view.shinsei = null
     const held = view.cash - view.sent
-    const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
-    const kept = Math.floor(held * rate)
+    const kept = Math.floor(held * keepRate[reason])
     const reward = reason === 'goal' && army ? armyRewards[army] : undefined
     const bonus = !chase && reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.3 ? 10 : 0) + (reward?.bonus ?? 0) : 0
     const earned = Math.max(0, Math.round(view.sent + kept + bonus))
@@ -3806,6 +3827,7 @@ export function createRun(
     }
     view.result = {
       earned,
+      completed,
       penalty: held - kept,
       reason,
       capturedBy: reason === 'busted' ? (army ? 'army' : 'hound') : undefined,
@@ -3821,10 +3843,8 @@ export function createRun(
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
     }
     if (!duel && army === 'escaped') view.result.escapedTumbler = true
-    if (job && achieved(job, view.result, completed, maxHeat, view.damage, usedNitro, pursued)) {
-      view.result.completed = job
-    }
     if (reason === 'goal') {
+      if (job && achievedAtGoal(job, earned, maxHeat, view.damage, usedNitro, pursued)) view.result.completed = job
       if (chase) {
         view.result.race = timer.finish(view, view.result)
         emit('goal')
@@ -3862,7 +3882,7 @@ export function createRun(
       }
     }
     if (reason === 'timeup') popup('warning', 'TIME UP', '時間切れ')
-    if (reason !== 'quit') emit(reason as Cue)
+    if (reason !== 'quit') emit(reason === 'job' ? 'goal' : reason)
   }
 
   function quit() {
@@ -3872,6 +3892,7 @@ export function createRun(
 
   function progress(dt: number) {
     if (view.phase !== 'race') return
+    if (completed) return end('job')
     view.elapsed += dt
     view.clock = Math.max(0, view.clock - dt)
     wearCombo(dt)
@@ -3964,7 +3985,9 @@ export function createRun(
       lastTick = second
       emit('tick', view.clock)
     }
-    if (view.s >= course.length) end('goal')
+    // A last-second Ghost Gate bonus can itself bring the combo to the target.
+    if (completed) end('job')
+    else if (view.s >= course.length) end('goal')
     else if (view.clock <= 0) end('timeup')
   }
 
