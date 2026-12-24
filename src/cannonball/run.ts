@@ -112,8 +112,8 @@ export type RunOptions = {
 // ---------------------------------------------------------------------------
 
 export const tuning = {
-  /** Seconds for the two camera shots at the handover */
-  tumblerIntro: 3.2,
+  /** Seconds for the two camera shots introducing a pursuer or gang. */
+  introSeconds: 3.2,
   /** m/s: full throttle (stick forward), cruise (stick neutral), nitro */
   full: 70,
   cruise: 60,
@@ -541,6 +541,9 @@ export type Vehicle = Car & {
 
 export type Loot = { car: number; kind: 'cash' | 'case'; count: number; id: number }
 
+export type IntroKind = 'hound' | 'limits' | 'shinsei' | 'guard' | 'tumbler'
+type Intro = { kind: IntroKind; progress: number }
+
 export type Run = {
   course: Course
   view: RunView
@@ -552,8 +555,9 @@ export type Run = {
   ended: number
   /** Seconds since the run was created; searchlights and other clocks follow it */
   t: number
-  /** Progress from 0 to 1 while the army car is being introduced. The race waits for the shot. */
-  tumblerIntro: number | null
+  /** Progress from 0 to 1. The race waits for all introductions, even on simultaneous arrivals. */
+  readonly intro: Intro | null
+  finishIntro(): void
   /** Cash and cases flying from a car to the player, newest last (Loot.tsx consumes them) */
   loot: Loot[]
   begin(): void
@@ -747,6 +751,14 @@ export function createRun(
   let skipped = false
   /** Added by kaze: index into course.cuts of the next cut ahead (cuts.length once all are behind) */
   let nextCut = 0
+  const intros: Intro[] = []
+  const introduced = new Set<IntroKind>()
+  function introduce(kind: IntroKind) {
+    if (introduced.has(kind)) return
+    introduced.add(kind)
+    intros.push({ kind, progress: 0 })
+  }
+
   const run: Run = {
     course,
     view,
@@ -754,7 +766,11 @@ export function createRun(
     car: { lat: 0, yaw: 0, braking: false, scraping: 0, shake: 0, spin: 0 },
     ended: -1,
     t: 0,
-    tumblerIntro: null,
+    get intro() { return intros[0] ?? null },
+    finishIntro() {
+      intros.shift()
+      view.action = hint()
+    },
     loot: [],
     begin,
     tick,
@@ -1300,7 +1316,7 @@ export function createRun(
   function steerPolice(car: Vehicle, dt: number) {
     const dx = car.s - view.s
     if (car.jet) {
-      if (run.tumblerIntro !== null) return
+      if (run.intro) return
       const phase = car.jet.phase
       car.react = Math.max(0, car.react - dt)
       if (car.react <= 0 && car.jammed <= 0) updateJet(car.jet, run.t, -dx)
@@ -1417,7 +1433,7 @@ export function createRun(
     armyPending = false
     army = 'chasing'
     unit.jet = { phase: 'idle', ignition: -Infinity, narukami: duel }
-    run.tumblerIntro = 0
+    introduce('tumbler')
     if (duel) {
       chatter('duelWarning')
       chatter('duelGo')
@@ -1517,6 +1533,7 @@ export function createRun(
       guardStart = run.t
       nextShot = run.t + 5
       view.guard = { left: view.s - 24, right: view.s - 32, side: 1, target: 0, charge: 0, pulse: 0, hit: false }
+      introduce('guard')
       chatter('guardLaunch')
       chatter('guardAim')
       chatter('guardLoot')
@@ -1626,6 +1643,7 @@ export function createRun(
           handOverPursuit(car)
           return
         }
+        introduce('hound')
         chatter('reiFirst')
       }
       pursuitClock = Math.max(2, 6 - view.heat)
@@ -1646,6 +1664,7 @@ export function createRun(
         if (car.active && car.role === 'patrol' && Math.abs(car.s - view.s) < 60) {
           car.role = 'pursuit'
           car.rank = spawned++
+          introduce('hound')
           chatter('reiPatrol')
         }
     // SSS drone ahead from level 3.
@@ -2175,7 +2194,7 @@ export function createRun(
   function hint(): ActionHint {
     // The result screen: back to the arcade, once the run's last taps can no longer land here.
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
-    if (view.phase !== 'race' || cutFrozen(view.cut) || run.tumblerIntro !== null) return 'none'
+    if (view.phase !== 'race' || cutFrozen(view.cut) || run.intro) return 'none'
     if (chase) return canPulse(chase, view.s) ? 'jam' : 'nitro'
     if (tetherable()) return 'tether'
     // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
@@ -2676,6 +2695,7 @@ export function createRun(
     })
     if (!members.length) return
     pack = { event, members, first, head, defeated: 0, pressure: 0, phase: 'approach', age: 0, amount: 0 }
+    introduce('limits')
     popup('warning', 'LIMITS 接近', head ? 'STREET GANG — HEAD' : 'STREET GANG')
     emit('limits')
     chatter(head ? 'limitsHead' : 'limits')
@@ -3168,6 +3188,7 @@ export function createRun(
       said: new Set(),
       lost: false,
     }
+    introduce('shinsei')
     emit('crew')
     chatter('shinsei')
     boss('approach', 2.4)
@@ -3663,7 +3684,7 @@ export function createRun(
   function end(reason: Phase) {
     // A quit or a stand-up behind a cut's veil: the result comes up at once.
     view.cut = null
-    run.tumblerIntro = null
+    intros.length = 0
     if (run.ended >= 0) return
     // Quitting from the pause: the result is not paused.
     run.paused = false
@@ -4008,9 +4029,10 @@ export function createRun(
   function tick(rawDt: number, controls: Controls) {
     // Paused: no time passes, and none is owed on resuming.
     if (run.paused) return
-    if (run.tumblerIntro !== null) {
-      run.tumblerIntro += clamp(rawDt, 0, 0.1) / tuning.tumblerIntro
-      if (run.tumblerIntro >= 1) run.tumblerIntro = null
+    const intro = run.intro
+    if (intro) {
+      intro.progress += clamp(rawDt, 0, 0.1) / tuning.introSeconds
+      if (intro.progress >= 1) run.finishIntro()
       return
     }
     const dt = clamp(rawDt, 0, 0.05)

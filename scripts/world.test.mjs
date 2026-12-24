@@ -369,6 +369,7 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
   arLayer.value = 1
   run.action()
   assert.equal(guard.role, 'pursuit')
+  assert.equal(run.intro, null, 'an escort is not a police pursuit')
   guard.s = view.s + 5
   const chasing = frames(3)
   assert.equal(chasing.length, 1)
@@ -410,7 +411,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
     run.begin()
     for (let i = 0; i < 1200 && run.ended < 0; i++) {
       const hounds = pursuers()
-      assert.equal(run.tumblerIntro, null)
+      if (run.intro) assert.equal(run.intro.kind, 'hound')
       tick()
       const army = pursuers().find((car) => car.tier === 2)
       if (!expect && view.s > cut.s + 450 && !army) return
@@ -422,18 +423,18 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
       view.nitro = 1
       const snapshot = () => [view.clock, view.s, army.s, view.nitro, view.stats.tethers, view.popups.length, run.t]
       const before = snapshot()
-      const start = run.tumblerIntro
-      assert.notEqual(start, null)
+      assert.equal(run.intro?.kind, 'tumbler')
+      const start = run.intro.progress
       run.action()
       tick()
-      assert.ok(run.tumblerIntro > start)
+      assert.ok(run.intro.progress > start)
       run.togglePause()
-      const paused = run.tumblerIntro
+      const paused = run.intro.progress
       tick()
-      assert.equal(run.tumblerIntro, paused)
+      assert.equal(run.intro.progress, paused)
       run.action()
-      for (let j = 0; j < 200 && run.tumblerIntro !== null; j++) tick()
-      assert.equal(run.tumblerIntro, null)
+      for (let j = 0; j < 200 && run.intro; j++) tick()
+      assert.equal(run.intro, null)
       assert.deepEqual(snapshot(), before)
       function jam() {
         Object.assign(army, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.8 })
@@ -476,7 +477,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   army.s = run.view.s - 310
   for (let i = 0; i < 240; i++) {
     tick()
-    assert.equal(run.tumblerIntro, null)
+    assert.equal(run.intro, null)
     assert.ok(!run.cars.some((car) => car.active && (car.role === 'pursuit' || car.role === 'patrol')))
     assert.ok(!run.view.feed.some((line) => line.side === 'army' && !messages.has(line)), 'no new pursuit orders after escape')
     if (i === 10) {

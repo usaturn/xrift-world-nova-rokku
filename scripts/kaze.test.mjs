@@ -23,12 +23,23 @@ function launch(options = {}, mode) {
   while (run.view.phase === 'countdown') tick(run)
   return run
 }
+function watchIntros(run) {
+  const shown = []
+  for (let i = 0; run.intro && i < 300; i++) {
+    const { kind, progress } = run.intro
+    if (kind !== shown.at(-1)) shown.push(kind)
+    tick(run)
+    if (run.intro?.kind === kind) assert.ok(run.intro.progress > progress)
+  }
+  assert.equal(run.intro, null)
+  return shown
+}
 function cross(run, at, x = -2) {
   for (const car of run.cars) car.active = false
   Object.assign(run.view, { x, s: at - 1, speed: 60 })
   for (let i = 0; i < 500 && run.view.phase === 'race'; i++) {
     tick(run)
-    if (run.view.s >= at && !run.view.cut) break
+    if (run.view.s >= at && !run.view.cut && !run.intro) break
   }
 }
 
@@ -107,6 +118,27 @@ test('shared boards reject malformed results and rank the best run of each playe
   assert.deepEqual(leaders([null, entry, rival, faster, { ...entry, ms: -1 }], ['test']), [faster, rival])
 })
 
+test('a gang and a patrol joining the chase on the same frame both get their intro before driving resumes', () => {
+  for (const kind of ['shinsei', 'limits']) {
+    const { start } = course.events.find(event => event.kind === kind)
+    const run = launch({ from: start - 2 })
+    const { view, cars } = run
+    assert.equal(run.intro, null)
+    const patrol = cars.find(c => c.active && c.role === 'traffic')
+    Object.assign(patrol, { kind: 'police', role: 'patrol', s: view.s + 30 })
+    Object.assign(view, { heat: 3, speed: 60 })
+    tick(run)
+    assert.equal(patrol.role, 'pursuit')
+    assert.ok(view[kind] && cars.some(c => c.active && c.role === kind))
+    const snapshot = () => [view.s, view.clock, patrol.s, view[kind].age]
+    const before = snapshot()
+    assert.deepEqual(watchIntros(run).sort(), ['hound', kind])
+    assert.deepEqual(snapshot(), before)
+    tick(run)
+    assert.ok(view.s > before[0] && !run.intro)
+  }
+})
+
 test('escaping the Dark Tumbler unlocks the duel even when leaving before the airport', () => {
   const setup = { style: 'duel' }
   const locked = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 500 }), setup })
@@ -116,7 +148,7 @@ test('escaping the Dark Tumbler unlocks the duel even when leaving before the ai
   for (let i = 0; i < 300 && !drive.cars.some(c => c.active && c.jet); i++) tick(drive)
   const unit = drive.cars.find(c => c.active && c.jet)
   assert.ok(unit && !unit.jet.narukami)
-  while (drive.tumblerIntro !== null) tick(drive)
+  watchIntros(drive)
   unit.s = drive.view.s - 310
   tick(drive)
   assert.ok(!unit.active)
@@ -130,7 +162,7 @@ function challenge(mode) {
   const run = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 0, escapedTumbler: true }), setup: { style: 'duel' } }, mode)
   const unit = run.cars.find((c) => c.active && c.jet?.narukami)
   assert.ok(unit)
-  while (run.tumblerIntro !== null) tick(run)
+  watchIntros(run)
   return { run, unit }
 }
 
@@ -366,14 +398,20 @@ test('pursuit switches to the guard past the gate and back to police after mergi
   const { view, cars } = run
   view.heat = 5
   const pursuing = () => cars.some(c => c.active && c.kind === 'police')
-  for (let i = 0; i < 300 && !pursuing(); i++) tick(run)
+  for (let i = 0; i < 300 && !pursuing(); i++) {
+    assert.equal(run.intro, null, 'HEAT alone does not start a chase')
+    tick(run)
+  }
   assert.ok(pursuing() && view.drone)
+  assert.deepEqual(watchIntros(run), ['hound'])
   for (let i = 0; i < 300 && !view.guard; i++) {
+    assert.equal(run.intro, null)
     for (const c of cars) if (c.role === 'traffic') c.active = false
     tick(run, 1, { ...input, right: view.s >= forkS - 40 && view.s < forkS ? 1 : 0 })
   }
   assert.ok(view.guard && view.guard.left < view.s && view.guard.right < view.s)
   assert.ok(view.s >= enter && view.s < waypoints[1].s)
+  assert.deepEqual(watchIntros(run), ['guard'])
   const initialDamage = view.damage
   for (let i = 0; i < 2300 && view.s < leave; i++) {
     for (const c of cars) if (c.role === 'traffic') c.active = false
@@ -390,7 +428,10 @@ test('pursuit switches to the guard past the gate and back to police after mergi
   assert.ok(view.s >= leave)
   tick(run, 80, { ...input, right: 1 })
   assert.ok(!view.guard && !pursuing())
-  tick(run, 110)
+  for (let i = 0; i < 110; i++) {
+    tick(run)
+    assert.equal(run.intro, null, 'returning to police jurisdiction does not replay the pursuit intro')
+  }
   assert.ok(!view.guard && view.drone && pursuing())
 })
 
@@ -432,6 +473,7 @@ test('a border shot can be dodged, halves a fresh body without braking or breaki
 test('city traffic is lighter and the city multiplier applies to tethers and skims only inside Fessler', () => {
   function take(previewStyle, from, method) {
     const run = launch({ previewStyle, from })
+    watchIntros(run)
     const { view, cars } = run
     const traffic = cars.filter(c => c.active && c.role === 'traffic')
     const target = traffic[0]

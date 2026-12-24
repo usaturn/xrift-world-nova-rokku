@@ -2,11 +2,16 @@ import { useLoader } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import { SRGBColorSpace, TextureLoader } from 'three'
 
-/** The gate standards and both interceptors share the same transparent coat of arms. */
-export function FesslerCrest({ size }: { size: number }) {
+/** The gate standards, interceptors and their introduction share the same coat of arms. */
+export function useFesslerCrest(enabled = true) {
   const { baseUrl } = useXRift()
-  const map = useLoader(TextureLoader, baseUrl + 'cannonball/fessler-crest.png')
-  map.colorSpace = SRGBColorSpace
+  const [map] = useLoader(TextureLoader, enabled ? [baseUrl + 'cannonball/fessler-crest.png'] : [])
+  if (map) map.colorSpace = SRGBColorSpace
+  return map
+}
+
+export function FesslerCrest({ size }: { size: number }) {
+  const map = useFesslerCrest()
   return (
     <mesh>
       <planeGeometry args={[size, size * map.image.height / map.image.width]} />

@@ -45,7 +45,7 @@ import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
 import { devShift } from './secondaryInput'
 import { Traffic } from './Traffic'
-import { TumblerIntro } from './TumblerIntro'
+import { EncounterIntro } from './EncounterIntro'
 import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
 complete(baseCourse)
@@ -440,7 +440,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
           )}
           <ArDash view={run.view} course={course} />
           <CutVeil view={run.view} />
-          <TumblerIntro run={run} />
+          <EncounterIntro run={run} />
         </PlayerCar>
         <ArTags view={run.view} course={course} />
         {/* Hideout: the terminal back to the arcade (the floor and walls are CourseScene's Hideout) */}
