@@ -1,3 +1,4 @@
+import { tumbler } from '../cannonball/tumbler.ts'
 import { darkTumbler, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
@@ -118,7 +119,7 @@ export const cannonballGuide: GuideSection[] = [
   {
     heading: `軍の単独追跡　${darkTumbler}`,
     items: [
-      '海底トンネルを出てから「ニューロ!」を 2 回以上決め、HEAT 5 で館山基地の検問の開いた車線を抜けると、軍の試作高速装甲車が来る。',
+      `館山基地の検問を通る時に、今回の手持ちと送金済みの合計が ${tumbler.minCash} C 以上で HEAT 5 なら、水素プラントへの場面転換後に軍の試作高速装甲車が来る。`,
       ['ジェット', '点火予告から 1 秒で急加速する。大型車に追突して減速した隙にニトロを使え。300 m 引き離せば振り切れる。'],
       ['重装甲', '一般車は弾き飛ばす。ジャミングで確保の度合いを半減させ、ジェットを止めた 2 秒間にトラックか装甲車に追突させろ。'],
       ['完走ボーナス', '追跡中なら +50 C、振り切れば +100 C、撃破すれば +150 C。最も高い 1 件だけが付く。'],

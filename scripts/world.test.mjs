@@ -299,7 +299,7 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
   assert.equal(frames(4).length, 0)
 })
 
-test('Dark Tumbler requires a clean military checkpoint and takes over the pursuit only once', async (t) => {
+test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and takes over only once', async (t) => {
   const vite = await worldServerWithSdk()
   t.after(() => vite.close())
   const { trafficModel } = await vite.ssrLoadModule('/src/cannonball/models.ts')
@@ -308,17 +308,19 @@ test('Dark Tumbler requires a clean military checkpoint and takes over the pursu
   const base = course.sections.find((section) => section.id === 'base')
   const checkpoint = course.events.find((event) => event.kind === 'roadblock' && event.start >= base.start)
   const cut = course.cuts.find((c) => c.at === marks.plantJunction)
-  function driveToHandover({ heat = 5, neuro = 2, beforeExit = 0, clear = true, expect = true } = {}) {
+  function driveToHandover({ cash = 1000, heat = 5, neuro = 0, clear = true, expect = true } = {}) {
     let seed = 2
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     const cues = []
-    const from = beforeExit ? marks.undersea[0] : checkpoint.end - 300
-    const run = createRun(course, 0, undefined, (cue) => cues.push(cue), { from, random })
+    const from = checkpoint.end - 300
+    const run = createRun(course, 1200, undefined, (cue) => cues.push(cue), { from, random })
     const { view } = run
     const tick = () => {
       if (view.s < checkpoint.end) {
         view.heat = heat
-        view.stats.neuro = beforeExit + (view.s > marks.undersea[1] ? neuro : 0)
+        view.cash = cash
+        view.sent = 600 // Already included in cash. Neither this nor the arcade balance should be added again.
+        view.stats.neuro = neuro
         if (view.roadblock && checkpoint.end - view.s < 40) {
           view.x = course.laneX((view.roadblock.lane + (clear ? 0 : 1)) % course.lanes)
           run.car.lat = 0
@@ -328,13 +330,6 @@ test('Dark Tumbler requires a clean military checkpoint and takes over the pursu
     }
     const pursuers = () => run.cars.filter((car) => car.active && car.role === 'pursuit')
     run.begin()
-    if (beforeExit) {
-      // Cross the portal with earlier awards already on the counter.
-      view.s = marks.undersea[1] - 10
-      for (let i = 0; i < 200 && view.s <= marks.undersea[1]; i++) tick()
-      assert.ok(view.s > marks.undersea[1])
-      view.s = checkpoint.end - 300
-    }
     for (let i = 0; i < 1200 && run.ended < 0; i++) {
       const hounds = pursuers()
       assert.equal(run.tumblerIntro, null)
@@ -343,7 +338,6 @@ test('Dark Tumbler requires a clean military checkpoint and takes over the pursu
       if (!expect && view.s > cut.s + 450 && !army) return
       if (!army) continue
       assert.ok(expect && view.s > cut.s && !view.cut, 'dispatch only after qualifying and leaving the transition')
-      assert.ok(hounds.length > 0)
       assert.equal(pursuers().length, 1)
       assert.equal(run.view.drone, null)
       // The reveal starts on deployment, and only its camera advances until control returns.
@@ -376,10 +370,13 @@ test('Dark Tumbler requires a clean military checkpoint and takes over the pursu
     assert.fail(`unexpected end before handover at ${view.s} (${view.phase})`)
   }
 
+  // Neither the checkpoint payout nor its HEAT increase can qualify the run.
+  driveToHandover({ cash: 999, neuro: 2, expect: false })
   driveToHandover({ heat: 4.5, expect: false })
-  driveToHandover({ neuro: 1, beforeExit: 3, expect: false })
-  driveToHandover({ clear: false, expect: false })
+  const blocked = driveToHandover({ cash: 1001, clear: false })
+  assert.ok(blocked.run.view.damage > 0, 'hitting the barricade still damages the car')
   const { run, tick, army, hounds } = driveToHandover()
+  assert.ok(hounds.length > 0, 'the open lane leaves pursuers for the army to replace')
   // The army must have its own renderable body.
   const model = trafficModel(army)
   for (const hound of hounds) assert.notEqual(trafficModel(hound), model)

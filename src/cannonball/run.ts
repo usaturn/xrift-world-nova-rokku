@@ -741,7 +741,6 @@ export function createRun(
   let pursuitClock = 4
   let army: keyof typeof armyRewards | null = null
   let armyPending = !!options.previewTumbler
-  let neuroAtPortal = 0
   const plantCut = course.cuts.find((cut) => cut.at === marks.plantJunction)
   let spawnClock = 0
   let lockAge = 0
@@ -2375,13 +2374,14 @@ export function createRun(
       const openX = course.laneX(event.lane)
       if (view.s >= line) {
         event.state = 2
+        // This run's cash includes DAK transfers. Check before the checkpoint pays out or raises HEAT.
+        if (!duel && line === marks.base[1] && view.cash >= tumbler.minCash && view.heat >= 5) {
+          armyPending = true
+          chatter('armyClearance')
+        }
         const heat = zone(line).army ? 0.8 : 0.5
         const clear = Math.abs(view.x - openX) <= event.width / 2 - player.width / 2 + 0.3
         if (clear) {
-          if (!duel && line === marks.base[1] && view.heat >= 5 && view.stats.neuro - neuroAtPortal >= tumbler.neuro) {
-            armyPending = true
-            chatter('armyClearance')
-          }
           const paid = payout(10)
           chain(3)
           popup('jackpot', '検問突破!', `+${paid} C`)
@@ -3588,12 +3588,9 @@ export function createRun(
       view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
-    // Count through the last frame inside the tunnel, including starts partway through it.
-    if (view.s <= marks.undersea[1]) neuroAtPortal = view.stats.neuro
-    else if (view.s < marks.base[1]) {
-      const neuro = view.stats.neuro - neuroAtPortal
-      if (neuro >= 1) chatter('armyRadio')
-      if (neuro >= tumbler.neuro && level === 5) {
+    if (!duel && view.s > marks.undersea[1] && view.s < marks.base[1] && view.cash >= tumbler.minCash) {
+      chatter('armyRadio')
+      if (level === 5) {
         chatter('reiStandBy')
         chatter('armyRumour')
       }
