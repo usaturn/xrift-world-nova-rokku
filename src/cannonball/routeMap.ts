@@ -1,3 +1,5 @@
+import { inCity } from './fessler'
+import { drawFessler } from './fesslerMap'
 // The wide-area route map of the Cannonball run: Kisara Tatara in the north-east to Boso-Minami International Airport
 // in the south-west, drawn from the coordinates of NOVA-Boso.svg (routeGeo.ts; map units = the SVG's, x east, y south).
 // Where the run is: a few vertices of the drawn road are pinned to course distances (the start, the end of the city
@@ -310,6 +312,7 @@ function pulse(t: number, rate = 2) {
  */
 export function drawRouteMap(c: MapPen, x: number, y: number, w: number, h: number, course: Course, state: RouteMapState, t: number, style: RouteMapStyle = {}) {
   if (!(w > 0 && h > 0)) return
+  if (course.fessler && state.s !== undefined && inCity(state.s)) return drawFessler(c, x, y, w, h, state.s)
   const g = geometry()
   const view = typeof style.view === 'object' ? style.view : mapViews[style.view ?? 'route']
   const k = Math.min(w / view.w, h / view.h)

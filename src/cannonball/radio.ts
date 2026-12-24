@@ -59,6 +59,7 @@ export const voices: Record<Voice, string> = {
 
 export const chats = {
   // --- the crew: the run, the sections, the gates --------------------------------------------------------
+  reverse: { who: rei, lines: ['速い奴を捕まえるには、もっと速い奴が必要でな'], urgent: true },
   countdown: { who: period, lines: ['空港で待つ。手ぶらで来るなよ'], urgent: true, once: true },
   // A run with a hidden mode (not invincible): the boss, then the member the mode suits (modeLines)
   modeStart: { who: period, lines: ['今夜は特別な走りを見せてもらう'], once: true },
@@ -75,6 +76,8 @@ export const chats = {
   tunnelOut: { who: leon, lines: ['電波が戻った。手配も少し薄れたぞ'], once: true },
   convoy: { who: destruct, lines: ['紅蓮の輸送車だ。張り付いて吸い尽くせ'], once: true },
   // Entering the sections of the phase 8 route (the branch boards announce the exits, the log does not)
+  gateOpen: { who: miroir, lines: ['正門が開いたわ。サンライズストリートへ！　国境警備隊に気をつけて'], once: true },
+  gateReturn: { who: miroir, lines: ['公宮スタジアムを抜けたわね。本線に合流して、空港へ！'], once: true },
   trunk: { who: miroir, lines: ['正門は閉じている。幹線道へ回りなさい'], once: true },
   temple: { who: leon, lines: ['沖の浮島が光ってる。見とれるなよ'], once: true },
   undersea: { who: leon, lines: ['館山港の下へ潜る。海底トンネルだ'], once: true },
@@ -110,6 +113,9 @@ export const chats = {
   reiStandBy: { who: rei, lines: ['全車に通達！　これ以上、奴を刺激するな！'], once: true, urgent: true },
   armyRumour: { who: period, lines: ['おいおい、まさかアレを出す気か？'], once: true, urgent: true },
   armyClearance: { who: command, lines: ['目標、最終防衛線を突破。実戦試験を許可する'], once: true, urgent: true },
+  duelAlarm: { who: rei, lines: ['おい、待て！　軍の出る幕じゃねえぞ！'], urgent: true },
+  duelWarning: { who: tuner, lines: ['冗談だろ……鳴雷のリミッターが外れてる'], urgent: true },
+  duelGo: { who: period, lines: ['いい機会だ。お前が本物のカゼか、見せてもらおう'], urgent: true },
   reiWithdraw: { who: rei, lines: ['ブラックハウンド全車撤退！　巻き込まれるぞ！'], once: true, urgent: true },
   reiPatrol: { who: rei, lines: ['巡回中の車も回せ。挟み込むぞ'], cool: 20 },
   reiDrone: { who: rei, lines: ['SSS のドローンか。手柄は渡さねえ'], cool: 30 },

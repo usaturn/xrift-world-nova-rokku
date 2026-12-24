@@ -1,0 +1,34 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CanvasTexture, SRGBColorSpace } from 'three'
+import { jobIds } from '../cannonball/jobs'
+import type { Career } from '../cannonball/useCareer'
+import { metre, posterSize, type MenuPage } from './howto'
+import { paintMenu } from './menu'
+import { Hotspot } from './Hotspot'
+
+type Props = { page: MenuPage; portrait: boolean; career: Career; close: () => void }
+
+export function TimeBoard({ page, portrait, career, close }: Props) {
+  const { setup, configure, profile, board, status } = career
+  const [job, chooseJob] = useState(setup.job ?? jobIds[0])
+  const [index, select] = useState(0)
+  const { texture, buttons } = useMemo(() => {
+    const { canvas, buttons } = paintMenu({
+      page, portrait, setup, configure, profile, board, status, job, chooseJob, index, select, close,
+    })
+    const texture = new CanvasTexture(canvas)
+    texture.colorSpace = SRGBColorSpace
+    texture.anisotropy = 4
+    return { texture, buttons }
+  }, [page, portrait, setup, configure, profile, board, status, job, index, close])
+  useEffect(() => () => texture.dispose(), [texture])
+  return (
+    <group position-z={0.04}>
+      <mesh>
+        <planeGeometry args={[posterSize.width * metre, posterSize.height * metre]} />
+        <meshBasicMaterial map={texture} toneMapped={false} />
+      </mesh>
+      {buttons.map(({ id, ...button }) => <Hotspot key={id} id={'kaze-' + id} {...button} />)}
+    </group>
+  )
+}

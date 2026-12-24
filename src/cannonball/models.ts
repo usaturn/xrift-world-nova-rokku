@@ -1,7 +1,8 @@
 // Vehicle models for Cannonball. GLBs load without suspending; until one arrives (or if it is missing)
 // a box-built body of the same size stands in, so the game runs with any subset of the files.
 import { useXRift } from '@xrift/world-components'
-import { useEffect, useState } from 'react'
+import { paints } from './records'
+import { useEffect, useMemo, useState } from 'react'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Batch } from '../build'
@@ -207,6 +208,18 @@ export function useModel(kind: ModelName): Model {
     }
   }, [url])
   return model
+}
+
+/** The display and garage share a GLB. Tint a private material so showroom changes never leak into traffic. */
+export function useBody(paint = 0, reverse = false) {
+  const model = useModel(reverse ? 'dark-tumbler' : 'player')
+  const material = useMemo(() => {
+    const copy = model.material.clone()
+    if (copy instanceof T.MeshStandardMaterial || copy instanceof T.MeshBasicMaterial) copy.color.set(paints[paint]?.color ?? '#ffffff')
+    return copy
+  }, [model.material, paint])
+  useEffect(() => () => material.dispose(), [material])
+  return { ...model, material }
 }
 
 let glow: T.Texture | null = null

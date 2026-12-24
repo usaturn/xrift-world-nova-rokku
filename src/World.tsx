@@ -1,3 +1,6 @@
+import { thresholds } from './cannonball/records'
+import { Wanted } from './harpo/Wanted'
+import { unlock } from './unlocks'
 import { StarLights } from './StarLights'
 import { useStreetDak } from './dak/StreetDak'
 import { lightStars } from './stars'
@@ -206,8 +209,9 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   }, [])
   const feet = useMemo(() => new T.Vector3(), [])
   const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, away, arcade } = useHarpo(sound, position, scale, lit)
-  const dak = useStreetDak(city.dak, city.solid, !playing && !visit.page)
+  const { playing, away, arcade, lastDrive, profile } = useHarpo(sound, position, scale, lit)
+  const heist = lastDrive && lastDrive.earned >= thresholds.S ? lastDrive.earned : undefined
+  const dak = useStreetDak(city.dak, city.solid, !playing && !visit.page, heist)
   useEffect(() => {
     if (playing || (needsAds && !online)) dispatch('close')
   }, [playing, needsAds, online])
@@ -224,11 +228,15 @@ function Rokku({ position, scale }: Required<WorldProps>) {
     previous.current.copy(feet)
   })
   const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
+  useEffect(() => {
+    if (profile.high >= thresholds.B) unlock('ignition')
+  }, [profile.high])
   const beep = () => setChime((i) => i + 1)
   const material = { toneMapped: false, vertexColors: true, side: T.DoubleSide }
   return (
     <>
       <group ref={source}>
+        {lastDrive?.duel === 'escaped' && <Wanted />}
         <StreetProps />
         <Skytree />
         <FerrisWheel />
@@ -311,7 +319,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       </group>
       <StarLights lit={lit} />
       <CyberEye enabled={!playing} onFinish={() => dispatch('examined')} />
-      <StreetRumors visit={visit} dispatch={dispatch} online={online} sound={sound} playing={playing} />
+      <StreetRumors heist={heist} visit={visit} dispatch={dispatch} online={online} sound={sound} playing={playing} />
       <Contact geometry={city.contact} />
       <mesh geometry={city.air}>
         <Vapour />

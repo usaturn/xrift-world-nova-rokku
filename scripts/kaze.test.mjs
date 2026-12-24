@@ -1,0 +1,318 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createServer } from 'vite'
+import { collection } from '../src/cannonball/collection.ts'
+import { jobIds, jobs } from '../src/cannonball/jobs.ts'
+import { openings } from '../src/cannonball/openings.ts'
+import { waypoints, enter, leave, cityFrame } from '../src/cannonball/fessler.ts'
+import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob, thresholds } from '../src/cannonball/records.ts'
+
+const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
+test.after(() => vite.close())
+const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+const { carSize } = await vite.ssrLoadModule('/src/cannonball/types.ts')
+const input = { forward: 1, right: 0, look: null, nitro: false }
+const tick = (run, n = 1, controls = input) => {
+  for (let i = 0; i < n; i++) run.tick(0.05, controls)
+}
+function launch(options = {}, mode) {
+  const run = createRun(course, 0, mode, () => {}, { random: () => 0.4, ...options })
+  run.begin()
+  while (run.view.phase === 'countdown') tick(run)
+  return run
+}
+function cross(run, at, x = -2) {
+  for (const car of run.cars) car.active = false
+  Object.assign(run.view, { x, s: at - 1, speed: 60 })
+  for (let i = 0; i < 500 && run.view.phase === 'race'; i++) {
+    tick(run)
+    if (run.view.s >= at && !run.view.cut) break
+  }
+}
+
+test('the collection reveals usable rewards even when skipping ranks or bringing stale settings', () => {
+  const names = profile => collection(profile).slots.flatMap(({ reward }) => reward ? [reward.name] : [])
+  const drive = profile => launch({ profile, setup: { ...baseSetup, remix: true } }).view.setup
+  const low = settle(freshProfile(), { earned: thresholds.B - 1 })
+  assert.deepEqual(names(low), [])
+  assert.ok(!drive(low).remix)
+  const music = settle(low, { earned: thresholds.B })
+  assert.ok(drive(music).remix)
+  assert.deepEqual(names(music), [openings.ignition.shortTitle])
+
+  const ranked = settle(low, { earned: thresholds.A })
+  const duel = settle(ranked, { earned: 0, escapedTumbler: true })
+  for (const profile of [ranked, duel]) {
+    const available = jobIds.filter(id => selectJob(profile, baseSetup, id).job === id)
+    assert.deepEqual(names(profile), [...names(music), ...available.map(id => jobs[id][0])])
+  }
+  const cleared = settle(duel, { earned: 0, completed: 'army' })
+  assert.deepEqual(names(cleared), names(duel))
+  const status = profile => collection(profile).slots.find(s => s.reward?.name === jobs.army[0]).reward.kind
+  assert.notEqual(status(duel), status(cleared))
+})
+
+test('the stopwatch includes pauses and cuts but excludes countdown, deadline extensions and the result', () => {
+  let time = 13200
+  const run = launch({ now: () => time })
+  const before = run.view.clock
+  run.togglePause()
+  time += 2300
+  tick(run, 2)
+  assert.equal(run.view.clock, before)
+  run.action()
+  for (const gate of course.checkpoints) {
+    time += 18000
+    cross(run, gate.s)
+  }
+  time += 7000
+  cross(run, course.length)
+  const race = run.view.result.race
+  const elapsed = time - 13200
+  time += 9000
+  tick(run, 3)
+  assert.equal(race.times.total, elapsed)
+  assert.equal(race.times.sectors.reduce((a, b) => a + b), elapsed)
+  assert.ok(race.times.sectors[0] > race.times.sectors[1])
+  const saved = settle(freshProfile(), run.view.result)
+  assert.deepEqual(readProfile(JSON.parse(JSON.stringify(saved)), course.checkpoints.length), saved)
+})
+
+test('a slower finish can improve a sector without replacing the fastest-run splits or restoring PERFECT after repairs', () => {
+  function attempt(profile, first, second, damaged) {
+    let clock = 0
+    const timer = trial(profile, () => clock)
+    timer.go()
+    clock += first
+    if (damaged) timer.hurt()
+    timer.gate()
+    clock += second
+    const race = timer.finish({ damage: 0 }, { earned: 120, bonus: 21 })
+    return settle(profile, { race, earned: 120 })
+  }
+  const first = attempt(freshProfile(), 8000, 9000, false)
+  const next = attempt(first, 6000, 12000, true)
+  assert.deepEqual(next.best['ANY%'].gates, first.best['ANY%'].gates)
+  assert.ok(next.best['ANY%'].sectors[0] < first.best['ANY%'].sectors[0])
+  assert.deepEqual(next.best.PERFECT, first.best.PERFECT)
+  assert.equal(next.best['1P RTA'], undefined)
+})
+
+test('shared boards reject malformed results and rank the best run of each player in each category', () => {
+  const entry = { id: 'me', name: 'A', category: 'test', ms: 1200 }
+  const rival = { ...entry, id: 'rival', ms: 1000 }
+  const faster = { ...entry, ms: 900 }
+  assert.deepEqual(leaders([null, entry, rival, faster, { ...entry, ms: -1 }], ['test']), [faster, rival])
+})
+
+test('escaping the Dark Tumbler unlocks the duel even when leaving before the airport', () => {
+  const setup = { style: 'duel' }
+  const locked = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 500 }), setup })
+  assert.equal(locked.view.setup.style, 'normal')
+
+  const drive = launch({ from: marks.base[1] + 5, previewTumbler: true })
+  for (let i = 0; i < 300 && !drive.cars.some(c => c.active && c.jet); i++) tick(drive)
+  const unit = drive.cars.find(c => c.active && c.jet)
+  assert.ok(unit && !unit.jet.narukami)
+  while (drive.tumblerIntro !== null) tick(drive)
+  unit.s = drive.view.s - 310
+  tick(drive)
+  assert.ok(!unit.active)
+  drive.quit()
+  const profile = settle(freshProfile(), drive.view.result)
+  const next = launch({ from: marks.base[0], profile, setup })
+  assert.ok(next.cars.some(c => c.active && c.jet?.narukami))
+})
+
+function challenge(mode) {
+  const run = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 0, escapedTumbler: true }), setup: { style: 'duel' } }, mode)
+  const unit = run.cars.find((c) => c.active && c.jet?.narukami)
+  assert.ok(unit)
+  while (run.tumblerIntro !== null) tick(run)
+  return { run, unit }
+}
+
+test('Narukami requires a continuous lead and the airport before awarding the escape', () => {
+  const { run, unit } = challenge()
+  const lead = (gap, n) => {
+    for (let i = 0; i < n; i++) {
+      unit.s = run.view.s - gap
+      tick(run)
+    }
+  }
+  lead(60, 25)
+  lead(20, 1)
+  lead(60, 25)
+  assert.ok(unit.active)
+  lead(60, 16)
+  assert.ok(!unit.active)
+  assert.equal(run.view.result, undefined)
+  cross(run, course.length)
+  assert.equal(run.view.result.duel, 'escaped')
+  assert.ok(run.view.result.ending)
+  const escaped = settle(freshProfile(), run.view.result)
+  assert.ok(escaped.titles.includes('KAZE'))
+  // A single escape grants its ending alongside the titles, once each.
+  const saved = settle(escaped, run.view.result)
+  const rankOnly = settle(freshProfile(), { earned: saved.high })
+  assert.equal(collection(saved).count - collection(rankOnly).count, saved.titles.length + 1)
+  const quit = challenge()
+  quit.run.quit()
+  assert.equal(quit.run.view.result.duel, undefined)
+})
+
+test('the first heavy impact breaks only the armor, the next one defeats Narukami', () => {
+  const { run, unit } = challenge('invincible')
+  function hit() {
+    for (const car of run.cars) if (car !== unit) car.active = false
+    Object.assign(unit, { s: run.view.s - 18, speed: 80, jammed: 1 })
+    const truck = run.cars.find((c) => !c.active && !c.withdrawing)
+    Object.assign(truck, { active: true, kind: 'truck', role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
+    tick(run)
+  }
+  hit()
+  assert.equal(unit.role, 'pursuit')
+  hit()
+  assert.equal(unit.role, 'down')
+  cross(run, course.length)
+  assert.equal(run.view.result.duel, 'down')
+  assert.equal(run.view.result.ending, undefined)
+})
+test('both sides extend the deadline, but repair and banking end the risk streak only on the left', () => {
+  const run = launch()
+  const { view } = run
+  Object.assign(view, { cash: 33, damage: 0.6 })
+  const start = { ...view }
+  cross(run, course.checkpoints[0].s, 3)
+  assert.ok(view.clock > start.clock && view.risk > 1)
+  assert.equal(view.sent, start.sent)
+  assert.equal(view.damage, start.damage)
+  const risk = view.risk
+  cross(run, course.checkpoints[1].s, 2)
+  assert.ok(view.risk > risk)
+  cross(run, course.checkpoints[2].s)
+  assert.equal(view.sent, view.cash)
+  assert.ok(view.damage < start.damage && view.risk === 1)
+})
+
+test('only a finish after deferring every transfer earns ALL IN', () => {
+  const run = launch()
+  for (const gate of course.checkpoints) cross(run, gate.s, 2)
+  assert.equal(run.view.sent, 0)
+  cross(run, course.length)
+  assert.ok(run.view.result.race.divisions.includes('ALL IN RTA'))
+})
+test('holding boost disqualifies a no-nitro finish and one settlement cannot unlock an unselected job', () => {
+  const profile = settle(freshProfile(), { earned: 200 })
+  function finish(boost, job) {
+    const run = launch({ profile, setup: { job } })
+    tick(run, 4, { ...input, nitro: boost })
+    cross(run, course.length)
+    return settle(profile, run.view.result)
+  }
+  assert.equal(finish(false, 'eco').jobs.length, 1)
+  assert.equal(finish(true, 'eco').jobs.length, 0)
+  assert.equal(finish(false).jobs.length, 0)
+})
+test('overboost cannot drive through the AX5 or escort, and tailgating alone is not a capture', () => {
+  const run = launch({ profile: { ...freshProfile(), titles: ['雷鳴を超えし者'] }, setup: { style: 'reverse' } })
+  const { view } = run
+  const { ax5, wing } = view.chase
+  const { player, police } = carSize
+  const clear = (a, b, size) => Math.abs(a.x - b.x) >= (size.width + police.width) / 2 - 1e-6 ||
+    Math.abs(a.s - b.s) >= (size.length + police.length) / 2 - 1e-6
+  Object.assign(view, { x: ax5.x, s: ax5.s - 8, speed: 102 })
+  Object.assign(wing, { x: ax5.x, s: view.s - 6, speed: 85 })
+  for (let i = 0; i < 40; i++) {
+    tick(run, 1, { ...input, nitro: true })
+    assert.ok(clear(view, ax5, player) && clear(wing, ax5, player) && clear(view, wing, police))
+    assert.ok(view.s < ax5.s)
+  }
+  assert.equal(view.result, undefined)
+})
+
+test('reverse capture needs the escort, stops the RTA at capture and never awards an airport run', () => {
+  let time = 0
+  const options = {
+    now: () => time, profile: { ...freshProfile(), titles: ['雷鳴を超えし者'] }, setup: { style: 'reverse' },
+  }
+  const run = launch(options, 'invincible')
+  const { view } = run
+  assert.equal(view.mode, undefined)
+  let jammed = false
+  for (let i = 0; i < 1500 && !view.result; i++) {
+    const { ax5 } = view.chase
+    if (view.action === 'jam' && ax5.s - view.s < 20) {
+      run.action()
+      jammed = true
+    }
+    time += 50
+    const right = Math.sign(ax5.x - view.x) * Math.min(1, Math.abs(ax5.x - view.x))
+    tick(run, 1, { forward: ax5.s - view.s > 4 ? 1 : -1, right, nitro: ax5.s - view.s > 34, look: null })
+  }
+  assert.ok(jammed)
+  assert.equal(view.result.reason, 'goal')
+  assert.ok(view.s < course.length)
+  assert.equal(view.result.race.times.total, time)
+  const profile = settle(options.profile, view.result)
+  assert.equal(profile.best['ANY%'], undefined)
+  assert.ok(profile.best['REVERSE RTA'])
+  const lost = launch(options)
+  tick(lost, 1450, { ...input, forward: -1 })
+  assert.equal(lost.view.result.reason, 'timeup')
+  assert.equal(lost.view.result.race, undefined)
+})
+
+test('the gate opens only with both achievements, then the city and the road rejoin before the fourth DAK', () => {
+  const setup = { style: 'fessler' }
+  const earn = (profile, completed) => settle(profile, { completed, earned: 0 })
+  const jobs = jobIds.reduce(earn, freshProfile())
+  const rich = settle(freshProfile(), { earned: 500 })
+  const partial = jobIds.slice(1).reduce(earn, rich)
+  for (const profile of [jobs, partial]) {
+    assert.equal(launch({ profile, setup }).course, course)
+  }
+  const profile = earn(partial, jobIds[0])
+  const otherOrder = settle(jobs, { earned: rich.high })
+  const normal = launch({ profile })
+  assert.equal(normal.course, course)
+  assert.ok(launch({ profile: otherOrder, setup }).course.fessler)
+  const run = launch({ profile, setup }, 'invincible')
+  const at = (c, s) => c.sample(s, {})
+  for (const gate of course.checkpoints.filter(g => g.s < enter)) cross(run, gate.s)
+  cross(run, enter)
+  const seen = new Set()
+  for (let i = 0; i < 1250 && run.view.s < leave; i++) {
+    const s = run.view.s
+    seen.add(run.view.section.name)
+    const p = at(run.course, s)
+    assert.deepEqual(p, cityFrame(s, {}))
+    assert.ok(Math.abs(Math.hypot(p.x - at(run.course, s + 1).x, p.z - at(run.course, s + 1).z) - 1) < 0.05)
+    for (const car of run.cars) car.active = false
+    tick(run)
+  }
+  assert.deepEqual([...seen], waypoints.slice(0, -1).map(w => w.name))
+  assert.ok(run.view.s >= leave)
+  tick(run, 50)
+  const s = run.view.s
+  assert.deepEqual(at(run.course, s), at(course, s))
+  assert.equal(run.view.result, undefined)
+  for (const gate of course.checkpoints.filter(g => g.s > leave)) cross(run, gate.s)
+  cross(run, course.length)
+  assert.ok(settle(profile, run.view.result).best['TRUE END RTA'])
+  cross(normal, course.length)
+  assert.equal(settle(profile, normal.view.result).best['TRUE END RTA'], undefined)
+})
+
+test('one impact against the same barricade cannot break both layers of Narukami armor', () => {
+  const { run, unit } = challenge()
+  const barrier = marks.base[1]
+  for (const car of run.cars) if (car !== unit) car.active = false
+  Object.assign(run.view, { s: barrier - 42, speed: 70 })
+  Object.assign(unit, { s: barrier - 1.6, x: 5.4, speed: 70 })
+  for (let i = 0; i < 6; i++) run.tick(1 / 60, input)
+  assert.ok(unit.s > barrier)
+  assert.ok(unit.active && unit.role === 'pursuit')
+  assert.ok(unit.speed < run.view.speed)
+})

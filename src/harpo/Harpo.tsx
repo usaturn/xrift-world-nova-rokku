@@ -3,6 +3,9 @@ import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
 import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
+import { useCareer } from '../cannonball/useCareer'
+import type { Profile, Setup } from '../cannonball/records'
+import type { Result } from '../cannonball/types'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
 import { Cannonball } from '../cannonball/Cannonball'
@@ -20,6 +23,9 @@ export type PlayProps = {
   sound: boolean
   mode: StarMode
   stock?: number
+  setup?: Setup
+  profile?: Profile
+  report?: (result: Result, retry: boolean) => void
   finish: (earned: number, stock?: number) => void
 }
 
@@ -78,7 +84,7 @@ const games: Game[] = [
       stops: course.sections.map((section) => section.name),
     },
     subtitle: gameName.subtitle,
-    instructions: 'かすめて奪え / 並んで TAP でテザー / ゲートで送金 / P 一時停止 / Space 中断',
+    instructions: 'ボタンに照準を合わせて選択　／　START で出発',
     guide: cannonballGuide,
     // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.
     guard: { artist: 'ジェニファー・ロックウェル', only: true },
@@ -107,12 +113,18 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   // A new run restores the last remaining special charges for the selected game.
   const [stock, setStock] = useState<Record<string, number>>({})
   const [preview] = useState(cannonballPreview)
-  const [choice, select] = useState<number>()
+  const [choice, select] = useState<number | undefined>(() => {
+    if (import.meta.env.DEV && !preview && new URLSearchParams(window.location.search).get('harpo') === 'kaze') {
+      return games.findIndex((entry) => entry.id === 'cannonball')
+    }
+  })
   const selected = choice ?? preview?.index ?? 0
   const game = games[selected]
   // The poster and START use the same mode. Changes to the stars only affect the next run.
-  const mode = (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
-  const [run, play] = useState<{ mode: StarMode } | null>(null)
+  const career = useCareer()
+  const mode = game.id === 'cannonball' && career.setup.style === 'reverse' ? undefined : (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
+  const [lastDrive, setLastDrive] = useState<Result>()
+  const [run, play] = useState<{ mode: StarMode; attempt?: number } | null>(null)
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
@@ -132,6 +144,14 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     const timer = setTimeout(() => play((current) => current ?? { mode: preview.mode }), 1500)
     return () => clearTimeout(timer)
   }, [preview, choice])
+  function report(result: Result, retry: boolean) {
+    setLastDrive(result)
+    career.record(result)
+    if (!retry || !run) return finish(result.earned)
+    setBank((value) => value + result.earned)
+    record(result.earned, run.mode === 'invincible')
+    play({ ...run, attempt: (run.attempt ?? 0) + 1 })
+  }
   function finish(earned: number, remaining?: number) {
     if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
     setBank((value) => value + earned)
@@ -140,6 +160,8 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     record(earned, run?.mode === 'invincible')
   }
   return {
+    lastDrive,
+    profile: career.profile,
     playing: !!run,
     away: !!run && !!game.away,
     // The marquee is the shop's: it stays lit over the street while a game runs.
@@ -147,9 +169,10 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
       <group>
         <Marquee theme={game.theme} playing={!!run && !game.away} z={harpoZ} />
         {run ? (
-          <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
+          <game.Play key={run.attempt ?? 0} setup={career.setup} profile={career.profile} report={report} mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
         ) : (
           <Launcher
+            career={career}
             games={games}
             index={selected}
             choose={select}

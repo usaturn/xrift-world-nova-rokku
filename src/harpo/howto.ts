@@ -7,6 +7,10 @@ import type { Theme } from './theme'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 
+export const menuTitles = { modes: '走行モード', orders: '特別依頼', garage: '塗装・BGM', collection: '解放一覧', ranking: 'ランキング' }
+export type MenuPage = keyof typeof menuTitles
+export const menuPages = Object.keys(menuTitles) as MenuPage[]
+
 export const posterSize = { width: 1600, height: 880 }
 /** Metres per canvas pixel on the cabinet (the poster plane is 3.86 m wide) */
 export const metre = 3.86 / posterSize.width
@@ -25,8 +29,8 @@ const font = (size: number) => `bold ${size}px ${face}`
  * START glow (Launcher.tsx) all read these, so a drawn button and its click target cannot drift apart.
  * On phones only the strip x 500..1100 is in view.
  */
-export function posterLayout(portrait: boolean) {
-  return portrait
+export function posterLayout(portrait: boolean, showMenu: boolean) {
+  const base = portrait
     ? {
         shop: null,
         logo: { x: 500, y: 122, w: 600, h: 236 },
@@ -51,14 +55,40 @@ export function posterLayout(portrait: boolean) {
         history: { x: 1130, y: 560, w: 426, h: 228 },
         wallet: { x: 60, y: 552, w: 770, h: 56 },
       }
-}
+  if (!showMenu) return { ...base, menu: undefined }
 
-/** The how-to button, beside START on the poster */
-export const howtoButton = (portrait: boolean): Rect => posterLayout(portrait).howto
-/** START: painted, and lit by the shader. The whole poster outside the other buttons starts the game */
-export const startButton = (portrait: boolean): Rect => posterLayout(portrait).start
-/** The game's logo, on its own plane in front of the poster */
-export const logoBox = (portrait: boolean): Rect => posterLayout(portrait).logo
+  // KAZE has dedicated controls. Keep both choices directly above START, even on narrow screens.
+  const route = { x: 500, y: 260, w: 600, h: 44 }
+  return portrait
+    ? {
+        ...base,
+        logo: { x: 500, y: 118, w: 600, h: 136 },
+        strip: route,
+        band: route,
+        menu: {
+          modes: { x: 500, y: 314, w: 292, h: 102 },
+          orders: { x: 808, y: 314, w: 292, h: 102 },
+          garage: { x: 500, y: 558, w: 192, h: 70 },
+          collection: { x: 704, y: 558, w: 192, h: 70 },
+          ranking: { x: 908, y: 558, w: 192, h: 70 },
+        },
+        history: { x: 500, y: 640, w: 600, h: 158 },
+        wallet: { x: 500, y: 810, w: 600, h: 54 },
+      }
+    : {
+        ...base,
+        menu: {
+          modes: { x: 60, y: 448, w: 376, h: 112 },
+          orders: { x: 454, y: 448, w: 376, h: 112 },
+          collection: { x: 1036, y: 718, w: 520, h: 68 },
+          garage: { x: 1036, y: 798, w: 252, h: 66 },
+          ranking: { x: 1304, y: 798, w: 252, h: 66 },
+        },
+        band: { x: 60, y: 570, w: 770, h: 48 },
+        history: { x: 1036, y: 506, w: 520, h: 200 },
+        wallet: { x: 1036, y: 440, w: 520, h: 52 },
+      }
+}
 
 export function guideButtons(portrait: boolean) {
   return portrait

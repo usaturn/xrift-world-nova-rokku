@@ -1,3 +1,7 @@
+import { jobs } from './jobs'
+import { inCity } from './fessler'
+import { checkpoints } from './course'
+import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
 //   the AR layer (nav, comms, route map, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
@@ -471,7 +475,7 @@ function wallet(c: Pen, x: number, y: number, w: number, view: RunView, memo: Me
   const h = size * 2.4 + 46
   frame(c, x, y, w, h, flash > 0 ? gold : cyan)
   pair(c, '手持ち', 'HELD', x + 16, y + 17, cyan)
-  write(c, '確保で没収', x + w - 16, y + 17, 13, '#ff8fa3', 'right')
+  write(c, (view.risk ?? 1) > 1 ? '保留 ×' + view.risk + '　確保で没収' : '確保で没収', x + w - 16, y + 17, 13, '#ff8fa3', 'right')
   if (flash > 0) {
     c.fillStyle = `rgba(255, 204, 51, ${0.14 * flash})`
     c.fillRect(x + 6, y + 34, w - 12, size * 1.5)
@@ -547,7 +551,8 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   const sections = course.sections
   const index = sections.findIndex((s) => s.id === view.section.id)
   frame(c, x, y, w, 104, accent)
-  write(c, String(index + 1).padStart(2, '0') + '/' + String(sections.length).padStart(2, '0'), x + 16, y + 22, 15, accent)
+  const district = course.fessler && inCity(view.s)
+  write(c, district ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(sections.length).padStart(2, '0'), x + 16, y + 22, 15, accent)
   shine(c, view.section.name, x + 70, y + 22, 24, white, 'left', w - 90, 8)
   spaced(c, 3)
   write(c, view.section.caption, x + 70, y + 46, 12, accent, 'left', w - 90)
@@ -574,6 +579,7 @@ function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: st
   if (extend) {
     c.save()
     c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
+    if (extend.sub) shine(c, extend.sub, cx, y + size * 1.5 + 23, 19, white, 'center', 236, 6)
     shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', undefined, 14, true)
     c.restore()
   }
@@ -593,7 +599,8 @@ function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunV
   }
   const accent = accentOf(view)
   frame(c, x, y, w, h, accent)
-  pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
+  if (course.fessler && inCity(view.s)) pair(c, '公国図', 'FESSLER', x + 14, y + 15, accent, 'left', 13)
+  else pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
   chasers.length = 0
   for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
   const crop = follow ? followView(course, view.s, w - 10, h - 33, follow) : undefined
@@ -1001,7 +1008,7 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const shots = nitroLook(view, t).shots
   // A tap requires a whole cell. Shift and B can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !shots))) return
-  const label = actionText[action] + (nitro && shots ? ' ×' + shots : '')
+  const label = view.chase ? (nitro ? 'オーバーブースト' : 'EMP') : actionText[action] + (nitro && shots ? ' ×' + shots : '')
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22
@@ -1097,7 +1104,12 @@ type Warning = [string, string, number]
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
   const jet = view.cars.find((car) => car.active && car.role === 'pursuit' && car.jet)?.jet
-  if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
+  if (jet?.narukami && jet.phase !== 'idle') {
+    const labels = { warning: '突進予告　スキャン妨害', firing: '突進中', cooling: '排熱中　今だ！' }
+    rows.push([labels[jet.phase], '鳴雷', 3])
+  } else if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
+  const gate = view.checkpoint - view.s
+  if (gate > 0 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'DAK ' + distance(gate), 2])
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
@@ -1184,7 +1196,7 @@ function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, co
   if (a < 0) return false
   const accent = accentOf(view)
   const index = course.sections.findIndex((s) => s.id === view.section.id)
-  const number = String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
+  const number = course.fessler && inCity(view.s) ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
   const rank = view.section.rank
   const cp = (course.checkpoints ?? [])[view.next ?? 0]
   const dak = cp ? 'DAK +' + cp.bonus + 's' : ''
@@ -1343,7 +1355,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.closePath()
       c.fill()
     }
-    const label = crew ? '狂走會' : gang ? 'LIMITS' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
+    const label = crew ? '狂走會' : gang ? 'LIMITS' : car.jet?.narukami ? '鳴雷' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
     write(c, label + ' ' + Math.round(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
@@ -1468,8 +1480,12 @@ const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, qui
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
 function ending(view: RunView, course: Course): [string, string, string] {
   const reason = (view.result?.reason ?? view.phase) as Ending
+  if (view.result?.ending === 'true') return ['TRUE END', 'もうひとつの夜　／　公国正門ルート制覇', gold]
+  if (view.result?.ending === 'escape') return ['KAZE', '雷より速い奴がいるとはな。今夜からお前が、カゼだ', gold]
+  if (view.chase && reason === 'goal') return ['AX5 確保', '任務完了', green]
+  if (view.chase && reason === 'timeup') return ['逃走を許した', '滑走路に到達', red]
   const e = endings[reason] ?? endings.quit
-  if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${darkTumbler}」`, e[2]]
+  if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${view.setup?.style === 'duel' ? '鳴雷' : darkTumbler}」`, e[2]]
   return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
 }
 
@@ -1511,7 +1527,7 @@ const backKeys: Record<Layout, [key: string, alt: string]> = {
 function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView, t: number, size = 26, maxW = Infinity) {
   const [key, alt] = backKeys[kind]
   const rest = 'で店頭に戻る'
-  const note = '／' + alt + 'でも可'
+  const note = '／ 前進＋' + alt + ' で再挑戦'
   setFont(c, size * 0.78)
   const kw = c.measureText(key).width + size * 0.9
   setFont(c, size)
@@ -1556,9 +1572,36 @@ function unlockNotice(c: Pen, x: number, y: number, w: number, track: string, a:
   c.restore()
 }
 
+function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
+  const { times, previous } = race
+  const w = Math.min(B.w * (B.kind === 'landscape' ? 0.55 : 0.94), 900)
+  const h = Math.min(B.kind === 'portrait' ? B.h * 0.65 : B.h * 0.93, 720)
+  const x = (B.w - w) / 2
+  const y = B.kind === 'portrait' ? B.top : (B.h - h) / 2
+  frame(c, x, y, w, h, cyan, 18, '#020c18f8')
+  const row = h / (times.sectors.length + 6.5)
+  const mid = B.w / 2
+  const { total } = times
+  const pb = previous?.total
+  shine(c, raceTime(total) + (!pb || total < pb ? '   NEW BEST' : '   ' + delta(total - pb) + ' 秒'), mid, y + row, row * 0.8, cyan, 'center', w * 0.94)
+  write(c, race.divisions.join('   /   '), mid, y + row * 2, row * 0.48, gold, 'center', w * 0.94)
+  const line = (labels: string[], n: number, color: string) => {
+    labels.forEach((label, i) => write(c, label, x + w * (0.125 + 0.25 * i), y + n * row, row * 0.51, color, 'center', w * 0.234))
+  }
+  line(['区間', '今回', '自己ベスト', '差（秒）'], 3.3, steel)
+  times.sectors.forEach((ms, i) => {
+    const best = previous?.sectors[i]
+    line([i === times.gates.length ? 'GOAL' : 'DAK ' + (i + 1), raceTime(ms), raceTime(best ?? ms), best ? delta(ms - best) : '初回'],
+      4.4 + i, best && ms > best ? white : green)
+  })
+  write(c, '◀ 左操作で精算へ', mid, y + h - row * 2.1, row * 0.5, amber, 'center')
+  backPrompt(c, mid, y + h - row, B.kind, view, t, row * 0.55, w - 20)
+}
+
 function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
   const a = t - memo.phaseAt
   const r = view.result
+  if (r?.race && r.details) return splits(c, B, r.race, view, t)
   const reason = (r?.reason ?? view.phase) as Ending
   const [title, sub, color] = ending(view, course)
   const { w, h } = B
@@ -1576,19 +1619,25 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   // On phones held sideways XRift's VR and menu buttons take the top-right corner (from about 78% of the width).
   const pw = Math.min(w - 32, portrait ? 728 : 1060, B.kind === 'landscape' ? w * 0.56 - 16 : Infinity)
   // Portrait: keep the bottom 30% (joystick and buttons) clear.
-  const ph = portrait ? Math.min(h * 0.7 - B.top - 10, 1120) : Math.min(h - 60, 680)
+  const available = portrait ? Math.min(h * 0.7 - B.top - 10, 1120) : Math.min(h - 60, 680)
+  const ph = portrait ? Math.max(880, available) : available
   const x = (w - pw) / 2
   const y = portrait ? B.top + 10 : (h - ph) / 2
   c.save()
+  if (available < ph) {
+    c.translate(0, y)
+    c.scale(1, available / ph)
+    c.translate(0, -y)
+  }
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
+  write(c, r?.completed ? '依頼達成　' + jobs[r.completed][0] : r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
   spaced(c, 5)
-  write(c, sub, w / 2, y + 128, 17, white, 'center', pw - 60)
+  write(c, r?.race ? raceTime(r.race.times.total) + '　右操作で区間タイム ▶' : sub, w / 2, y + 128, 17, white, 'center', pw - 60)
   c.letterSpacing = '0px'
   if (reason === 'wrecked') flatline(c, x + 40, y + 160, pw - 80, a)
 
@@ -1681,7 +1730,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   // run.ts works out the next rank; the HUD preview has no result and asks the same table
   const above = grades.filter(([, min]) => min > earned).pop()
   const next = r?.next ?? (above ? { grade: above[0], need: above[1] - earned } : undefined)
-  if (next) write(c, 'あと ' + next.need + ' C で ' + next.grade, gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
+  if (next) write(c, 'あと ' + next.need + ' C で ' + next.grade + '　' + rewards[next.grade], gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
   c.restore()
   // No countdown: the result stays until the player leaves it. Quitting mid-run hands back at once.
   if (reason !== 'quit') {
@@ -1884,11 +1933,14 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   if (ended(view.phase)) {
     const r = view.result
     const [title, , color] = ending(view, course)
+    if (r?.race && r.details) return splits(c, B, r.race, view, t)
+    if (r?.race) write(c, raceTime(r.race.times.total) + '　右操作で区間タイム ▶', (w - 320) / 2, 26, 22, cyan, 'center', w - 380)
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
-    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 270, 34, magenta, 'center')
+    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 248, 34, magenta, 'center')
+    if (r?.next) write(c, 'あと ' + r.next.need + ' C で ' + r.next.grade + '　' + rewards[r.next.grade], lx, 284, 20, white, 'center', w - 380)
     if (r?.unlocked) {
       shine(c, 'NEW TRACK UNLOCKED', lx, 318, 24, magenta, 'center', w - 380, 10)
       write(c, '♪ ' + r.unlocked + '  /  STREAM で聴ける', lx, 352, 20, white, 'center', w - 380)
@@ -1941,7 +1993,8 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     }
     // Title, its caption, and the way back under them
     shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
-    if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
+    if (r?.completed) write(c, '依頼達成　' + jobs[r.completed][0], w / 2, h * 0.59, 26, gold, 'center')
+    else if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
     else write(c, sub, w / 2, h * 0.59, 26, white, 'center')
     if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)
     return
@@ -1980,7 +2033,7 @@ export function paintCut(c: Pen, B: Box, view: RunView, course: Course, t: numbe
   if (!cut || !data) return
   const { w, h, kind } = B
   const d = data.from + (data.to - data.from) * cutSlide(cut)
-  const caption = '── ' + data.place + 'まで ' + captionDistance(course.mapDistance(data.at) - d) + ' ──'
+  const caption = course.fessler && data.at === data.s ? '── ' + data.place + ' ──' : '── ' + data.place + 'まで ' + captionDistance(course.mapDistance(data.at) - d) + ' ──'
   const after = course.sectionAt(data.s)
   const accent = after.look?.accent ?? cyan
   const en = (x: number, y: number, size: number, max: number) => {
@@ -2085,6 +2138,41 @@ export function boxFor(kind: Layout, cw: number, ch: number): Box {
   return { kind, w: (h * cw) / ch, h, top: 0 }
 }
 
+function pursuitReport(c: Pen, B: Box, view: RunView, course: Course, t: number) {
+  const [title, sub, color] = ending(view, course)
+  const race = view.result?.race
+  const w = Math.min(B.w * 0.9, 780)
+  const h = Math.min(B.h * 0.94, 400)
+  const mid = B.w / 2
+  const y = B.kind === 'portrait' ? B.top + 20 : (B.h - h) / 2
+  frame(c, mid - w / 2, y, w, h, color, 14, '#020c18f5')
+  write(c, '鳴雷   /   REVERSE RTA', mid, y + h * 0.12, h * 0.08, steel, 'center')
+  shine(c, title, mid, y + h * 0.33, h * 0.16, color, 'center', w - 32)
+  const pb = race?.previous?.total
+  const result = race ? raceTime(race.times.total) + (pb ? '　PB ' + delta(race.times.total - pb) + ' 秒' : '　NEW BEST') : sub
+  write(c, result, mid, y + h * 0.57, h * 0.09, white, 'center', w - 32)
+  backPrompt(c, mid, y + h * 0.82, B.kind, view, t, h * 0.078, w - 25)
+}
+
+function pursuitPanel(c: Pen, B: Box, view: RunView, t: number) {
+  const chase = view.chase!
+  const vr = B.kind === 'dash' || B.kind === 'banner'
+  const w = Math.min(B.w * 0.91, 730)
+  const x = (B.w - w) / 2
+  const y = vr ? 12 : B.top + 35
+  const gap = chase.ax5.s - view.s
+  const step = B.kind === 'banner' ? 39 : 46
+  frame(c, x, y, w, step * 4, cyan, 10, '#011526e8')
+  const line = (s: string, n: number, color: string) => write(c, s, B.w / 2, y + step * n, step * 0.62, color, 'center', w - 30)
+  line('鳴雷   //   追う者　　　 AX5 ' + (gap > 0 ? '前方 ' : '後方 ') + Math.abs(Math.round(gap)) + ' m', 0.56, cyan)
+  line('目標 ' + (chase.ax5.x > view.x + 1 ? '右 ▶' : chase.ax5.x < view.x - 1 ? '◀ 左' : '正面') + '　' +
+    (chase.emp ? 'EMP 作動中' : chase.burning ? 'ニトロ噴射中' : '追跡中') + '　包囲 ' + Math.round(chase.capture * 100) + '%', 1.5, gold)
+  line('55 m以内でEMP　横か前を塞いで味方と包囲', 2.48, white)
+  line('ブースト ' + Math.round(view.nitro * 100) + '%　EMP ' + (chase.cooldown ? Math.ceil(chase.cooldown) + '秒' : 'READY') +
+    '　' + Math.round(view.speed * 3.6) + ' km/h', 3.4, green)
+  actionHint(c, B.w / 2, y + step * 4.85, view, vr ? 'dash' : B.kind, t, 25)
+}
+
 /** Paint one HUD layout into `c` (the whole canvas). `memo` keeps the counters and flashes between paints */
 export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, t: number, memo: Memo = fallback) {
   const { width: cw, height: ch } = c.canvas
@@ -2099,7 +2187,11 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   const paused = !!view.paused && !ended(view.phase)
   // Behind a cut's veil (added by kaze) its card takes the place of every layout; the pause goes on top of it.
   const cutting = !ended(view.phase) && cutFrozen(view.cut)
-  if (cutting) {
+  if (view.chase && view.phase === 'race' && !paused) {
+    pursuitPanel(c, B, view, t)
+  } else if (view.chase && ended(view.phase)) {
+    pursuitReport(c, B, view, course, t)
+  } else if (cutting) {
     if (layout !== 'banner' || !paused) paintCut(c, B, view, course, t)
   } else if (layout === 'dash') paintDash(c, B, view, course, memo, t)
   // The banner board hangs over the road: while paused it carries the pause alone.
@@ -2146,7 +2238,7 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     write(c, '紅蓮 ESCORT', tagW / 2, top + 33, 34, escort, 'center', tagW - 40)
   } else if (police) {
     const on = blink(t, 2 + car.threat * 3)
-    write(c, tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
+    write(c, car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
     write(c, 'THREAT', 20, top + 46, 13, red)
     cells(c, 80, top + 38, tagW - 110, 14, car.threat, 8, on ? red : '#ff3156aa', '#ff315622')
   } else if (transport) {

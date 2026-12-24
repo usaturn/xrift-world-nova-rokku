@@ -149,9 +149,16 @@ test('the console lets visitors play a song once its game condition is met', asy
   })
   const pen = createCanvas(width, height).getContext('2d')
   const control = (id) => drawPanel(tracks, deck, true, pen).keys.find((key) => key.id === id)
+  tracks[0].lockedTitle = 'unreleased'
+  const visible = []
+  pen.fillText = (text) => visible.push(text)
   deck.select(0)
   assert.ok(!control('play') && !control('toggle-track'))
+  assert.ok(!control('track-0').label.includes(tracks[0].title))
+  assert.ok(!visible.some(text => text.includes(tracks[0].title)))
   locked = false
+  assert.ok(control('track-0').label.includes(tracks[0].title))
+  assert.ok(visible.includes(tracks[0].title))
   control('toggle-track').press()
   assert.deepEqual(requests, [])
   await control('play').press()

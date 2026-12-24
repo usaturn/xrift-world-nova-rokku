@@ -56,8 +56,10 @@ export const stories = {
 
 export type Story = keyof typeof stories
 export type FixedStory = Exclude<Story, Person>
-export type Page = { story: Story; index: number }
-export function currentLine({ story, index }: Page): Line {
+export type Page = { story: Story; index: number; heist?: number }
+export function currentLine({ story, index, heist }: Page): Line {
+  if (heist && story === 'busy') return ['カッパー両替 ｜ 係員Ａ', '昨夜の強奪、聞いたか？　' + heist + ' Cだぞ。計数機が止まっちまった！']
+  if (heist && story === 'exchange' && !index) return ['窓口の奥 ｜ 係員Ａ', '昨夜の走り屋が来たぞ。今度は' + heist + 'カッパーだって？']
   return stories[story][index]
 }
 

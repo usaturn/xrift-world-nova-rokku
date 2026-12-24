@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
-import { course } from './course'
 import { gangLooks, gangModel, glowTexture, skinLooks, trafficModel, useModel } from './models'
 import type { Run, Vehicle } from './run'
 import { carSize, roadPoint, type CarKind, type RoadFrame } from './types'
@@ -73,6 +72,7 @@ const paints = {
   gold: new T.Color('#ffd35a').multiplyScalar(1.5),
   tutorial: new T.Color('#fff0b8').multiplyScalar(1.25),
   escort: new T.Color(1, 1, 1),
+  narukami: new T.Color('#bfceff').multiplyScalar(1.35),
   armoredUnit: new T.Color('#8a9096'),
   limits: new T.Color(1, 1, 1),
   shinsei: new T.Color(1, 1, 1),
@@ -154,7 +154,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         const mesh = meshes.current[fleet]
         if (!mesh) continue
         // Tankers climb the plant link road over the main road (lift)
-        roadPoint(course, car.s, car.x, car.lift ?? 0, frame, point)
+        roadPoint(run.course, car.s, car.x, car.lift ?? 0, frame, point)
         position.set(point.x, point.y, point.z)
         quaternion.setFromAxisAngle(up, frame.yaw - car.yaw)
         scale.setScalar(1)
@@ -170,7 +170,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           : car.kind === 'police' && car.tier === 1
             ? paints.armoredUnit
             : paints[car.paint]
-        mesh.setColorAt(index, paint)
+        mesh.setColorAt(index, car.jet?.narukami ? paints.narukami : paint)
         // Lights: tail lights when seen from behind, headlights once the car is behind the player.
         const size = carSize[car.kind]
         const spot = lampSpot[car.kind]
@@ -200,12 +200,12 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         } else if (fleet === 'dark-tumbler') {
           // The nozzle extends beyond the rear armor. Keep the tail lights on the hull.
           for (const side of sides) {
-            if (behind) addLamp(side * 0.56, 0.73, -2.29, 0.64, head)
+            if (behind) addLamp(side * 0.56, 0.73, -2.29, 0.64, car.jet?.narukami ? band : head)
             else addLamp(side * 0.48, 0.77, 1.79, 0.48, tint)
           }
-          if (car.role === 'pursuit' && car.jet && car.jet.phase !== 'idle') {
+          if (car.role === 'pursuit' && car.jet && (car.jet.phase === 'warning' || car.jet.phase === 'firing')) {
             const thrust = car.jet.phase === 'firing' ? 1.6 : 0.55
-            addLamp(0, 1.24, 2.48, (1.5 + 0.15 * Math.sin(t * 26)) * thrust, flame)
+            addLamp(0, 1.24, 2.48, (1.5 + 0.15 * Math.sin(t * 26)) * thrust, car.jet.narukami ? band : flame)
           }
         } else if (car.skin) {
           // Skins: the lamps where they sit on the GLB, and the roof lamps

@@ -1,0 +1,179 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { openCareer } from '../src/cannonball/careerStorage.ts'
+import { jobIds } from '../src/cannonball/jobs.ts'
+import { baseSetup, freshProfile, readProfile, selectJob, selectStyle, settle, thresholds } from '../src/cannonball/records.ts'
+
+function memory(value) {
+  return {
+    value,
+    async get() { return this.value },
+    async set(_, next) { this.value = structuredClone(next) },
+  }
+}
+
+const race = (ms, gate) => ({
+  earned: 120,
+  race: { divisions: ['ANY%'], times: { total: ms, gates: [gate], sectors: [gate, ms - gate] } },
+})
+const entry = { name: 'driver', id: 'me', category: 'ANY%', ms: 9400 }
+const offline = async () => { throw new Error('offline') }
+
+test('successive retries while loading keep old rewards, new achievements and independent sector improvements', async () => {
+  const deferred = Promise.withResolvers()
+  const player = memory()
+  player.get = () => deferred.promise
+  let local
+  const session = openCareer(player, memory(), entry.id, 1, current => { local = current })
+  const first = { ...race(9400, 4800), completed: 'eco' }
+  const second = { ...race(9500, 4600), completed: 'chain' }
+  const old = { ...race(9800, 5400), earned: 510, completed: 'quiet' }
+  const a = session.record(first, [entry])
+  const b = session.record(second, [{ ...entry, ms: second.race.times.total }])
+  assert.deepEqual(local.jobs, [first.completed, second.completed])
+  const stored = settle(freshProfile(), old)
+  deferred.resolve(stored)
+  await Promise.all([a, b])
+  assert.deepEqual(player.value, settle(settle(stored, first), second))
+  assert.deepEqual(local, player.value)
+})
+
+test('an unread profile stays untouched, and a missed ranking retries even on a non-finish', async () => {
+  const old = settle(freshProfile(), { earned: 500 })
+  const player = memory(old)
+  const shared = memory()
+  const read = player.get, publish = shared.set
+  player.get = offline
+  shared.set = offline
+  const session = openCareer(player, shared, entry.id, 1, () => {})
+  await session.record(race(entry.ms, 3600), [entry])
+  assert.equal(player.value, old)
+  player.get = read
+  await session.record({ earned: 60, completed: 'gold' }, [])
+  assert.equal(player.value.high, old.high)
+  assert.equal(player.value.best[entry.category].total, entry.ms)
+  assert.ok(player.value.jobs.includes('gold'))
+  shared.set = publish
+  player.set = offline
+  await session.record({ earned: 710 }, [])
+  assert.deepEqual(shared.value, [entry])
+  player.set = memory().set
+  await session.record({ earned: 0 }, [])
+  assert.ok(player.value.high > old.high)
+})
+
+test('guest progress is usable locally without reading or writing another player’s save', async () => {
+  const old = settle(freshProfile(), { earned: 470 })
+  const player = memory(old), shared = memory()
+  let local
+  const guest = openCareer(player, shared, undefined, 1, current => { local = current })
+  const finish = race(entry.ms, 3400)
+  await guest.record(finish, [entry])
+  assert.equal(local.high, finish.earned)
+  assert.equal(player.value, old)
+  assert.equal(shared.value, undefined)
+})
+
+test('previewing locked drives and jobs keeps the current selection intact', () => {
+  const rookie = freshProfile()
+  assert.equal(selectJob(rookie, baseSetup, 'eco'), baseSetup)
+  const qualified = settle(rookie, { earned: thresholds.A })
+  const order = selectJob(qualified, baseSetup, 'eco')
+  assert.ok(order.job)
+  assert.equal(selectJob(qualified, order, 'army'), order)
+  assert.equal(selectStyle(qualified, order, 'duel'), order)
+  const veteran = settle(qualified, { earned: thresholds.NEURO })
+  assert.equal(selectStyle(veteran, order, 'reverse'), order)
+  assert.equal(selectStyle(veteran, order, 'fessler'), order)
+})
+
+test('switching drives keeps compatible orders and accepting one from pursuit selects the right car', () => {
+  const profile = { ...freshProfile(), escapedTumbler: true, high: thresholds.NEURO, jobs: jobIds, titles: ['雷鳴を超えし者'] }
+  const setup = { ...baseSetup, paint: 1, remix: true }
+  const order = selectJob(profile, setup, 'eco')
+  const duel = selectStyle(profile, order, 'duel')
+  const city = selectStyle(profile, duel, 'fessler')
+  assert.equal(city.job, order.job)
+  assert.deepEqual(selectStyle(profile, city, 'normal'), order)
+  const pursuit = selectStyle(profile, city, 'reverse')
+  assert.equal(pursuit.job, undefined)
+  assert.deepEqual(selectJob(profile, pursuit, order.job), order)
+  assert.equal(selectJob(profile, pursuit), pursuit)
+  const army = selectJob(profile, pursuit, 'army')
+  assert.equal(army.style, duel.style)
+  assert.ok(army.job)
+  assert.deepEqual(selectStyle(profile, army, 'duel'), army)
+  assert.deepEqual(selectStyle(profile, army, 'normal'), { ...setup, job: undefined })
+  assert.deepEqual(selectJob(profile, army), { ...duel, job: undefined })
+})
+
+test('a first zero-copper settlement unlocks the menu for this player across visits only', async () => {
+  const player = memory(), shared = memory()
+  let local
+  const first = openCareer(player, shared, entry.id, 1, profile => { local = profile })
+  assert.equal(local.played, false)
+  await first.record({ earned: 0 }, [])
+  assert.equal(local.played, true)
+  first.close()
+
+  const returning = openCareer(player, shared, entry.id, 1, profile => { local = profile })
+  let other
+  const newcomer = openCareer(memory(), shared, 'another player', 1, profile => { other = profile })
+  await Promise.resolve()
+  assert.equal(local.played, true)
+  assert.equal(other.played, false)
+  returning.close()
+  newcomer.close()
+})
+
+test('legacy settlements include complete zero-copper saves but exclude empty and corrupt records', () => {
+  function legacy(result) {
+    const { played, escapedTumbler, trueEnding, ...old } = settle(freshProfile(), result)
+    return old
+  }
+  const zero = legacy({ earned: 0 })
+  assert.ok(readProfile(zero, 1).played)
+  assert.ok(readProfile(legacy(race(9600, 3900)), 1).played)
+  assert.equal(readProfile(freshProfile(), 1).played, false)
+  assert.equal(readProfile({}, 1).played, false)
+  assert.equal(readProfile({ ...zero, best: { 'ANY%': { total: -1 } } }, 1).played, false)
+})
+
+test('escaping the Dark Tumbler persists independently of rank and the army job also requires A', async () => {
+  const player = memory()
+  const first = openCareer(player, memory(), entry.id, 1, () => {})
+  await first.record({ earned: thresholds.A - 1, escapedTumbler: true }, [])
+  await first.record({ earned: 0 }, [])
+  first.close()
+  const driver = readProfile(player.value, 1)
+  assert.equal(selectStyle(driver, baseSetup, 'duel').style, 'duel')
+  assert.equal(selectJob(driver, baseSetup, 'army'), baseSetup)
+  const qualified = settle(driver, { earned: thresholds.A })
+  assert.equal(selectJob(qualified, baseSetup, 'army').style, 'duel')
+})
+
+test('prior ranks and Narukami achievements keep their own rewards without unlocking the duel', () => {
+  const old = { high: thresholds.S, titles: ['雷鳴を超えし者'], jobs: ['army'] }
+  const other = readProfile(old, 1)
+  assert.equal(selectStyle(other, baseSetup, 'duel'), baseSetup)
+  assert.equal(selectJob(other, baseSetup, 'army'), baseSetup)
+  assert.equal(selectStyle(other, baseSetup, 'reverse').style, 'reverse')
+  assert.deepEqual(other.jobs, old.jobs)
+  const corrupt = readProfile({ ...old, escapedTumbler: 'true' }, 1)
+  assert.equal(selectStyle(corrupt, baseSetup, 'duel'), baseSetup)
+})
+
+test('the principality finale survives later drives independently of the Narukami ending and the time board', () => {
+  const escape = settle(freshProfile(), { ...race(9200, 3600), ending: 'escape' })
+  assert.equal(escape.trueEnding, false)
+  const finale = settle(escape, { earned: 120, ending: 'true' })
+  const later = settle(finale, race(9500, 3200))
+  assert.ok(readProfile(structuredClone(later), 1).trueEnding)
+})
+
+test('legacy finale progress migrates only from valid true-ending splits', () => {
+  const { times } = race(9600, 3800).race
+  const old = { best: { 'TRUE END RTA': times } }
+  assert.ok(readProfile(old, 1).trueEnding)
+  assert.equal(readProfile(old, 2).trueEnding, false)
+})

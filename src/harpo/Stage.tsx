@@ -15,7 +15,7 @@ import {
   type MeshBasicMaterial,
 } from 'three'
 import { side } from '../build'
-import { glowTexture, useModel } from '../cannonball/models'
+import { glowTexture, useBody } from '../cannonball/models'
 import { playerCar } from '../cannonball/types'
 import { surface, text } from '../stream/art'
 import { clockNow, swapClock, type Theme } from './theme'
@@ -50,8 +50,8 @@ function Glow({ position, size, color, opacity = 0.8, rotation }: { position: [n
 }
 
 /** The player's car, at model scale, turning on a lit turntable */
-function Turntable({ theme }: { theme: Theme }) {
-  const car = useModel('player')
+function Turntable({ theme, paint }: { theme: Theme; paint: number }) {
+  const car = useBody(paint)
   const spin = useRef<Group>(null)
   useFrame((_, delta) => {
     if (spin.current) spin.current.rotation.y += delta * 0.4
@@ -272,7 +272,7 @@ function Barricade() {
  * The stage group sits at the cabinet's foot, facing the street: local +z is towards the lobby, x along the
  * shopfront. Both exhibits stay mounted; the selected one shows and rises after a switch.
  */
-export function Stage({ theme, z }: { theme: Theme; z: number }) {
+export function Stage({ theme, z, paint }: { theme: Theme; z: number; paint: number }) {
   const root = useRef<Group>(null)
   const turntable = useRef<Group>(null)
   const barricade = useRef<Group>(null)
@@ -301,7 +301,7 @@ export function Stage({ theme, z }: { theme: Theme; z: number }) {
         <meshBasicMaterial color={theme.accent2} toneMapped={false} />
       </mesh>
       <group ref={turntable}>
-        <Turntable theme={theme} />
+        <Turntable paint={paint} theme={theme} />
       </group>
       <group ref={barricade}>
         <Barricade />

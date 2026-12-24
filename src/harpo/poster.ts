@@ -1,11 +1,14 @@
 import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
+import { collection } from '../cannonball/collection'
+import { jobs } from '../cannonball/jobs'
+import { styles, thresholds, type Profile, type Setup } from '../cannonball/records'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
 import type { Score } from './scores'
 import { coins } from './wallet'
-import { paintSelector, posterLayout, type Picture, type Rect } from './howto'
+import { menuTitles, paintSelector, type posterLayout, type Picture, type Rect } from './howto'
 import { shop, type Theme } from './theme'
 
 function modeLine(game: Game, mode: StarMode) {
@@ -41,6 +44,45 @@ function rimmed(c: Pen, r: Rect, fill: string, edge: string, width = 3, radius =
   c.beginPath()
   c.roundRect(r.x + width / 2, r.y + width / 2, r.w - width, r.h - width, radius)
   c.stroke()
+}
+
+/** Two-line choices show what START will use. The arrow also invites a look at locked options. */
+function choice(c: Pen, r: Rect, kind: 'modes' | 'orders', value: string, portrait: boolean) {
+  const modes = kind === 'modes'
+  const edge = modes ? '#54faff' : '#ff83db'
+  const { x, y, w, h } = r
+  const mid = y + h / 2
+  rimmed(c, r, modes ? '#062a41' : '#3b1037', edge, 4, 12)
+  // Steering wheel and clipboard, drawn in local coordinates at two scales.
+  c.save()
+  c.translate(x + (portrait ? 40 : 51), mid)
+  if (portrait) c.scale(0.8, 0.8)
+  c.lineWidth = 5
+  c.lineCap = 'round'
+  c.strokeStyle = edge
+  if (modes) {
+    plate(c, -7, -6, 14, 14, edge, 7)
+    c.beginPath()
+    c.arc(0, 0, 26, 0, Math.PI * 2)
+    c.moveTo(-24, -7)
+    c.lineTo(0, 2)
+    c.lineTo(24, -7)
+    c.moveTo(0, 2)
+    c.lineTo(0, 25)
+  } else {
+    plate(c, -12, -30, 24, 12, edge, 4)
+    c.beginPath()
+    c.roundRect(-20, -24, 40, 50, 5)
+    c.moveTo(-11, 3)
+    c.lineTo(-3, 11)
+    c.lineTo(11, -5)
+  }
+  c.stroke()
+  c.restore()
+  const left = portrait ? 76 : 96
+  text(c, menuTitles[kind], x + left, y + h * 0.33, portrait ? 31 : 38, '#ffffff', w - left - 44)
+  text(c, value, x + left, y + h * 0.73, portrait ? 25 : 30, edge, w - left - 44)
+  text(c, '▶', x + w - 27, mid, 26, edge, 24, true)
 }
 
 /** The small play history: a header and the latest `count` runs */
@@ -120,13 +162,15 @@ export function paintPoster(
   rows: Score[],
   bank: number,
   portrait: boolean,
+  L: ReturnType<typeof posterLayout>,
   mode: StarMode,
   games: readonly Game[],
   arts: readonly (Picture | undefined)[],
   selected: number,
+  setup: Setup,
+  profile: Profile,
 ) {
   const theme = game.theme
-  const L = posterLayout(portrait)
   const c = surface(1600, 880)
   c.drawImage(art, 0, 0, 1600, 880)
   if (portrait) {
@@ -162,7 +206,30 @@ export function paintPoster(
     } else text(c, 'HARPO DRIVE', L.shop.x, L.shop.y + L.shop.h / 2, L.shop.h * 0.75, shop.bulb, L.shop.w)
   }
   paintSelector(c, games, arts, selected, portrait, theme.accent2)
-  strip(c, game, L.strip, theme, portrait)
+  // A hidden mode replaces the route strip on KAZE's portrait poster.
+  if (!L.menu || !portrait || !mode) strip(c, game, L.strip, theme, portrait)
+  if (L.menu) {
+    const order = setup.job ? jobs[setup.job][0] : profile.high < thresholds.A ? 'Aランクで受注' : '依頼を選ぶ'
+    choice(c, L.menu.modes, 'modes', styles[setup.style], portrait)
+    choice(c, L.menu.orders, 'orders', order, portrait)
+    for (const key of ['garage', 'collection', 'ranking'] as const) {
+      const r = L.menu[key]
+      const mid = r.y + r.h / 2
+      const rewards = key === 'collection'
+      const edge = rewards ? gold : '#c5b9ff'
+      rimmed(c, r, rewards ? '#362337' : '#1e173c', edge, 3, 10)
+      if (rewards && !portrait) {
+        const { slots, count } = collection(profile)
+        text(c, menuTitles[key], r.x + 24, mid, 32, gold)
+        plate(c, r.x + 174, mid - 5, 162, 10, '#705362', 5)
+        if (count) plate(c, r.x + 174, mid - 5, 162 * count / slots.length, 10, gold, 5)
+        text(c, count + ' / ' + slots.length, r.x + 405, mid, 30, theme.text, 115, true)
+      } else {
+        text(c, menuTitles[key], r.x + r.w / 2 - 12, mid, portrait ? 27 : 32, rewards ? gold : theme.text, r.w - 48, true)
+      }
+      text(c, '▶', r.x + r.w - (portrait ? 20 : 27), mid, portrait ? 18 : 23, edge, 22, true)
+    }
+  }
 
   // The star band shows only once the lit stars match a hidden mode: a slanted tag, then the mode's name.
   // Without a mode it stays empty, so the poster gives no hint of which stars count.

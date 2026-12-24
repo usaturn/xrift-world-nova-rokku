@@ -1,21 +1,22 @@
 // One full recording per song. Offsets are seconds in the shipped masters, not estimates from BPM.
 import { events, length, marks } from './course'
+import { openings } from './openings'
 import type { RunView } from './types'
 
 const tracks = {
-  ignition: { file: 'music/IGNITION.ogg', title: 'IGNITION － 夜を盗め', from: 11.1 },
+  ...openings,
   shinsei: { file: 'music/kishin_ranbu.ogg', title: '鬼神乱舞 － BREAK THE WALL', from: 23.4 },
   limits: { file: 'music/NO_LIMIT_NO_MERCY.ogg', title: 'NO LIMIT, NO MERCY', from: 0 },
   midnight: { file: 'music/kaze_ni_nare_Beyond_the_Midnight.ogg', title: 'KAZEになれ － Beyond the Midnight', from: 58.8 },
   overdrive: { file: 'music/kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg', title: 'KAZEになれ － NARUKAMI OVERDRIVE', from: 14.25 },
   dawn: { file: 'music/yoake_no_cannonball.ogg', title: '夜明けのキャノンボール', from: 0, chorus: 52 },
-  // Keep the two original instrumentals for devices that cannot decode Ogg Opus.
-  run: { file: 'run.mp3', title: '真夜中弾丸行 – Midnight Cannonball', from: 0 },
   final: { file: 'final.mp3', title: '館山港最終区間 – Final Stretch to Tateyama', from: 0 },
 }
 type Song = keyof typeof tracks
 type Cue = Song | 'tunnel'
-type RaceCue = Exclude<Cue, 'dawn' | 'run' | 'final'>
+type RaceCue = 'opening' | Exclude<Cue, 'dawn' | 'run' | 'ignition' | 'final'>
+
+const opening = (view: RunView) => view.setup?.remix ? 'ignition' : 'run'
 
 const [entrance, exit] = marks.undersea
 // Play only the lead-in at the east portal. Keep the same buffer for the chorus at the west portal.
@@ -24,7 +25,7 @@ const recording = (cue: Cue): Song => (cue === 'tunnel' ? 'midnight' : cue)
 
 /** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
 function advance(cue: RaceCue, view: RunView): RaceCue {
-  if (cue === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
+  if (view.chase || cue === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
   if (cue === 'midnight' || view.s >= exit) return 'midnight'
   if (cue === 'tunnel' || view.s >= entrance) return 'tunnel'
   if (cue === 'limits' || view.limits) return 'limits'
@@ -34,12 +35,12 @@ function advance(cue: RaceCue, view: RunView): RaceCue {
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
 function preload(view: RunView, cue: RaceCue): Song | undefined {
-  if (view.phase === 'boarding' || view.phase === 'countdown') return 'ignition'
+  if (view.phase === 'boarding' || view.phase === 'countdown') return view.chase ? 'overdrive' : opening(view)
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
   if (cue === 'overdrive' || cue === 'tunnel') return
-  if (cue === 'midnight') return view.heat >= 4 ? 'overdrive' : undefined
+  if (cue === 'midnight') return view.setup?.style === 'duel' || view.heat >= 4 ? 'overdrive' : undefined
   if (view.s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
     if (view.s >= event.start - ahead && view.s < event.start) return event.kind
@@ -55,7 +56,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   const failed = new Set<Song>()
   const players = new Set<Player>()
   // Keep progress separate from playback: the next track may still be loading or need a fallback.
-  let raceCue: RaceCue = 'ignition'
+  let raceCue: RaceCue = 'opening'
   let tunnelEnteredAt = 0
   let current: Cue | null = null
   let live: Player | null = null
@@ -138,8 +139,8 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
       const cue = advance(raceCue, view)
       if (cue === 'tunnel' && raceCue !== cue) tunnelEnteredAt = view.elapsed
       raceCue = cue
-      target = cue
-      if (cue !== 'tunnel' && failed.has(cue)) target = cue === 'midnight' || cue === 'overdrive' ? 'final' : 'run'
+      target = cue === 'opening' ? opening(view) : cue
+      if (target !== 'tunnel' && failed.has(target)) target = target === 'midnight' || target === 'overdrive' ? 'final' : 'run'
     } else if (view.phase === 'goal' && !failed.has('dawn')) {
       target = 'dawn'
     }

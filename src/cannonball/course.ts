@@ -166,7 +166,7 @@ const anchors: [number, number][] = [
 ]
 /** Where the told distance jumps (course m) and what the caption counts down to. At most one between two anchors */
 const cutPlan = [
-  { s: marks.cityEnd, place: '公国正門', en: 'FESSLAR MAIN GATE', at: marks.gate.s },
+  { s: marks.cityEnd, place: '公国正門', en: 'FESSLER MAIN GATE', at: marks.gate.s },
   { s: sectionStart('temple'), place: 'テンプル・フロート', en: 'TEMPLE FLOAT', at: marks.temple.s },
   { s: sectionStart('undersea'), place: '館山海底トンネル', en: 'TATEYAMA UNDERSEA', at: marks.undersea[0] },
   // Inside the base section: past the barricade (marks.base[1]) and the radio about it, on to the plant

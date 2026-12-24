@@ -16,6 +16,7 @@
 // or right after it (the neon and lamps, which write no depth), so a cut's veil (CutVeil.tsx, 1150) hides the world
 // outside while the cabin stays in sight. Layout rules (spec 6.4): nothing at z <= -0.5 rises above y = 1.03, the
 // A-pillars stay 5 cm thick, and nothing is added at the top centre where the HUD's clock is.
+import { paints } from './records'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
@@ -197,14 +198,14 @@ const screenBottom = 0.862
 const screenZ = (x: number) => -0.5655 + 0.15 * (x - cowlX) ** 2
 const screenTop = (x: number) => Math.min(0.988, cowlAt((x - cowlX) / cowlHalf, -0.56, 0.993)[1] - 0.004)
 
-function buildHood({ gloss, neon }: Molds) {
+function buildHood({ gloss, neon }: Molds, paint: string) {
   gloss.add(
     grid(44, 30, (u, v) => {
       const x = hoodHalf * Math.sin(((2 * u - 1) * Math.PI) / 2)
       return hoodAt(x, lerp(hoodRoot, hoodNose, Math.sin((v * Math.PI) / 2)))
     }),
     I,
-    C.paint,
+    paint,
   )
   const span = hoodRoot - hoodNose
   for (const s of [-1, 1]) {
@@ -435,7 +436,7 @@ function buildCowl({ gloss, satin, neon }: Molds) {
 }
 
 /** The A-pillars and the windscreen header as one arch, the mirrors */
-function buildFrame({ gloss, neon }: Molds) {
+function buildFrame({ gloss, neon }: Molds, paint: string) {
   const eye = new T.Vector3(0.42, 1.2, 0.38)
   const side: XYZ[] = [
     [-0.925, 0.9, -1.03],
@@ -446,7 +447,7 @@ function buildFrame({ gloss, neon }: Molds) {
     [-0.6, 1.537, -0.302],
   ]
   const arch: XYZ[] = [...side, [0, 1.54, -0.3], ...side.map(([x, y, z]) => [-x, y, z] as XYZ).reverse()]
-  gloss.add(sweep(arch, 0.025, { radial: 10, seg: 90, ends: true }), I, C.paint)
+  gloss.add(sweep(arch, 0.025, { radial: 10, seg: 90, ends: true }), I, paint)
   // Magenta along each pillar's inner face (toward the driver)
   for (const s of [-1, 1]) {
     const inner = side.slice(0, 5).map(([x, y, z]) => {
@@ -465,13 +466,13 @@ function buildFrame({ gloss, neon }: Molds) {
     [0.99, 0.012],
     [0.93, 0.018],
   ]
-  gloss.add(lathe(bowl(0.02), 32, 0.105, 0.034), roomMirror, C.paint)
+  gloss.add(lathe(bowl(0.02), 32, 0.105, 0.034), roomMirror, paint)
   gloss.add(sweep([[0, 1.52, -0.3], [0, 1.495, -0.305], [0, 1.472, -0.312]], 0.008, { radial: 8, ends: true }), I, C.gun)
   line(neon, placed(roomMirror, arc(0, 0, 0.108, 0.037, 0.2 * Math.PI, 0.8 * Math.PI, 12, 0.006)), 0.0022, C.magenta, 0.6)
   // Side mirrors: teardrop pods on swan-neck stalks from the door tops
   for (const s of [-1, 1]) {
     const m = sideMirror(s)
-    gloss.add(lathe(bowl(0.05), 32, 0.09, 0.055), frame([0, 0, 0.015], [0, 0, 0], m), C.paint)
+    gloss.add(lathe(bowl(0.05), 32, 0.09, 0.055), frame([0, 0, 0.015], [0, 0, 0], m), paint)
     gloss.add(
       sweep(
         [
@@ -483,7 +484,7 @@ function buildFrame({ gloss, neon }: Molds) {
         { radial: 8 },
       ),
       I,
-      C.paint,
+      paint,
     )
     line(neon, placed(m, arc(0, 0, 0.093, 0.058, 0.15 * Math.PI, 0.85 * Math.PI, 12, 0.02)), 0.0025, C.magenta, 0.6)
   }
@@ -845,7 +846,7 @@ function deckY(x: number, z: number) {
   return 0.915 - 0.06 * w - 0.04 * (x / 0.92) ** 2 + fairing - 0.14 * smooth(0.86, 0.96, ax) ** 2 - 0.06 * smooth(0.9, 1, w) ** 2
 }
 
-function buildRear({ gloss, satin, neon }: Molds) {
+function buildRear({ gloss, satin, neon }: Molds, paint: string) {
   satin.add(grid(1, 1, (u, v) => [lerp(-0.88, 0.88, u), lerp(0.06, 0.93, v), 0.92], true), I, C.trim, 0.8)
   gloss.add(
     grid(
@@ -859,7 +860,7 @@ function buildRear({ gloss, satin, neon }: Molds) {
       true,
     ),
     I,
-    C.paint,
+    paint,
   )
   for (const s of [-1, 1]) {
     neon.add(
@@ -1058,16 +1059,16 @@ function placeLamps(mesh: T.InstancedMesh) {
   at(L.mirror + 2, [0, 0, 0.031], [0.15, 0.08, 0.002], sideMirror(1))
 }
 
-function build() {
+function build(paint: string) {
   const molds: Molds = { gloss: new Mold(), satin: new Mold(), neon: new Mold(true), accent: new Mold(true) }
-  buildHood(molds)
+  buildHood(molds, paint)
   buildDash(molds)
   buildCowl(molds)
-  buildFrame(molds)
+  buildFrame(molds, paint)
   buildDoors(molds)
   buildConsole(molds)
   buildSeats(molds)
-  buildRear(molds)
+  buildRear(molds, paint)
   const yoke = { gloss: new Mold(), satin: new Mold(), neon: new Mold(true) }
   buildYoke(yoke.gloss, yoke.satin, yoke.neon)
   const solid = (kind: 'gloss' | 'satin') =>
@@ -1141,7 +1142,9 @@ const repairSeconds = 8
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
 export function Cockpit({ run }: { run: Run }) {
-  const parts = useMemo(build, [])
+  const selected = run.view.setup?.paint
+  const paint = run.view.chase ? '#313340' : selected ? paints[selected]?.color ?? C.paint : C.paint
+  const parts = useMemo(() => build(paint), [paint])
   useEffect(() => parts.dispose, [parts])
   const wheel = useRef<T.Group>(null)
   const state = useMemo(

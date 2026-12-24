@@ -42,6 +42,7 @@ function Trigger({ id, at, size, label, press }: TriggerProps) {
 }
 
 type Props = {
+  heist?: number
   visit: Visit
   dispatch: Dispatch<Action>
   online: boolean
@@ -49,7 +50,7 @@ type Props = {
   playing: boolean
 }
 
-export function StreetRumors({ visit, dispatch, online, sound, playing }: Props) {
+export function StreetRumors({ heist, visit, dispatch, online, sound, playing }: Props) {
   const { page, orders, examined } = visit
   const story = page?.story
   useShopSound(story, sound && !playing)
@@ -152,7 +153,7 @@ export function StreetRumors({ visit, dispatch, online, sound, playing }: Props)
       {!playing && page && !isPerson(page.story) && (
         <Speech
           key={page.story + page.index}
-          page={page}
+          page={heist ? { ...page, heist } : page}
           origin={origins[page.story]}
           next={() => dispatch('next')}
           close={() => dispatch('close')}

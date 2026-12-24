@@ -118,7 +118,7 @@ export type Section = {
  */
 export type RoadFrame = { x: number; y: number; z: number; yaw: number }
 
-/** Street DAK gate across all lanes: adds `bonus` seconds, banks the held cash and repairs the car */
+/** Street DAK gate across all lanes: adds `bonus` seconds, banks and repairs on the left, increases risk on the right */
 export type Checkpoint = { s: number; bonus: number }
 
 /** 'shinsei' (added by shinsei): the biker union 新星狂走會 rolls across every lane ahead and rams the player */
@@ -182,6 +182,7 @@ export function cutSlide(cut: CutView): number {
 }
 
 export interface Course {
+  fessler?: boolean
   /** Total centerline length (m), from the start line (s = 0) to the goal at the airport */
   length: number
   /** Road sampled before the start and after the goal (m): `sample` works on [-pre, length + post] */
@@ -247,7 +248,7 @@ export function roadPoint(course: Course, s: number, x: number, up: number, fram
 /** 'shinsei' (added by shinsei): a rider of the biker union 新星狂走會 */
 export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down' | 'limits' | 'shinsei'
 
-export type Jet = { phase: 'idle' | 'warning' | 'firing'; ignition: number }
+export type Jet = { phase: 'idle' | 'warning' | 'firing' | 'cooling'; ignition: number; narukami?: boolean }
 
 /** Body variant. A black escort keeps its appearance when its role changes to pursuit. */
 export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits' | 'shinsei'
@@ -409,6 +410,14 @@ export type NitroGain = { source: string; amount: number; age: number }
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
 export type Result = {
+  /** The Dark Tumbler broke off pursuit, even if the driver later quit or wrecked. */
+  escapedTumbler?: boolean
+  completed?: import('./jobs').Job
+  duel?: 'chasing' | 'escaped' | 'down'
+  titles?: import('./records').Title[]
+  ending?: 'escape' | 'true'
+  race?: import('./records').Attempt
+  details?: boolean
   /** Copper handed to finish(): sent + held kept + bonus */
   earned: number
   /** Held copper lost (half on wrecked / quit, all on busted) */
@@ -447,6 +456,10 @@ export type RunStats = {
 }
 
 export interface RunView {
+  chase?: import('./reverse').Chase
+  risk?: number
+  blockedScan?: boolean
+  setup?: import('./records').Setup
   phase: Phase
   /** Title of the playing BGM, absent when the drive is silent. */
   musicTitle?: string

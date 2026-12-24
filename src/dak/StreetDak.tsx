@@ -5,7 +5,7 @@ import { CanvasTexture, ImageLoader, SRGBColorSpace, type BufferGeometry } from 
 import { drawPage, plateHeight, width, height, glassFraction } from './art'
 import { Reader } from './Reader'
 import { screenControl } from './tower'
-import { broadcastAt, type Page } from './programme'
+import { heistEdition, broadcastAt, type Page } from './programme'
 
 function sheet(atlas: HTMLImageElement, plate: HTMLImageElement) {
   const canvas = document.createElement('canvas')
@@ -27,7 +27,8 @@ function sheet(atlas: HTMLImageElement, plate: HTMLImageElement) {
 }
 
 // Reuse the incoming sheet on the next beat. Only the blend changes during a fade.
-function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement) {
+function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement, take?: number) {
+  const extra = take ? heistEdition(take) : undefined
   let front = sheet(atlas, plate)
   let back = sheet(atlas, plate)
   const uniforms = {
@@ -45,7 +46,7 @@ function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement) {
       return cue.selected
     },
     update(seconds: number) {
-      const frame = broadcastAt(seconds)
+      const frame = broadcastAt(seconds, extra)
       if (frame.current !== cue.current) {
         const previous = front
         front = back
@@ -66,12 +67,12 @@ function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement) {
   }
 }
 
-export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry, enabled: boolean) {
+export function useStreetDak(geometry: BufferGeometry, buildings: BufferGeometry, enabled: boolean, take?: number) {
   const { baseUrl } = useXRift()
   const [atlas, plate] = useLoader(ImageLoader, [baseUrl + 'neuro.webp', baseUrl + 'dak-plate.webp'])
   const [reading, setReading] = useState<Page | null>(null)
   const pick = useMemo(() => screenControl(buildings), [buildings])
-  const display = useMemo(() => createDisplay(atlas, plate), [atlas, plate])
+  const display = useMemo(() => createDisplay(atlas, plate, take), [atlas, plate, take])
   useEffect(() => () => display.dispose(), [display])
   // Both facades and their reflection must sample the same frame.
   useFrame(({ clock }) => display.update(clock.elapsedTime), -1)

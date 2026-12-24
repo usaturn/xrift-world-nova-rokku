@@ -1,12 +1,11 @@
 import { useSyncExternalStore } from 'react'
+import { openings } from './cannonball/openings'
 import { gameName } from './cannonball/types'
 import { tracks } from './stream/tracks'
 
-// Hidden tracks: STREAM keeps them locked until the visitor clears a Harpo Drive game.
-// Each client holds its own copy, so the state is per visitor. It lives only while the
-// world is open: STREAM locks everything again when it mounts and unmounts (openVisit in
-// useStreamPlayer), so leaving and entering the world locks the tracks again. Nothing is stored.
+// STREAM resets on exit. World restores the B-rank track from the player's saved KAZE record.
 export const secrets = {
+  ignition: { title: openings.ignition.title, hint: 'KAZEになれ でBランクに到達' },
   'dead-signal': { title: 'Wake Up The Dead', hint: 'DEAD SIGNAL のウェーブ 5 を突破で解放' },
   cannonball: { title: '空に捧ぐ - Live (Alt. Lyrics)', hint: `${gameName.title} で房総南国際空港に着くと解放` },
 } as const
@@ -64,7 +63,7 @@ function resetUnlocks() {
 export function openVisit() {
   resetUnlocks()
   // Development: ?unlock=dead-signal,cannonball (or ?unlock=all) opens tracks at once for checks.
-  if (import.meta.env?.DEV) {
+  if (import.meta.env?.DEV && !import.meta.env.SSR) {
     const query = new URLSearchParams(window.location.search).get('unlock')
     for (const secret of Object.keys(secrets) as Secret[]) {
       if (query === 'all' || query?.split(',').includes(secret)) unlock(secret)

@@ -422,10 +422,9 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
       c.lineWidth = 3
       c.strokeRect(6, 6, w - 12, h - 12)
       c0(c)
-      neonText(c, `+${bonus}s`, w * 0.36, h * 0.5, `900 150px ${LATIN}`, '#3ff6ff', '#eaffff', 22)
-      neonText(c, `DAK ${i + 1}`, w * 0.8, h * 0.3, `900 56px ${LATIN}`, '#ff2bd6', '#ffe8fa', 12)
-      neonText(c, '送金・修理', w * 0.8, h * 0.58, `900 40px ${JP}`, '#ffd23f', '#fff8dc', 8)
-      neonText(c, 'TIME EXTEND', w * 0.8, h * 0.82, `800 26px ${LATIN}`, '#3ff6ff', '#eaffff', 6)
+      neonText(c, `DAK ${i + 1}    +${bonus}s`, w / 2, h * 0.28, `900 78px ${LATIN}`, '#3ff6ff', '#eaffff', 12)
+      neonText(c, '◀ 送金・修理', w * 0.25, h * 0.72, `900 54px ${JP}`, '#36ff8a', '#bcffd8', 10)
+      neonText(c, '保留 ▶', w * 0.75, h * 0.72, `900 64px ${JP}`, '#ff3148', '#ffd0dc', 10)
     }),
   )
 
@@ -647,7 +646,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     ['義体クリニック', 'FULL BODY CHROME', '#3ff6ff', '#1a3cff'],
     ['NOVA NET', '電脳接続 無制限', '#ff2bd6', '#6b16ff'],
     ['タタラ酒造', 'SAKE / SYNTH', '#ffcc33', '#ff3d00'],
-    ['FESSLAR', '公国へようこそ', '#ffe7a0', '#c08a10'],
+    ['Fessla', '軌道の富を、あなたの街へ。', '#ffe7a0', '#c08a10'],
     ['RUN THE NIGHT', '走り抜けろ', '#7dff8a', '#00a37a'],
     ['VIVA はらいそ', 'AR 観覧車 営業中', '#ff2bd6', '#7a1cff'],
     ['百器', '二十四時間 なんでも', '#ffcc33', '#ff3d00'],
@@ -834,7 +833,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
 
   // Branch gantries (junction diagrams) and the exit signs on the gores
   const junction = {
-    gate: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '公国正門', 'FESSLAR MAIN GATE', '房総南国際空港・館山', 'BOSO-MINAMI AIRPORT  TATEYAMA')),
+    gate: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '公国正門', 'FESSLER MAIN GATE', '房総南国際空港・館山', 'BOSO-MINAMI AIRPORT  TATEYAMA')),
     plant: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '水素プラント', 'HYDROGEN PLANT', '房総南国際空港', 'BOSO-MINAMI AIRPORT')),
   }
   const gore = {
