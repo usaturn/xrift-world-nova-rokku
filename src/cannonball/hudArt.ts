@@ -1109,7 +1109,8 @@ function collectWarnings(view: RunView) {
     rows.push([labels[jet.phase], '鳴雷', 3])
   } else if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
   const gate = view.checkpoint - view.s
-  if (gate > 0 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'GATE ' + distance(gate), 2])
+  // Up close the arch itself shows both choices. Leave its name and time bonus unobstructed.
+  if (gate > 22 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'GATE ' + distance(gate), 2])
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
