@@ -2,7 +2,7 @@
 // lettering, the plates and flags on their cars, the AR tag over each member and the AR warning sign (a card in
 // the PC right column, a wide strip on phones) with the pressure gauge.
 // Original designs for this game; only the gang's name and its head's gold eye come from the setting.
-import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, relativeDistance, setFont, shine, white, write, type Pen } from './hudArt'
+import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, setFont, shine, white, write, type Pen } from './hudArt'
 import { tagH, tagW } from './hudArt'
 import type { Car, GangView, Popup } from './types'
 
@@ -194,12 +194,11 @@ const veil = '#05060770',
  */
 export function signText(gang: GangView): [string, string, string] | null {
   const a = gang.age
-  const gap = gang.frontOffset === null ? '' : '　' + relativeDistance(gang.frontOffset)
   switch (gang.phase) {
     case 'approach':
-      return ['LIMITS 接近' + gap, gang.head ? 'STREET GANG  /  HEAD WITH THE GOLD EYE' : 'STREET GANG  /  TAILGATE WARNING', acid]
+      return ['LIMITS 接近', gang.head ? 'STREET GANG  /  HEAD WITH THE GOLD EYE' : 'STREET GANG  /  TAILGATE WARNING', acid]
     case 'harass':
-      return ['LIMITS 襲来' + gap, 'NITRO で振り切れ  /  ぶつけさせろ  /  奪い返せ', acid]
+      return ['LIMITS 襲来', 'NITRO で振り切れ  /  ぶつけさせろ  /  奪い返せ', acid]
     case 'shaken':
       return a < 3.5 ? ['SHAKE OFF', `LIMITS を振り切った  +${gang.amount} C`, '#5cff8a'] : null
     case 'crushed':

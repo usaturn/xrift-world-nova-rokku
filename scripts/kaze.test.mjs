@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createCanvas } from '@napi-rs/canvas'
 import { createServer } from 'vite'
 import { collection } from '../src/cannonball/collection.ts'
 import { jobIds, jobs } from '../src/cannonball/jobs.ts'
@@ -11,7 +12,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
-const { pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
+const { createMemo, encounterGaps, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
@@ -137,6 +138,8 @@ test('a gang and a patrol joining the chase on the same frame both get their int
     assert.deepEqual(snapshot(), before)
     tick(run)
     assert.ok(view.s > before[0] && !run.intro)
+    const packOffset = kind === 'limits' ? view.limits.frontOffset : view.shinsei.distance
+    assert.deepEqual(encounterGaps(view).map(gap => gap.offset), [patrol.s - view.s, packOffset])
   }
 })
 
@@ -160,6 +163,7 @@ test('the LIMITS gap follows the front rider until the last rider drops out', ()
   for (const car of pack) car.job = -1
   tick(run)
   assert.equal(view.limits.frontOffset, null)
+  assert.deepEqual(encounterGaps(view), [])
 })
 
 test('the wall gap stops tracking Hans when he leaves the formation to attack', () => {
@@ -175,6 +179,7 @@ test('the wall gap stops tracking Hans when he leaves the formation to attack', 
   assert.equal(view.shinsei.distance, wall[0].s - view.s)
   tick(run, 10)
   assert.equal(view.shinsei.phase, 'breach')
+  assert.deepEqual(encounterGaps(view), [])
 })
 
 test('a full-speed lane change settles in the next lane before the next steering input', () => {
@@ -339,6 +344,25 @@ function challenge(mode) {
   watchIntros(run)
   return { run, unit }
 }
+
+test('the gap stays anchored through a pass and a change of digit count even with the radio off', () => {
+  const { run, unit } = challenge()
+  const { view } = run
+  view.signal = 0
+  const pen = createCanvas(1600, 900).getContext('2d')
+  const memo = createMemo()
+  function position(offset) {
+    unit.s = view.s + offset
+    const drawn = []
+    pen.fillText = (text, x, y) => {
+      if (Number(text) === Math.abs(offset)) drawn.push([x, y, pen.textAlign])
+    }
+    paintHud(pen, view, course, 'pc', run.t, memo)
+    assert.equal(drawn.length, 1)
+    return drawn[0]
+  }
+  assert.deepEqual(position(-137), position(23))
+})
 
 test('Narukami requires a continuous lead and the airport before awarding the escape', () => {
   const { run, unit } = challenge()
