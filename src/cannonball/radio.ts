@@ -83,7 +83,7 @@ export const chats = {
   gateExit: { who: leon, lines: ['出口だ！　右に切って房総幹線道に戻るぞ'], urgent: true, once: true },
   gateOpen: { who: miroir, lines: ['公国にはブラックハウンドもSSSもN◎VA軍も入れない'], urgent: true, once: true },
   guardLaunch: { who: guard, lines: ['両翼、追跡開始。女大公の名において停車せよ！'], urgent: true, once: true },
-  guardAim: { who: tuner, lines: ['路面を見ろ！　光の帯から横に抜けるんだ'], once: true },
+  guardAim: { who: tuner, lines: ['一発で車体が半壊するぞ！　光の帯から横に抜けろ！'], once: true },
   guardTether: { who: leon, lines: ['公国内だ。テザーの稼ぎはいつもの５倍だぞ'], once: true },
   guardFire: { who: guard, lines: ['警告射撃を続行。市民の車両には当てるな', '両翼、隊形を維持。公宮には近づけるな'], cool: 25 },
   guardRecall: { who: guard, lines: ['領境に到達。追跡を終了、正門へ帰投せよ'], urgent: true, once: true },

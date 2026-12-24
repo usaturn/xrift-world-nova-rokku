@@ -79,6 +79,7 @@ export const popupColors: Record<PopupKind, string> = {
   checkpoint: green,
   section: cyan,
   warning: red,
+  guardHit: red,
   crash: red,
   nitro: cyan,
   bonus: gold,
@@ -399,7 +400,7 @@ function remember(view: RunView, memo: Memo, t: number) {
     if (memo.section && view.phase === 'race') memo.sectionAt = t
     memo.section = view.section.id
   }
-  // The guard's beam and impact ring are their own feedback. Keep the instruments readable.
+  // The red border signals a hit without scrambling the instruments.
   const warningHit = view.guard?.pulse && view.guard.hit
   if (!warningHit && view.damage > memo.damage + 0.004) memo.damageAt = t
   memo.damage = view.damage
@@ -1097,7 +1098,7 @@ function popupStack(c: Pen, cx: number, y: number, view: RunView, max: number, s
   const list: Popup[] = []
   for (let i = view.popups.length - 1; i >= 0 && list.length < max; i--) {
     const p = view.popups[i]
-    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'checkpoint' || p.kind === 'mode' || p.age > 2.6) continue
+    if (p.kind === 'section' || p.kind === 'warning' || p.kind === 'guardHit' || p.kind === 'checkpoint' || p.kind === 'mode' || p.age > 2.6) continue
     list.push(p)
   }
   let yy = y
@@ -1166,7 +1167,7 @@ function collectWarnings(view: RunView) {
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
     const p = view.popups[i]
-    if (p.kind !== 'warning' || p.age >= 2.6 || (rb && p.text.startsWith('検問'))) continue
+    if ((p.kind !== 'warning' && p.kind !== 'guardHit') || p.age >= 2.6 || (rb && p.text.startsWith('検問'))) continue
     // LIMITS warnings belong to the LIMITS board on the right (ArTags / limitsArt), not to this row.
     if (p.text.startsWith('LIMITS')) continue
     rows.push([p.text, p.sub ?? '', 2.5])
@@ -1462,6 +1463,25 @@ function nowPlaying(c: Pen, B: Box, title: string, driving: boolean) {
   c.lineJoin = 'round'
   c.strokeText('♪', left + 21, cy)
   write(c, title, left + 39, cy, size, white, 'left', width - 54, true)
+  c.restore()
+}
+
+// Use the popup's age so the flash survives a fatal hit, when the patrol disappears.
+// The second pulse is softer. Keep the centre clear on both screens and VR boards.
+const guardFlashTime = 0.9
+function guardFlash(c: Pen, { w, h }: Box, age: number) {
+  const impact = 1 - clamp01(age / 0.38)
+  const echo = 0.65 * clamp01((age - 0.28) / 0.16) * clamp01((guardFlashTime - age) / 0.46)
+  c.save()
+  c.globalAlpha = impact + echo
+  for (const gradient of [c.createLinearGradient(0, 0, w, 0), c.createLinearGradient(0, 0, 0, h)]) {
+    gradient.addColorStop(0, '#ff0026')
+    gradient.addColorStop(0.18, '#ff002600')
+    gradient.addColorStop(0.82, '#ff002600')
+    gradient.addColorStop(1, '#ff0026')
+    c.fillStyle = gradient
+    c.fillRect(0, 0, w, h)
+  }
   c.restore()
 }
 
@@ -2175,7 +2195,7 @@ export function repaintGap(view: RunView, memo: Memo, t: number) {
     t - memo.gainAt < 0.6 ||
     t - memo.damageAt < 0.4 ||
     view.boosting || view.nitroGains.length > 0 || view.nitro >= 1 - 1e-6 ||
-    view.popups.some((p) => p.age < 0.4) ||
+    view.popups.some((p) => p.age < (p.kind === 'guardHit' ? guardFlashTime : 0.4)) ||
     // A hidden mode's mark (and the panel flashing with it), also on the VR banner board
     !!modeFiring(view) ||
     // A new transmission rolls the drum.
@@ -2259,6 +2279,10 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   else if (layout === 'banner') {
     if (!paused) paintBoard(c, B, view, course, memo, t)
   } else paintScreen(c, B, view, course, memo, t)
+  if (!paused && !cutting) {
+    const hit = view.popups.find(p => p.kind === 'guardHit' && p.age < guardFlashTime)
+    if (hit) guardFlash(c, B, hit.age)
+  }
   if (paused) pauseScreen(c, B, view, course, t, pauseLines[B.kind], modeLook(view))
   else if (view.musicTitle) nowPlaying(c, B, view.musicTitle, !cutting && view.phase === 'race')
 }

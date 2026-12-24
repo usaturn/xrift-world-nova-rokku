@@ -361,6 +361,7 @@ export type PopupKind =
   | 'checkpoint'
   | 'section'
   | 'warning'
+  | 'guardHit'
   | 'crash'
   | 'nitro'
   | 'bonus'

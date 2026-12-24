@@ -133,8 +133,9 @@ export const tuning = {
   wallBreaksCombo: 0.5,
   /** Top speed × (1 - damageSlow × damage) */
   damageSlow: 0.15,
-  /** Every hit is scaled by this: the body wore out too fast at 1 */
+  /** Scale collision damage. The border guard deals a fixed share of maximum body. */
   damageScale: 0.5,
+  guardShotDamage: 0.5,
   /** Body repaired at a Ghost Gate: `amount` for a transfer of `standard` C (× payoutScale), in proportion, at most `max`.
    *  Nothing is repaired when nothing is held */
   dakRepair: { standard: 40, amount: 0.4, max: 1 },
@@ -1547,14 +1548,17 @@ export function createRun(
       popup('near', '回避', '国境警備隊')
       return
     }
-    // Superficial hits count for PERFECT but cannot wreck, break a combo or lower top speed.
-    const chip = Math.min(0.01, 0.1 - guardDamage, 0.95 - view.damage)
-    if (chip > 0 && !invincible) {
-      timer.hurt()
-      guardDamage += chip
-      view.damage += chip
+    if (invincible) {
+      popup('near', '警告射撃 無効', '無敵')
+      return
     }
-    popup('warning', '警告射撃 命中', `損傷 ${Math.round(view.damage * 100)}%`)
+    // Track this share separately so it never reduces top speed or breaks the combo.
+    const damage = Math.min(tuning.guardShotDamage, 1 - view.damage)
+    timer.hurt()
+    guardDamage += damage
+    view.damage += damage
+    popup('guardHit', '警告射撃 命中', `車体 −${Math.round(damage * 100)}%`)
+    checkDamage()
   }
 
   function police(dt: number) {
@@ -1716,6 +1720,10 @@ export function createRun(
       breakCombo()
       popup('crash', text ?? 'CRASH', `損傷 ${Math.round(view.damage * 100)}%`)
     }
+    checkDamage()
+  }
+
+  function checkDamage() {
     if (view.damage >= 0.75 && !warnedDamage) {
       warnedDamage = true
       popup('warning', 'DAMAGE', '車体損傷 危険')

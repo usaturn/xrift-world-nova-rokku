@@ -374,17 +374,18 @@ test('pursuit switches to the guard past the gate and back to police after mergi
   }
   assert.ok(view.guard && view.guard.left < view.s && view.guard.right < view.s)
   assert.ok(view.s >= enter && view.s < waypoints[1].s)
-  const health = view.damage
-  let hits = 0
+  const initialDamage = view.damage
   for (let i = 0; i < 2300 && view.s < leave; i++) {
     for (const c of cars) if (c.role === 'traffic') c.active = false
     view.heat = 5
-    const previous = view.damage
+    // Take the opening shot, then move across the centre line at every lock.
+    if (view.damage > initialDamage && view.guard?.charge) {
+      view.x = (view.guard.target > 0 ? -1 : 1) * course.laneWidth / 2
+    }
     tick(run)
-    if (view.damage > previous) hits++
     assert.ok(!pursuing() && !view.drone && !view.bust && !view.roadblock)
   }
-  assert.ok(hits > 1 && view.damage - health < 0.15)
+  assert.ok(view.damage > initialDamage)
   assert.ok(view.feed.some(line => line.side === 'guard'))
   assert.ok(view.s >= leave)
   tick(run, 80, { ...input, right: 1 })
@@ -393,7 +394,7 @@ test('pursuit switches to the guard past the gate and back to police after mergi
   assert.ok(!view.guard && view.drone && pursuing())
 })
 
-test('a border shot locks once, can be dodged, and never brakes the car or breaks a combo', () => {
+test('a border shot can be dodged, halves a fresh body without braking or breaking a combo, and wrecks on the second hit', () => {
   function volley(dodge) {
     const run = launch({ previewStyle: 'fessler', from: waypoints[1].s })
     const { view } = run
@@ -412,13 +413,20 @@ test('a border shot locks once, can be dodged, and never brakes the car or break
     }
     assert.ok(locked && view.guard.pulse > 0)
     tick(run, 12)
-    return view
+    return run
   }
-  const hit = volley(false), miss = volley(true)
-  assert.ok(hit.damage > 0 && !miss.damage)
+  const run = volley(false)
+  const hit = run.view, miss = volley(true).view
+  assert.ok(!miss.damage && !hit.result)
+  assert.equal(hit.damage, 1 - hit.damage)
   assert.equal(hit.speed, miss.speed)
   assert.equal(hit.maxSpeed, miss.maxSpeed)
   assert.equal(hit.combo, miss.combo)
+  for (let i = 0; i < 200 && !hit.result; i++) {
+    for (const car of run.cars) car.active = false
+    tick(run)
+  }
+  assert.equal(hit.result?.reason, 'wrecked')
 })
 
 test('city traffic is lighter and the same tether pays five times as much only inside Fessler', () => {
