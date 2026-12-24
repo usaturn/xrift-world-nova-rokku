@@ -249,9 +249,13 @@ export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | '
 
 export type Jet = { phase: 'idle' | 'warning' | 'firing'; ignition: number }
 
+/** Body variant. A black escort keeps its appearance when its role changes to pursuit. */
+export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits' | 'shinsei'
+
 export type Car = {
   id: number
   kind: CarKind
+  paint: Paint
   /** Distance along the course (m) and lateral offset (m, + = right) */
   s: number
   x: number

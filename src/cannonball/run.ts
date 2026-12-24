@@ -450,8 +450,7 @@ export function towers(event: CourseEvent) {
 // Run state
 // ---------------------------------------------------------------------------
 
-/** How a car is painted (InstancedMesh color): escorts black, military trucks olive, the gold truck gold */
-export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits' | 'shinsei'
+export type { Paint } from './types'
 
 export type Vehicle = Car & {
   length: number
@@ -488,7 +487,6 @@ export type Vehicle = Car & {
   ram: number
   /** Speed when a reaction started */
   base: number
-  paint: Paint
   /** Phase 8: a truck dressed as another vehicle (hydrogen tanker, army truck, airport bus); rules stay the truck's */
   skin?: Skin
   /** Phase 8: takes the hydrogen plant link road (marks.plantSpur) instead of staying on the road */

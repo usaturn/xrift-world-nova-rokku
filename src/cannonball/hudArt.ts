@@ -2117,6 +2117,12 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
 export const tagW = 256,
   tagH = 128
 
+/** Both the floating label and the brackets change color when the escort gives chase. */
+export function escortColor(car: Car) {
+  if (car.paint !== 'escort') return
+  return car.role === 'pursuit' ? red : '#ffe532'
+}
+
 /**
  * One tag board (256×128): scanning, the cash on board, police names and threat, the armored transport.
  * The upper strip carries a popup raised at this car, or else the lock note ('LOCK 48m' or the tether button).
@@ -2131,10 +2137,14 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
   const transport = car.kind === 'armored' || car.role === 'jackpot'
   const gold2 = car.role === 'gold'
   const rival = car.role === 'rival'
-  const accent = police ? red : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan
+  const escort = escortColor(car)
+  const accent =
+    escort ?? (police ? red : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan)
   const top = 52
   frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
-  if (police) {
+  if (escort) {
+    write(c, '紅蓮 ESCORT', tagW / 2, top + 33, 34, escort, 'center', tagW - 40)
+  } else if (police) {
     const on = blink(t, 2 + car.threat * 3)
     write(c, tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
     write(c, 'THREAT', 20, top + 46, 13, red)

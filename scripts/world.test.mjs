@@ -237,6 +237,68 @@ test('Cannonball keeps the requested preview mode when restarting from the cabin
   assert.equal(controls.mode, advertised)
 })
 
+test('Cannonball keeps an empty escort visible and changes its AR color when the transport is tethered', async (t) => {
+  const { createElement: h } = await import('react')
+  const { createRoot, extend } = await import('@react-three/fiber')
+  extend(await import('three'))
+  const vite = await worldServerWithSdk()
+  const root = createRoot({})
+  const previous = globalThis.document
+  t.after(async () => {
+    root.unmount()
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+    await vite.close()
+  })
+  const { ArTags } = await vite.ssrLoadModule('/src/cannonball/ArTags.tsx')
+  const { arLayer } = await vite.ssrLoadModule('/src/cannonball/types.ts')
+  const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  const from = course.events.find((event) => event.kind === 'convoy').start
+  const run = createRun(course, 0, undefined, () => {}, { from, random: () => 0.5 })
+  run.begin()
+  for (let i = 0; i < 100 && run.view.phase === 'countdown'; i++)
+    run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
+  const guard = run.cars.find((car) => car.active && car.role === 'escort')
+  const transport = run.cars[guard.ward]
+  Object.assign(run.view, { s: transport.s - 24, x: guard.x, target: transport.id })
+  guard.scan = 1
+  // Compare with an ordinary sedan at the same distance after both scans finish.
+  const empty = { ...guard, id: run.cars.length, role: 'traffic', paint: 'plain', x: transport.x }
+  const view = { ...run.view, cars: [guard, empty] }
+  const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
+  await root.configure({
+    size: { width: 1280, height: 720, top: 0, left: 0 },
+    frameloop: 'never',
+    gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
+  })
+  globalThis.document = { createElement: () => createCanvas(1, 1) }
+  const { scene, advance } = root.render(h(ArTags, { view })).getState()
+  function frames(at) {
+    advance(at)
+    const colors = []
+    scene.traverseVisible((node) => {
+      const uniforms = node.material?.uniforms
+      if (uniforms?.box) colors.push(uniforms.color.value.getHex())
+    })
+    return colors
+  }
+  assert.equal(frames(0).length, 2)
+  const guarding = frames(2)
+  assert.equal(guarding.length, 1)
+  arLayer.value = 0
+  assert.equal(frames(2.5).length, 0, 'the tunnel still hides the escort')
+  arLayer.value = 1
+  run.action()
+  assert.equal(guard.role, 'pursuit')
+  guard.s = view.s + 5
+  const chasing = frames(3)
+  assert.equal(chasing.length, 1)
+  assert.notEqual(chasing[0], guarding[0])
+  guard.active = false
+  assert.equal(frames(4).length, 0)
+})
+
 test('Dark Tumbler requires a clean military checkpoint and takes over the pursuit only once', async (t) => {
   const vite = await worldServerWithSdk()
   t.after(() => vite.close())
