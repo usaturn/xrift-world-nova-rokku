@@ -1207,11 +1207,11 @@ export function Cockpit({ run }: { run: Run }) {
     paint(L.button, palette.cyan, view.boosting ? 1 : nitro ? 0.55 : 0.08)
     for (let i = 0; i < 2; i++) paint(L.strip + i, state.accent, 0.9)
     for (let i = 0; i < 6; i++) paint(L.pool + i, state.accent, [0.008, 0.011, 0.015][i % 3])
-    // Mirrors: red and blue while a police car is within 80 m behind
+    // Mirror flashes reflect the lights of police giving chase.
     let police = false
     for (const car of view.cars) {
       const behind = view.s - car.s
-      if (car.active && car.kind === 'police' && behind > 0 && behind <= 80) {
+      if (car.active && car.kind === 'police' && car.role === 'pursuit' && behind > 0 && behind <= 80) {
         police = true
         break
       }

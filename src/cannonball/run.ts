@@ -131,7 +131,7 @@ export const tuning = {
   /** Lateral target speed = right × (steer + steerGain × min(v / full, 1)), at most lateralAccel m/s² */
   steer: 4.5,
   steerGain: 4.5,
-  lateralAccel: 30,
+  lateralAccel: 45,
   /** Visual heading offset (radians) */
   yawLimit: (4 * Math.PI) / 180,
   wallDrag: 10,
@@ -188,6 +188,9 @@ export const tuning = {
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
   heatHold: 4,
   heatDecay: 0.08,
+  /** Driving seconds before Black Hound can replace a lost unit or start another chase. */
+  houndDelay: { replacement: 4, restart: 6 },
+  jackpot: 40,
   /** Skim gap in 《神の御言葉》, or in 《天罰》 while boosting */
   wideSkim: 2.4,
   /** Scales every payout. Lower it if the shared bank fills too fast (spec 2.16) */
@@ -344,7 +347,11 @@ const tiers = [
   { top: tumbler.top, threat: 0.9, name: darkTumbler, sub: 'BH撤退　N◎VA軍が単独追跡' },
 ]
 /** Pursuers allowed at each wanted level */
-const pursuitCap = [0, 1, 2, 2, 3, 3]
+const pursuitCap = [0, 1, 1, 2, 3, 3]
+
+function pursuingHound(car: Car) {
+  return car.active && car.kind === 'police' && car.tier !== 2 && car.role === 'pursuit'
+}
 
 type Traffic = Exclude<CarKind, 'police' | 'limits'>
 /** The vehicles parked across a roadblock's closed lanes (Hazards.tsx draws them) */
@@ -353,7 +360,7 @@ type Zone = {
   density: number
   pace: number
   mix: Record<Traffic, number>
-  patrol: number
+  patrol: 0 | 1
   /** Army ground: military trucks, HEAT never below 1, 0.8 HEAT for a roadblock */
   army: boolean
   /** Later half of the route: the combo window is tuning.combo.late */
@@ -382,7 +389,7 @@ const zones: Record<SectionId, Zone> = {
   trunk: { density: 22, pace: 1, mix: mix(2, 3, 3, 1, 0, 0), patrol: 1, army: false, late: false, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
   temple: { density: 14, pace: 1.05, mix: mix(1, 3, 4, 1, 0, 2), patrol: 0, army: false, late: true, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
   undersea: { density: 20, pace: 1, mix: mix(2, 3, 1, 4, 0, 0), patrol: 1, army: false, late: true, rush: false, skins: { tanker: 0.45 }, barricade: 'police' },
-  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 2, army: true, late: true, rush: false, skins: { tanker: 0.3, mtruck: 0.4 }, barricade: 'apc' },
+  base: { density: 22, pace: 1, mix: mix(2, 2, 1, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { tanker: 0.3, mtruck: 0.4 }, barricade: 'apc' },
   airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
 }
 
@@ -820,6 +827,7 @@ export function createRun(
   let nextShot = 0
   let guardDamage = 0
   let pursuitClock = 4
+  let houndRestUntil = 0
   let army: keyof typeof armyRewards | null = null
   let armyPending = !!options.previewTumbler
   let spawnClock = 0
@@ -1365,12 +1373,7 @@ export function createRun(
     let goalX = car.x
     const beside = (car.width + player.width) / 2
     if (car.role === 'pursuit') {
-      const cap = pursuitCap[Math.min(5, Math.floor(view.heat))]
-      if (car.slot >= cap && car.kind === 'police') {
-        // Over the cap: brake at 6 m/s² and drop out of sight.
-        car.speed = Math.max(0, car.speed - 6 * dt)
-        target = car.speed
-      } else if (car.tier === 1) {
+      if (car.tier === 1) {
         // Armored unit: sits in the traffic ahead and closes the player's lane, then rams alongside.
         if (dx > 4) {
           goalX = dx < 140 ? view.x : car.x
@@ -1438,12 +1441,23 @@ export function createRun(
     // A pursuer that overshot a player who has slowed right down backs up to them (up to 6 m/s).
     const floor = car.role === 'pursuit' && car.kind === 'police' && dx > 8 && dx < 120 && view.speed < 12 ? -6 : 0
     if (floor < 0) target = Math.min(target, view.speed - 6)
-    if (car.role !== 'pursuit' || car.slot < pursuitCap[Math.min(5, Math.floor(view.heat))] || car.kind !== 'police')
-      car.speed = approach(car.speed, Math.max(floor, target), (target < car.speed ? 12 : 9) * dt)
+    car.speed = approach(car.speed, Math.max(floor, target), (target < car.speed ? 12 : 9) * dt)
     // Cutting in ahead and the heavy armored unit steer slowly, so the player can dodge them.
     const steer = car.role === 'pursuit' && ((car.slot === 1 && dx > 0) || car.tier === 1) ? (car.tier === 1 ? 2.5 : 3.5) : kinds.police.steer
     car.lat = approach(car.lat, clamp((goalX - car.x) * 2.5, -steer, steer), 20 * dt)
     car.x = clamp(car.x + car.lat * dt, -course.edge, course.edge)
+  }
+
+  function withdraw(car: Vehicle) {
+    car.active = false
+    car.threat = 0
+    car.blink = car.x < 0 ? -1 : 1
+    car.withdrawing = 3
+  }
+
+  function delayHounds() {
+    const delay = cars.some(pursuingHound) ? tuning.houndDelay.replacement : tuning.houndDelay.restart
+    houndRestUntil = run.t + delay
   }
 
   /** Hand over only once the army car actually has a free spawn point and a slot in the pool. */
@@ -1462,10 +1476,7 @@ export function createRun(
     view.bust = 0
     for (const car of cars) {
       if (!car.active || car === unit || (car.role !== 'pursuit' && car.role !== 'patrol')) continue
-      car.active = false
-      car.threat = 0
-      car.blink = car.x < 0 ? -1 : 1
-      car.withdrawing = 3
+      withdraw(car)
     }
   }
 
@@ -1602,10 +1613,9 @@ export function createRun(
     pursuitClock -= dt
     const level = Math.min(5, Math.floor(view.heat))
     const cap = pursuitCap[level]
-    const pursuers = cars
-      .filter((car) => car.active && car.role === 'pursuit' && car.kind === 'police')
-      .sort((a, b) => a.rank - b.rank)
-    pursuers.forEach((car, slot) => (car.slot = slot))
+    const pursuers = cars.filter(pursuingHound).sort((a, b) => a.rank - b.rank)
+    // Falling HEAT recalls excess cars without granting escape rewards or a reprieve.
+    while (pursuers.length > cap) withdraw(pursuers.pop()!)
     let escaped = false
     let escapedArmy = false
     for (const car of cars) {
@@ -1616,13 +1626,12 @@ export function createRun(
         view.blockedScan = false
       } else if (view.s - car.s < (car.tier === 2 ? tumbler.escape : 200)) continue
       car.active = false
-      if (car.tier === 2 || car.slot < cap || car.kind !== 'police') {
-        if (car.jet) escapedArmy = true
-        const firstEscape = !preview && car.jet && !car.jet.narukami && !profile.escapedTumbler
-        popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', firstEscape ? '「決戦　鳴雷」を解放' : '追跡を振り切った')
-        emit('checkpoint')
-        escaped = true
-      }
+      if (car.jet) escapedArmy = true
+      else if (car.kind === 'police') delayHounds()
+      const firstEscape = !preview && car.jet && !car.jet.narukami && !profile.escapedTumbler
+      popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', firstEscape ? '「決戦　鳴雷」を解放' : '追跡を振り切った')
+      emit('checkpoint')
+      escaped = true
     }
     if (escapedArmy && army === 'chasing') {
       army = 'escaped'
@@ -1634,14 +1643,28 @@ export function createRun(
     }
     // Neither agency sends reinforcements after the handover, even at maximum HEAT.
     if (army) return
-    const section = view.section.id
-    const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
+    let chasing = 0
+    for (const car of pursuers) if (car.active) car.slot = chasing++
     if (duel && view.s >= route.baseFrom) armyPending = true
     const rear = view.s - (duel && armyPending ? 35 : 110)
     // The military clearance is earned at the gate, independent of police spawn slots or later HEAT.
     const dispatch = armyPending && !view.cut && (duel || (view.s > (route.plantCut?.s ?? route.baseTo) && rear > route.baseTo + 5))
-    const tier = dispatch ? 2 : chasing === 2 && level >= 4 ? 1 : 0
-    if (dispatch || (!armyPending && chasing < cap && pursuitClock <= 0 && section !== 'kisara')) {
+    const available = !armyPending && run.t >= houndRestUntil && view.section.id !== 'kisara'
+    const patrol = cars.find(car => car.active && car.role === 'patrol')
+    // A patrol can start the first chase immediately. After that it competes
+    // with dispatch for the same slot and must wait out the same interval.
+    const nearby = patrol && view.heat >= 2.5 && Math.abs(patrol.s - view.s) < 60
+    const interval = Math.max(2, 6 - view.heat)
+    const armored = chasing === 2 && level >= 4 && !pursuers.some(car => car.active && car.tier === 1)
+    const tier = dispatch ? 2 : armored ? 1 : 0
+    if (available && nearby && chasing < cap && !armored && (chasing === 0 || pursuitClock <= 0)) {
+      patrol.role = 'pursuit'
+      patrol.slot = chasing++
+      patrol.rank = spawned++
+      pursuitClock = interval
+      introduce('hound')
+      chatter('reiPatrol')
+    } else if (dispatch || (available && chasing < cap && pursuitClock <= 0)) {
       let lane = laneOf(view.x)
       if (dispatch) {
         for (let i = 0; i < course.lanes && !free(rear, course.laneX(lane), 20); i++) lane = (lane + 1) % course.lanes
@@ -1663,15 +1686,14 @@ export function createRun(
           handOverPursuit(car)
           return
         }
+        car.slot = chasing++
         introduce('hound')
         chatter('reiFirst')
       }
-      pursuitClock = Math.max(2, 6 - view.heat)
+      pursuitClock = interval
     }
-    // Patrols cruise without chasing until the wanted level rises.
-    let patrolling = 0
-    for (const car of cars) if (car.active && car.role === 'patrol') patrolling++
-    if (patrolling < zone(view.s).patrol && random() < dt * 0.3) {
+    // At HEAT 0 a patrol can still cruise without chasing.
+    if (available && !patrol && (level === 0 || chasing < cap) && zone(view.s).patrol && random() < dt * 0.3) {
       const lane = integer([0, course.lanes - 1])
       const s = view.s + tuning.spawnAhead[0] - 20
       if (s < course.length - 50 && !blockedAt(s) && free(s, course.laneX(lane), 25)) {
@@ -1679,14 +1701,6 @@ export function createRun(
         if (car) car.cash = car.full = 0
       }
     }
-    if (view.heat >= 2.5)
-      for (const car of cars)
-        if (car.active && car.role === 'patrol' && Math.abs(car.s - view.s) < 60) {
-          car.role = 'pursuit'
-          car.rank = spawned++
-          introduce('hound')
-          chatter('reiPatrol')
-        }
     // SSS drone ahead from level 3.
     if (level >= 3) {
       if (!view.drone) {
@@ -1723,8 +1737,10 @@ export function createRun(
       return
     }
     if (view.tether?.car === car.id) release()
+    const hound = pursuingHound(car)
     const pursuit = car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort'
     car.role = 'down'
+    if (hound) delayHounds()
     car.spin = 2
     car.threat = 0
     car.locked = false
@@ -2447,7 +2463,7 @@ export function createRun(
     if (car.kind === 'armored') {
       completed.add('convoy')
       view.stats.jackpots++
-      const paid = payout(20)
+      const paid = payout(tuning.jackpot)
       addHeat(1)
       chain(2)
       popup('jackpot', `JACKPOT +${paid} C`, '紅蓮の輸送車を空にした', car.id)

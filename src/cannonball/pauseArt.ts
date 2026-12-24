@@ -321,7 +321,7 @@ function bigMap(c: Pen, x: number, y: number, w: number, h: number, I: Info, vie
   // The legend where it fits beside the title
   if (w - pw - 48 > label * 0.86 * 25) legend(c, x + w - 16, y + head / 2 + 2, label * 0.86, I.accent, t)
   chasers.length = 0
-  for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
+  for (const car of view.cars) if (car.active && car.kind === 'police' && car.role === 'pursuit') chasers.push(car.s)
   // The next Ghost Gate pulses in the section's colour; after the last one, the goal
   const target = I.cp ? I.cp.s : course.length
   c.save()
@@ -460,7 +460,7 @@ function strip(c: Pen, x: number, y: number, w: number, I: Info, view: RunView, 
   // The pursuers on the bar
   const on = blink(t, 3)
   for (const car of view.cars) {
-    if (!car.active || car.kind !== 'police' || car.role === 'down') continue
+    if (!car.active || car.kind !== 'police' || car.role !== 'pursuit') continue
     dot(c, at(car.s), y + bar / 2, Math.max(3, bar * 0.18), on ? red : blue)
   }
   // Start bar and the goal's checkered flag
