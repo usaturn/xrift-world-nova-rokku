@@ -113,6 +113,10 @@ export type RunOptions = {
 // Tuning: every number the rules use, in one place
 // ---------------------------------------------------------------------------
 
+// RunView uses a 0..1 gauge. Set costs and rewards in cells so capacity changes don't rescale them.
+export const nitroCells = 16
+const chargePerCell = 1 / nitroCells
+
 export const tuning = {
   /** Seconds for the two camera shots introducing a pursuer or gang. */
   introSeconds: 3.2,
@@ -162,8 +166,23 @@ export const tuning = {
   lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
   combo: { window: 4, late: 3.5, judgment: cannonballBonuses.comboSeconds, pass: 0.3 },
   tether: { limit: 3, long: 4, flight: 0.15, cooldown: 0.4, miss: 0.3, drainSounds: 12 },
-  /** Burn and bank are seconds per tap and maximum seconds remaining. Hold is the fraction of the gauge drained per second. */
-  nitro: { start: 0.5, tap: 0.1, burn: 2.25, bank: 4.5, min: 0.1, hold: 0.34 / 4.5, slipstream: 0.08, gainLife: 1.35, gainMax: 2 },
+  nitro: {
+    start: 5 * chargePerCell,
+    tap: chargePerCell,
+    min: chargePerCell,
+    /** Seconds per tap and maximum seconds remaining. */
+    burn: 2.25,
+    bank: 4.5,
+    /** Charge spent or recovered per second. */
+    hold: (3.4 / 4.5) * chargePerCell,
+    slipstream: 0.8 * chargePerCell,
+    jam: 2.5 * chargePerCell,
+    skim: 0.5 * chargePerCell,
+    gate: chargePerCell,
+    takedown: 2.5 * chargePerCell,
+    gainLife: 1.35,
+    gainMax: 2,
+  },
   /** Metres around the player reached by a jam or 《突破》 */
   jamRadius: 12,
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
@@ -257,10 +276,9 @@ export const tuning = {
   },
 }
 
-/** Kept for the renderers: top speeds in m/s and nitro cell count (1 cell = 1 tap) */
+/** Kept for the renderers: top speeds in m/s */
 export const topSpeed = tuning.full
 export const boostSpeed = tuning.boost
-export const nitroCells = Math.round(1 / tuning.nitro.tap)
 /** 《脱出》: nitro adds twice the speed over full throttle, reached in the same time */
 export const nitroSurge = (mode: StarMode) => (mode === 'escape' ? 2 : 1)
 /** 《脱出》: nitro burns three times as long (both taps and holding) */
@@ -1720,7 +1738,7 @@ export function createRun(
     if (view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
     const paid = payout(6)
     chain(2)
-    gainNitro(0.25, pursuit ? '追手撃破' : 'テイクダウン')
+    gainNitro(tuning.nitro.takedown, pursuit ? '追手撃破' : 'テイクダウン')
     addHeat(0.3)
     popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
     recordTakedown()
@@ -1871,7 +1889,7 @@ export function createRun(
       view.stats.skims++
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
-      gainNitro(neuro ? 0.2 : 0.05, neuro ? 'ニューロ奪取' : 'かすめ取り')
+      gainNitro(neuro ? 2 * chargePerCell : tuning.nitro.skim, neuro ? 'ニューロ奪取' : 'かすめ取り')
       addHeat(car.kind === 'limo' ? 0.2 : 0.1)
       popup(neuro ? 'perfect' : 'snatch', neuro ? 'ニューロ!' : `SNATCH +${paid} C`, neuro ? `+${paid} C` : undefined, car.id)
       // The skims only the mode allows, and 《神の御言葉》's extra neuro payout
@@ -1888,7 +1906,7 @@ export function createRun(
       const neuro = gap <= reach.neuro
       chain(neuro ? 2 : 1)
       const fortress = view.signal < 0.5 ? 2 : 1
-      gainNitro((neuro ? 0.2 : 0.1) * (boosting ? 2 : 1) * fortress, neuro ? 'ニューロ回避' : 'ニアミス')
+      gainNitro((neuro ? 2 : 1) * chargePerCell * (boosting ? 2 : 1) * fortress, neuro ? 'ニューロ回避' : 'ニアミス')
       view.stats.near++
       if (neuro) view.stats.neuro++
       popup(neuro ? 'perfect' : 'near', neuro ? 'ニューロ!' : 'NEAR MISS', undefined, car.id)
@@ -2187,7 +2205,7 @@ export function createRun(
   }
 
   function jammable() {
-    if (view.phase !== 'race' || view.nitro < 0.25) return null
+    if (view.phase !== 'race' || view.nitro < tuning.nitro.jam) return null
     for (const car of cars)
       if (car.active && car.role === 'pursuit' && (car.threat >= 0.3 || (car.jet?.narukami && view.blockedScan)) && Math.hypot(car.s - view.s, car.x - view.x) <= tuning.jamRadius) return car
     return null
@@ -2266,7 +2284,7 @@ export function createRun(
     }
     if (kind === 'jam') {
       const car = jammable()!
-      view.nitro -= 0.25
+      view.nitro -= tuning.nitro.jam
       car.threat = car.tier === 2 ? car.threat / 2 : 0
       car.jammed = car.tier === 2 ? tumbler.jam : 3
       if (car.jet && car.jet.phase !== 'cooling') car.jet.phase = 'idle'
@@ -2425,7 +2443,7 @@ export function createRun(
     // Emptied.
     if (car.role === 'gold') completed.add('gold')
     chain(1)
-    gainNitro(0.05, '吸い切り')
+    gainNitro(0.5 * chargePerCell, '吸い切り')
     if (car.kind === 'armored') {
       completed.add('convoy')
       view.stats.jackpots++
@@ -2596,7 +2614,8 @@ export function createRun(
           chatter('armyClearance')
         }
         const heat = zone(line).army ? 0.8 : 0.5
-        const clear = Math.abs(view.x - openX) <= event.width / 2 - player.width / 2 + 0.3
+        // Allow the car's sides to clip the boards if its centre is in the visible gap.
+        const clear = Math.abs(view.x - openX) <= event.width / 2
         if (clear) {
           const paid = payout(10)
           chain(3)
@@ -2902,7 +2921,7 @@ export function createRun(
     car.cash = 0
     car.hit = 0
     chain(2)
-    gainNitro(0.25, 'LIMITS撃破')
+    gainNitro(tuning.nitro.takedown, 'LIMITS撃破')
     addHeat(0.15)
     popup('takedown', `${label} +${paid} C`, car.gang === 'head' ? 'LIMITS HEAD DOWN' : 'LIMITS DOWN', car.id)
     recordTakedown()
@@ -2984,14 +3003,14 @@ export function createRun(
       const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
       p.amount = paid
       chain(3)
-      gainNitro(0.3, 'LIMITS壊滅')
+      gainNitro(3 * chargePerCell, 'LIMITS壊滅')
       emit('jackpot')
       chatter('limitsCrushedGang')
       chatter('limitsCrushed')
     } else if (phase === 'shaken') {
       const paid = payout(5 + 3 * p.defeated)
       p.amount = paid
-      gainNitro(0.25, '振り切り')
+      gainNitro(2.5 * chargePerCell, '振り切り')
       emit('checkpoint')
       chatter('limitsShakenGang')
       chatter('limitsShaken')
@@ -3000,7 +3019,7 @@ export function createRun(
       const take = Math.min(held, Math.max(gangTune.tollMin, Math.ceil(held * gangTune.toll)))
       view.cash -= take
       p.amount = take
-      if (take <= 0) view.nitro = Math.max(0, view.nitro - 0.3)
+      if (take <= 0) view.nitro = Math.max(0, view.nitro - 3 * chargePerCell)
       emit('toll')
       chatter(take > 0 ? 'limitsToll' : 'limitsTollNitro')
       // A beating, never the wreck itself: the gang wants the car on the road for next time.
@@ -3428,7 +3447,7 @@ export function createRun(
     car.cash = 0
     car.hit = 0
     chain(2)
-    gainNitro(0.2, '狂走會撃破')
+    gainNitro(2 * chargePerCell, '狂走會撃破')
     addHeat(0.12)
     popup('takedown', `${label} +${paid} C`, car.crew === 'hans' ? 'ハンス DOWN' : car.crew === 'queen' ? 'キャサリン DOWN' : '狂走會 DOWN', car.id)
     recordTakedown()
@@ -3454,7 +3473,7 @@ export function createRun(
       const paid = payout(crewTune.breachPay + 4 * c.downs)
       c.amount = paid
       chain(3)
-      gainNitro(0.25, '壁突破')
+      gainNitro(2.5 * chargePerCell, '壁突破')
       emit('jackpot')
       chatter('shinseiBreach')
       boss('breach', 1.2)
@@ -3465,7 +3484,7 @@ export function createRun(
       const paid = payout(crewTune.smashPay + 5 * c.members.length)
       c.amount = paid
       chain(3)
-      gainNitro(0.3, '狂走會壊滅')
+      gainNitro(3 * chargePerCell, '狂走會壊滅')
       emit('jackpot')
       chatter('shinseiSmashed')
       boss('smashed', 1.2)
@@ -3877,7 +3896,7 @@ export function createRun(
         popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `GHOST GATE  修理 +${percent}%` : 'GHOST GATE')
         chatter('dak')
       } else chatter('dakTime')
-      gainNitro(0.1, 'ゲート通過')
+      gainNitro(tuning.nitro.gate, 'ゲート通過')
       emit('checkpoint')
       view.next++
     }
@@ -4081,7 +4100,7 @@ export function createRun(
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {
-          gainNitro(0.34, 'ロケット発進')
+          gainNitro(3.4 * chargePerCell, 'ロケット発進')
           popup('nitro', 'ROCKET START')
           emit('nitro')
         }
@@ -4098,7 +4117,7 @@ export function createRun(
         view.elapsed += dt
         view.clock = Math.max(0, view.clock - dt)
         view.section = course.sectionAt(view.s)
-        if (!view.boosting) view.nitro = Math.min(1, view.nitro + 0.075 * dt)
+        if (!view.boosting) view.nitro = Math.min(1, view.nitro + 0.75 * chargePerCell * dt)
         const captured = pursue(chase, view, dt)
         if (chase.ax5.s >= course.length || view.s >= course.length || !view.clock) end('timeup')
         else if (captured) end('goal')
