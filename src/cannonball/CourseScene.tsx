@@ -21,8 +21,8 @@ const DRAW = 620
 /** The sky and sea only show when the camera is this close to the route */
 const NEAR_COURSE = 1500
 
-function buildCourse(route: Course) {
-  const art = drawSigns(guideSigns, route.checkpoints)
+function buildCourse() {
+  const art = drawSigns(guideSigns, course.checkpoints)
   const b = new Builder()
   buildGround(b)
   buildRoad(b)
@@ -76,7 +76,8 @@ function makeMaterials(atlas: T.Texture, spot: T.Texture): Record<Kind, T.Materi
  * it opens the hideout shutter and drives the start lamps. Culling and the sky follow the camera.
  */
 export function CourseScene({ view, route = course }: { view?: SceneView; route?: Course }) {
-  const built = useMemo(() => buildCourse(route), [route])
+  // The main road and the seconds printed on its gates are shared by both routes.
+  const built = useMemo(buildCourse, [])
   const { art, chunks } = built
   const spot = useMemo(spotTexture, [])
   const materials = useMemo(() => makeMaterials(art.texture, spot), [art, spot])

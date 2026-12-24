@@ -463,6 +463,9 @@ export type RunStats = {
 }
 
 export interface RunView {
+  /** Access permission and the driver's pending turn at either Fessler junction. */
+  gateUnlocked: boolean
+  turnRight: boolean
   chase?: import('./reverse').Chase
   risk?: number
   blockedScan?: boolean

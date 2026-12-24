@@ -4,7 +4,8 @@ import { createServer } from 'vite'
 import { collection } from '../src/cannonball/collection.ts'
 import { jobIds, jobs } from '../src/cannonball/jobs.ts'
 import { openings } from '../src/cannonball/openings.ts'
-import { waypoints, enter, leave, cityFrame } from '../src/cannonball/fessler.ts'
+import { waypoints, enter, leave, mergeS, turnS, cityFrame } from '../src/cannonball/fessler.ts'
+import { forkS, rejoinS } from '../src/cannonball/fesslerLinks.ts'
 import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob, thresholds } from '../src/cannonball/records.ts'
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
@@ -264,31 +265,66 @@ test('reverse capture needs the escort, stops the RTA at capture and never award
   assert.equal(lost.view.result.race, undefined)
 })
 
-test('the gate opens only with both achievements, then the city and the road rejoin before the fourth Ghost Gate', () => {
+function atFork(options, ...turns) {
+  const run = launch({ ...options, from: forkS - 40 })
+  for (const car of run.cars) car.active = false
+  run.view.speed = 65
+  for (const right of turns) tick(run, 1, { ...input, right })
+  tick(run, 16 - turns.length)
+  assert.ok(run.view.s > forkS)
+  return run
+}
+
+test('the right turn requires both achievements and only the detour earns extra time', () => {
   const setup = { style: 'fessler' }
   const earn = (profile, completed) => settle(profile, { completed, earned: 0 })
   const jobs = jobIds.reduce(earn, freshProfile())
   const rich = settle(freshProfile(), { earned: 500 })
   const partial = jobIds.slice(1).reduce(earn, rich)
   for (const profile of [jobs, partial]) {
-    assert.equal(launch({ profile, setup }).course, course)
+    assert.equal(atFork({ profile, setup }, 1).course, course)
   }
   const profile = earn(partial, jobIds[0])
   const otherOrder = settle(jobs, { earned: rich.high })
-  const normal = launch({ profile })
-  assert.equal(normal.course, course)
-  assert.ok(launch({ profile: otherOrder, setup }).course.fessler)
-  const run = launch({ profile, setup }, 'invincible')
-  const extra = run.course.length - course.length
-  const rejoin = leave - extra
-  assert.equal(leave - enter, 3 * (rejoin - enter))
+  const straight = atFork({ profile, setup }, 0)
+  assert.equal(straight.course, course)
+  assert.equal(straight.view.clock, atFork({}, 0).view.clock)
+  const cancelled = atFork({ profile }, 1, -1)
+  assert.equal(cancelled.course, course)
+  assert.equal(cancelled.view.clock, straight.view.clock)
+  const turn = atFork({ profile: otherOrder }, 1)
+  assert.ok(turn.course.fessler && turn.view.clock > straight.view.clock)
+  assert.ok(turn.view.checkpoint > straight.view.checkpoint)
+  assert.equal(turn.view.next, straight.view.next)
+})
+
+test('both links turn right over a continuous drivable distance and rejoin before the next Ghost Gate', () => {
+  const profile = jobIds.reduce((p, completed) => settle(p, { completed, earned: 500 }), freshProfile())
+  const run = launch({ profile, setup: { style: 'fessler' } }, 'invincible')
   const at = (c, s) => c.sample(s, {})
-  for (const gate of course.checkpoints.filter(g => g.s < enter)) {
+  for (const gate of course.checkpoints.filter(g => g.s < forkS)) {
     // A driver who just makes the last gate before the detour must still have time to get back.
     run.view.clock = 1
     cross(run, gate.s)
   }
   const next = run.view.next
+  cross(run, forkS - 12)
+  tick(run, 2, { ...input, right: 1 })
+  tick(run, 4)
+  assert.ok(run.course.fessler)
+  const extra = run.course.length - course.length
+  assert.equal(leave - enter, 3 * (rejoinS - forkS))
+  for (const [from, to] of [[forkS, enter], [leave, mergeS]]) {
+    const point = s => run.course.frame(s, {})
+    assert.ok(point(from).yaw - point(to - 1).yaw > 1)
+    for (let s = from; s < to - 1; s++) {
+      const p = point(s), q = point(s + 1)
+      assert.ok(Math.abs(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) - 1) < 0.05)
+      assert.ok(Math.abs(p.yaw - q.yaw) < 0.03)
+    }
+  }
+  assert.deepEqual(at(run.course, forkS), at(course, forkS))
+  assert.deepEqual(at(run.course, mergeS), at(course, rejoinS))
   cross(run, enter)
   const seen = new Set()
   const ticks = Math.ceil(run.view.clock / 0.05)
@@ -304,8 +340,13 @@ test('the gate opens only with both achievements, then the city and the road rej
   }
   assert.deepEqual([...seen], waypoints.slice(0, -1).map(w => w.name))
   assert.ok(run.view.s >= leave)
-  tick(run, 50)
+  tick(run, 180)
+  assert.ok(run.view.s >= leave && run.view.s < turnS)
+  assert.equal(run.view.speed, 0)
+  tick(run, 2, { ...input, right: 1 })
+  for (let i = 0; i < 250 && run.view.s < mergeS; i++) tick(run)
   const s = run.view.s
+  assert.ok(s >= mergeS)
   assert.deepEqual(at(run.course, s), at(course, s - extra))
   assert.equal(run.course.mapDistance(s), course.mapDistance(s - extra))
   assert.equal(run.view.result, undefined)
@@ -315,12 +356,13 @@ test('the gate opens only with both achievements, then the city and the road rej
   }
   cross(run, run.course.length)
   assert.ok(settle(profile, run.view.result).best['TRUE END RTA'])
+  const normal = launch({ profile })
   cross(normal, course.length)
   assert.equal(settle(profile, normal.view.result).best['TRUE END RTA'], undefined)
 })
 
-test('the border clears a hot pursuit, then the guard tracks the car until it rejoins the road', () => {
-  const run = launch({ previewStyle: 'fessler', from: enter - 420 })
+test('pursuit switches to the guard past the gate and back to police after merging', () => {
+  const run = launch({ previewStyle: 'fessler', from: forkS - 420 })
   const { view, cars } = run
   view.heat = 5
   const pursuing = () => cars.some(c => c.active && c.kind === 'police')
@@ -328,7 +370,7 @@ test('the border clears a hot pursuit, then the guard tracks the car until it re
   assert.ok(pursuing() && view.drone)
   for (let i = 0; i < 300 && !view.guard; i++) {
     for (const c of cars) if (c.role === 'traffic') c.active = false
-    tick(run)
+    tick(run, 1, { ...input, right: view.s >= forkS - 40 && view.s < forkS ? 1 : 0 })
   }
   assert.ok(view.guard && view.guard.left < view.s && view.guard.right < view.s)
   assert.ok(view.s >= enter && view.s < waypoints[1].s)
@@ -345,7 +387,9 @@ test('the border clears a hot pursuit, then the guard tracks the car until it re
   assert.ok(hits > 1 && view.damage - health < 0.15)
   assert.ok(view.feed.some(line => line.side === 'guard'))
   assert.ok(view.s >= leave)
-  tick(run, 100)
+  tick(run, 80, { ...input, right: 1 })
+  assert.ok(!view.guard && !pursuing())
+  tick(run, 110)
   assert.ok(!view.guard && view.drone && pursuing())
 })
 
@@ -401,7 +445,7 @@ test('city traffic is lighter and the same tether pays five times as much only i
   const ordinary = take('normal', waypoints[1].s)
   assert.ok(ordinary.cash > 0 && inside.count < ordinary.count)
   assert.equal(inside.cash, ordinary.cash * 5)
-  assert.equal(take('fessler', leave + 100).cash, ordinary.cash)
+  assert.equal(take('fessler', mergeS + 100).cash, ordinary.cash)
 })
 
 test('one impact against the same barricade cannot break both layers of Narukami armor', () => {

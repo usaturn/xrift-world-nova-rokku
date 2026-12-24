@@ -5,7 +5,7 @@
 //   route.ts     guide boards, Ghost Gates, roadblocks, searchlight towers (whole route)
 //   kisara.ts    the hideout, Kisara Tatara, the elevated road, the AR wheel          (north)
 //   midnight.ts  the Midnight Road: lake, river, hills                               (north)
-//   junction.ts  the Fesslar wall and gate, the gate link road, Temple Float, coast   (north)
+//   junction.ts  the Fessler border wall, Temple Float and coast                       (north)
 //   undersea.ts  the undersea tunnel, ventilation tower, lighthouse, underseaCut     (south)
 //   port.ts      Tateyama harbour and base                                            (south)
 //   plant.ts     the coast past the base, the hydrogen plant link road                (south)
@@ -29,7 +29,6 @@ import * as undersea from './undersea'
 export type { BeamSpot, Rabbit, RadarSpot } from './kit'
 export { wheel } from './kisara'
 export { underseaCut } from './undersea'
-export { gateAccess } from './junction'
 
 const modules = [kisara, midnight, junction, undersea, port, plant, airport]
 

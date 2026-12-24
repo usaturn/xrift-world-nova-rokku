@@ -27,7 +27,7 @@ const details: Record<Setup['style'], string> = {
   normal: 'AX5で空港を目指す',
   duel: '館山基地から鳴雷が追跡',
   reverse: '鳴雷でAX5を追う',
-  fessler: '公国正門から港湾部を抜ける',
+  fessler: '第3ゲートの先で右折、出口も右折',
 }
 const unlock: Partial<Record<Setup['style'], string>> = {
   duel: `${darkTumbler}を${tumbler.escape} m引き離す`,

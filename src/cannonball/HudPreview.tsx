@@ -172,6 +172,8 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     roadblock: null,
     drone: null,
     guard: null,
+    gateUnlocked: false,
+    turnRight: false,
     radio: null,
     feed: [],
     hint: null,

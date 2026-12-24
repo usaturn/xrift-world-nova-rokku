@@ -3,50 +3,20 @@ import { useFrame } from '@react-three/fiber'
 import { CanvasTexture, Color, DoubleSide, Group, SRGBColorSpace } from 'three'
 import { Batch, type XYZ } from '../build'
 import { cityFrame, enter, gateS, leave, waypoints } from './fessler'
-import { FesslerCrest } from './FesslerCrest'
+import { FesslerGate } from './FesslerGate'
 import { ads, billboard } from './fesslaArt'
 import type { Run } from './run'
 
 const gold = '#ffd273'
 const ice = '#78ffef'
 const frame = (s: number) => cityFrame(s, { x: 0, y: 0, z: 0, yaw: 0 })
-function point(s: number, offset: number, up: number, back = 0): XYZ {
+function point(s: number, offset: number, up: number): XYZ {
   const f = frame(s)
   const cos = Math.cos(f.yaw), sin = Math.sin(f.yaw)
-  return [f.x + cos * offset + sin * back, up, f.z - sin * offset + cos * back]
+  return [f.x + cos * offset, up, f.z - sin * offset]
 }
 
 const gate = frame(gateS)
-const towers = [-12.5, 12.5]
-
-// Stepped gatehouses with gold-edged standards facing the approach. The doors slide behind the standards.
-function gatehouses(city: Batch) {
-  const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: string) =>
-    city.box(...point(gateS, x, y, z), w, h, d, color, gate.yaw)
-  for (const x of towers) {
-    box(x, 6.8, 0, 7.2, 14, 5, '#343255')
-    box(x, 1, 0, 7.7, 2, 5.6, '#75628b')
-    box(x, 2, 0, 7.8, 0.22, 5.7, gold)
-    for (const side of [-1, 1]) {
-      box(x + side * 3.2, 8, 2.5, 0.55, 12, 0.7, '#e5d8be')
-      box(x + side * 3.2, 8, 2.9, 0.1, 12, 0.1, gold)
-    }
-    for (let i = 0; i < 3; i++) {
-      box(x, 14 + i, 0, 7.8 - i * 2, 1, 5.6 - i, '#615376')
-      box(x, 14.5 + i, 0, 8 - i * 2, 0.16, 5.8 - i, gold)
-    }
-    city.rod(point(gateS, x, 16.5), point(gateS, x, 21), 1.6, gold, 4, 0.04)
-    // The same pentagonal pennant, inset in velvet to leave a narrow gold piping.
-    for (const inset of [0, 0.16]) {
-      const edge = 2.8 - inset
-      const p = (dx: number, y: number) => point(gateS, x + dx, y, 3 + inset)
-      const color = new Color(inset ? '#680f31' : gold)
-      const tip = p(0, 2.6 + inset * 1.5)
-      city.quad(p(-edge, 4.6), p(edge, 4.6), p(edge, 13 - inset), p(-edge, 13 - inset), color)
-      city.quad(p(-edge, 4.6), p(edge, 4.6), tip, tip, color)
-    }
-  }
-}
 
 // The road and tower faces share the sign atlas. Keep the night lights stable across retries.
 function asphalt(c: CanvasRenderingContext2D) {
@@ -145,7 +115,7 @@ function buildCity() {
       strip(x, 0.26, x, 0.33, '#9586bf')
       strip(x, 0.78, x, 0.89, s < platinum ? gold : ice)
       // Leave the sightline to both crests clear as the gate comes into view.
-      if ((s - enter) % 30 === 0 && Math.abs(s - gateS) > 30) {
+      if ((s - enter) % 30 === 0 && Math.abs(s - gateS) > 60) {
         box(s, x, 3.3, 0.2, 6.6, 0.2, '#64627f')
         box(s, x - side, 6.65, 2.4, 0.15, 0.4, '#ffefd0')
       }
@@ -155,6 +125,7 @@ function buildCity() {
   const road = Array.from({ length: Math.ceil((leave - enter) / 4) + 1 }, (_, i) => frame(enter + i * 4))
   for (let s = enter + 12; s < leave; s += 26) {
     const { signs } = chunk(s)
+    if (Math.abs(s - gateS) < 55) continue
     const highrise = s > sunrise + 180 && s < waterfront - 360
     for (const side of [-1, 1]) {
       if (side > 0 && s > waterfront - 360 && s < stadium - 680) continue
@@ -207,10 +178,10 @@ function buildCity() {
     city.rod(rim(i, 48, 27), rim(i + 1, 48, 27), 0.85, ice)
     if (i % 4 === 0) city.rod(rim(i, 48, 27), rim(i, 48, 33), 0.32, gold)
   }
-  gatehouses(chunk(gateS).city)
   waypoints.forEach((stop, i) => {
-    const s = i ? stop.s - 18 : gateS
-    if (i) for (const side of [-1, 1]) box(s, side * 9.6, 5, 0.6, 10, 1.5, gold)
+    if (!i) return
+    const s = stop.s - 18
+    for (const side of [-1, 1]) box(s, side * 9.6, 5, 0.6, 10, 1.5, gold)
     box(s, 0, 10, 21, 0.4, 1.4, gold)
     sign(s, 0, 8.1, 15, i)
   })
@@ -226,7 +197,6 @@ function buildCity() {
 
 export function Principality({ run }: { run: Run }) {
   const { chunks, texture } = useMemo(buildCity, [])
-  const doors = useRef<Group>(null)
   const group = useRef<Group>(null)
   useEffect(() => () => {
     for (const { geometry, boards } of chunks) {
@@ -237,24 +207,15 @@ export function Principality({ run }: { run: Run }) {
   }, [chunks, texture])
   useFrame(() => {
     const s = run.view.s
-    if (group.current) group.current.visible = s > enter - 10 && s < leave + 30
-    if (!doors.current) return
-    const open = Math.min(1, Math.max(0, (s - enter) / 64))
-    doors.current.children.forEach((panel, i) => { panel.position.x = (i ? 1 : -1) * (4.5 + 9 * open) })
+    if (group.current) group.current.visible = !!run.course.fessler && s > enter - 10 && s < leave + 30
   })
   return <group ref={group}>
     {chunks.map(({ geometry, boards }, i) => <group key={i}>
       <mesh geometry={geometry}><meshBasicMaterial vertexColors side={DoubleSide} toneMapped={false} /></mesh>
       <mesh geometry={boards}><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
     </group>)}
-    {towers.map(x => <group key={x} position={point(gateS, x, 8, 3.2)} rotation-y={gate.yaw}>
-      <FesslerCrest size={4.8} />
-    </group>)}
-    <group ref={doors} position={[gate.x, 3, gate.z]} rotation-y={gate.yaw}>
-      {[-1, 1].map(side => <group key={side}>
-        <mesh><boxGeometry args={[9, 6, 0.5]} /><meshBasicMaterial color="#422054" /></mesh>
-        <mesh position={[0, 0, 0.29]}><boxGeometry args={[8.8, 0.45, 0.1]} /><meshBasicMaterial color={gold} /></mesh>
-      </group>)}
+    <group position={[gate.x, 0, gate.z]} rotation-y={gate.yaw}>
+      <FesslerGate run={run} />
     </group>
   </group>
 }

@@ -1,5 +1,6 @@
 import { jobs } from './jobs'
-import { enter, inCity, leave } from './fessler'
+import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
+import { forkS } from './fesslerLinks'
 import { checkpoints } from './course'
 import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
@@ -549,7 +550,10 @@ function star(c: Pen, x: number, y: number, r: number, fill: number, color: stri
 }
 
 function nextGate(view: RunView, course: Course) {
-  if (course.fessler && inCity(view.s)) return { label: '本線まで ' + distance(leave - view.s), color: green }
+  if (course.fessler && view.s >= forkS && view.s < mergeS) {
+    if (view.s < gateS) return { label: '正門まで ' + distance(gateS - view.s), color: gold }
+    return { label: '本線まで ' + distance(mergeS - view.s), color: green }
+  }
   const cp = course.checkpoints?.[view.next ?? 0]
   const to = cp ? course.mapDistance(cp.s) : course.mapLength
   const left = distance(Math.max(0, to - course.mapDistance(view.s)))
@@ -738,17 +742,27 @@ export function pcCardTop() {
   return pcRightY + pcClockH + 12 + pcWalletH + 12 + 122 + 16
 }
 
+const atGate = (view: RunView) => view.setup?.style === 'fessler' && view.s >= enter && view.s < gateS
+
 /** The radio drum, viewed along its side. Rows travel up the front of the cylinder.
  * Projecting the row angles compresses the older lines near the rim. The last row
  * has a wider pitch to keep the incoming call large and clear of the lower rim. */
 export function comms(c: Pen, x: number, y: number, w: number, h: number, view: RunView, t: number) {
   const accent = accentOf(view)
+  const latest = view.feed[view.feed.length - 1]
+  // Leave the crest and the opening doors visible on the approach.
+  if (atGate(view)) {
+    if (latest) {
+      frame(c, x, y, w, 42, accent, 9, '#081526de')
+      shine(c, latest.who + '　' + latest.text, x + w / 2, y + 21, 20, white, 'center', w - 32, 6)
+    }
+    return
+  }
   const r = h / 2
   const cap = r * 0.19
   const left = x + cap + 2
   const right = x + w - cap - 2
   const cy = y + r
-  const latest = view.feed[view.feed.length - 1]
   const rise = latest ? 1 - ease(latest.age / 0.28) : 0
   const surface = c.createLinearGradient(0, y, 0, y + h)
   surface.addColorStop(0, '#07182efa')
@@ -1127,11 +1141,18 @@ function crosshair(c: Pen, cx: number, cy: number, view: RunView) {
   c.fillRect(cx - 2, cy - 2, 4, 4)
 }
 
-type Warning = [string, string, number]
+type Warning = [string, string, number, directionColor?: string]
 
 /** Live jet and roadblock warnings first, then popups newest first, then heavy damage */
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
+  if (view.s >= entryCue && view.s < forkS) {
+    if (!view.gateUnlocked) rows.push(['公国正門　進入禁止', '↑ 本線直進', 1])
+    else rows.push([view.turnRight ? '正門へ右折　◀ 左で取消' : '↑ 本線　右操作で公国', distance(forkS - view.s), 1, view.turnRight ? green : gold])
+  }
+  if (view.setup?.style === 'fessler' && view.s >= exitCue && view.s < turnS) {
+    rows.push([view.turnRight ? '本線へ右折' : '右操作で本線へ', distance(turnS - view.s), 1, view.turnRight ? green : gold])
+  }
   if (view.guard?.charge) rows.push(['光の帯から離れろ', 'LOCK ' + Math.floor(view.guard.charge * 100) + '%', 2])
   const jet = view.cars.find((car) => car.active && car.role === 'pursuit' && car.jet)?.jet
   if (jet?.narukami && jet.phase !== 'idle') {
@@ -1192,11 +1213,18 @@ function warnings(c: Pen, cx: number, y: number, view: RunView, t: number, size:
     const top = y + k * step
     let left = cx - (items.reduce((sum, i) => sum + widths[i], 0) + gap * (items.length - 1)) / 2
     for (const i of items) {
-      const [jp, en, rate] = rows[i]
+      const [jp, en, rate, direction] = rows[i]
       const on = blink(t, rate)
-      frame(c, left, top, widths[i], chipH, red, 7, on ? '#5a061670' : '#22030a48')
-      warnSign(c, left + size * 1.1, top + chipH / 2, size * 0.5, on ? red : '#ff315699')
-      halo(c, () => pair(c, jp, en, left + size * 2.1, top + chipH / 2, on ? white : red, 'left', size, on ? white : '#ffd0d8'))
+      const cy = top + chipH / 2
+      if (direction) {
+        frame(c, left, top, widths[i], chipH, direction, 7, '#041422e0')
+        write(c, '▶', left + size * 1.1, cy, size, direction, 'center')
+        halo(c, () => pair(c, jp, en, left + size * 2.1, cy, white, 'left', size, direction))
+      } else {
+        frame(c, left, top, widths[i], chipH, red, 7, on ? '#5a061670' : '#22030a48')
+        warnSign(c, left + size * 1.1, cy, size * 0.5, on ? red : '#ff315699')
+        halo(c, () => pair(c, jp, en, left + size * 2.1, cy, on ? white : red, 'left', size, on ? white : '#ffd0d8'))
+      }
       left += widths[i] + gap
     }
   })
@@ -1804,7 +1832,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   if (kind === 'portrait') {
     const compact = h < 1300
     let y = Math.min(B.top, Math.max(86, h / 2 - 454))
-    const radioH = compact ? 130 : 162
+    const radioH = atGate(view) ? 42 : compact ? 130 : 162
     const coinSize = compact ? 21 : 28
     ar(() => wallet(c, 16, y, w - 304, view, memo, t, coinSize))
     clock(c, w - 144, y + 15, view, t, tone, compact ? 38 : 46)
@@ -1873,8 +1901,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const chainY = walletY + walletH + 12
   const right = w - 24 - colW
   const mid = w / 2
-  const radioY = phone ? 24 : topY
-  const radioH = phone ? 144 : 172
+  const radioY = phone || atGate(view) ? 24 : topY
+  const radioH = atGate(view) ? 42 : phone ? 144 : 172
   const radioW = Math.min(1080, w - 2 * (colW + 36))
   // Phones: the multiplier sits under the nav, above the radar and route map.
   const phoneChainY = topY + 104 + 8

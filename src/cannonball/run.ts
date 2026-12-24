@@ -4,7 +4,8 @@ import { achieved, jobs, type Job } from './jobs'
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
-import { cityCourse, inCity, enter, leave, gateS, fromMain, detourSeconds } from './fessler'
+import { cityCourse, inCity, enter, leave, gateS, fromMain, detourSeconds, mergeS, entryCue, exitCue, turnS } from './fessler'
+import { forkS } from './fesslerLinks'
 import { availableStyles, canAcceptJob, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
 import { armyRewards, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
@@ -591,17 +592,28 @@ export function createRun(
   const profile = options.profile ?? freshProfile()
   const style = options.setup?.style ?? 'normal'
   const preview = import.meta.env.DEV ? options.previewStyle : undefined
-  const selected = preview ?? (availableStyles(profile).includes(style) ? style : 'normal')
+  const unlocked = availableStyles(profile)
+  const selected = preview ?? (unlocked.includes(style) ? style : 'normal')
+  const gateUnlocked = selected === 'fessler' || (selected === 'normal' && unlocked.includes('fessler'))
   let cityActive = false
   let traversed = false
-  if (selected === 'fessler') course = cityCourse(course, () => cityActive)
+  // A point preview can start on the other side of the fork. Otherwise the
+  // route is decided on the road, even when the driver chose guidance at the shop.
+  if (selected === 'fessler' && options.from !== undefined && options.from > forkS) {
+    course = cityCourse(course, () => cityActive)
+  }
   // The spur geometry is sampled on the original road. Convert its s, like the mainline landmarks,
   // only when comparing with the race odometer or positioning a vehicle.
-  const raceS = course.fessler ? fromMain : (s: number) => s
-  const [tunnelIn, tunnelOut] = marks.undersea.map(raceS)
-  const [baseFrom, baseTo] = marks.base.map(raceS)
-  const plantExit = raceS(plantSpur[0][0])
-  const plantJunction = raceS(marks.plantJunction)
+  const raceS = (s: number) => course.fessler ? fromMain(s) : s
+  function landmarks() {
+    const [tunnelIn, tunnelOut] = marks.undersea.map(raceS)
+    const [baseFrom, baseTo] = marks.base.map(raceS)
+    const plantExit = raceS(plantSpur[0][0])
+    const plantJunction = raceS(marks.plantJunction)
+    const plantCut = course.cuts.find(cut => cut.at === plantJunction)
+    return { tunnelIn, tunnelOut, baseFrom, baseTo, plantExit, plantJunction, plantCut }
+  }
+  let route = landmarks()
   const timer = trial(profile, options.now ?? (() => performance.now()))
   const random = options.random ?? Math.random
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
@@ -625,7 +637,7 @@ export function createRun(
   const nitroTop = chase ? narukami.top : boostTop(mode)
   // 《突破》: nitro clears nearby traffic (breakout), and closed lanes do no harm (roadblock).
   const breakthrough = mode === 'breakthrough'
-  const checkpoints = course.checkpoints
+  let checkpoints = course.checkpoints
   const garage = course.garage
 
   const cars: Vehicle[] = Array.from({ length: tuning.capacity }, (_, id) => ({
@@ -683,6 +695,8 @@ export function createRun(
     voiced: 0,
   }))
   const view: RunView = {
+    gateUnlocked,
+    turnRight: false,
     phase: 'boarding',
     chase,
     setup: {
@@ -771,7 +785,6 @@ export function createRun(
   let pursuitClock = 4
   let army: keyof typeof armyRewards | null = null
   let armyPending = !!options.previewTumbler
-  const plantCut = course.cuts.find((cut) => cut.at === plantJunction)
   let spawnClock = 0
   let lockAge = 0
   let lastTetherable = -Infinity
@@ -840,7 +853,8 @@ export function createRun(
   let wallBroken = false
   let honkClock = 0
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
-  const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth, hitByNarukami: false }))
+  const newEvents = () => course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth, hitByNarukami: false }))
+  let events = newEvents()
   // The comms log: lines waiting for the air in order (the traffic's lines behind the others; stale ones are dropped,
   // and an event's ending drops its side's taunts), when each key last spoke, the line each key picked last, and when
   // the last line (and the last traffic line) went on the air.
@@ -1092,7 +1106,7 @@ export function createRun(
     car.skin = role === 'traffic' && kind === 'truck' ? dress(s) : undefined
     if (car.skin) car.paint = 'plain'
     // Some tankers from well before the plant branch take its link road (design 8.7 3).
-    car.exit = car.skin === 'tanker' && s < plantExit - 300 && random() < 0.6
+    car.exit = car.skin === 'tanker' && s < route.plantExit - 300 && random() < 0.6
     car.lift = 0
     car.spur = undefined
     car.pay = 1
@@ -1113,7 +1127,7 @@ export function createRun(
 
   /** A traffic truck's skin where it appears (zone shares; past the plant branch the airport's) */
   function dress(s: number): Skin | undefined {
-    const skins = s >= plantJunction ? zones.airport.skins : zone(s).skins
+    const skins = s >= route.plantJunction ? zones.airport.skins : zone(s).skins
     let roll = random()
     for (const [skin, share] of Object.entries(skins) as [Skin, number][]) {
       roll -= share
@@ -1143,7 +1157,7 @@ export function createRun(
 
   function density(s: number) {
     // Leave more room for passing while the tunnel walls block the radar signal.
-    if (s >= tunnelIn && s < tunnelOut) return 16
+    if (s >= route.tunnelIn && s < route.tunnelOut) return 16
     const z = zone(s)
     const here = course.sectionAt(s)
     return z.rush && s >= here.start + 0.7 * (here.end - here.start) ? 24 : z.density
@@ -1251,7 +1265,7 @@ export function createRun(
     } else if (car.lane === car.goal && car.blink === 0) {
       const stuck = leader && gap < safe * 1.6 && leader.speed < car.desired - 2
       const merging = road && car.s > road.s - 260 && car.s < road.s && car.lane !== road.lane
-      if (car.exit && car.s > plantExit - spurTune.signal) {
+      if (car.exit && car.s > route.plantExit - spurTune.signal) {
         // Bound for the plant: over to the leftmost lane and signal left for the link road.
         if (car.lane > 0) {
           if (canEnter(car, car.lane - 1)) signal(car, -1, 0.6)
@@ -1418,9 +1432,8 @@ export function createRun(
     }
   }
 
-  /** Both roads have their own traffic. Never reuse a tether or an old pursuit slot across a cut. */
-  function crossBorder(entering: boolean) {
-    cityActive = entering
+  /** The mainline vehicles keep going straight. Never move them (or a tether) onto a link. */
+  function clearRoad() {
     release()
     lastTetherable = -Infinity
     tetherCooldown = 0
@@ -1439,11 +1452,59 @@ export function createRun(
       car.active = car.locked = false
       car.withdrawing = 0
     }
-    fill(view.s)
-    if (!entering) {
+  }
+
+  function crossBorder(entering: boolean) {
+    cityActive = entering
+    if (entering) fill(gateS)
+    else {
+      clearRoad()
+      chatter('guardRecall')
+    }
+  }
+
+  /** Only the right turn earns the extra time. Keep the checkpoint count, split
+   * times and the original road intact for a driver who goes straight. */
+  function takeFork() {
+    course = run.course = cityCourse(course, () => cityActive)
+    checkpoints = course.checkpoints
+    route = landmarks()
+    events = newEvents().filter(event => event.start >= forkS)
+    // Both routes have exactly the same cuts up to the fork.
+    nextCut = course.cuts.findIndex(cut => cut.s >= enter)
+    clearRoad()
+    view.setup!.style = 'fessler'
+    view.turnRight = false
+    view.clock += detourSeconds
+    popup('checkpoint', `公国正門 +${detourSeconds}s`)
+    emit('checkpoint')
+  }
+
+  function junctions(previous: number, right: number) {
+    const entering = !course.fessler && previous < forkS && view.s >= entryCue
+    const leaving = course.fessler && previous < turnS && view.s >= exitCue
+    if (entering || leaving) {
+      if (entering) chatter(gateUnlocked ? 'gateFork' : 'gateClosed')
+      // A short steering input also works on a touch stick. Left cancels the pending turn.
+      if (gateUnlocked && Math.abs(right) > 0.3) view.turnRight = right > 0
+    }
+    if (entering && view.s >= forkS) {
+      if (view.turnRight) takeFork()
+      else if (view.setup?.style === 'fessler') view.setup.style = 'normal'
+    }
+    if (leaving) {
+      if (!view.turnRight) {
+        // Wait at the last bend if the driver missed the sign. Keep steering
+        // available even at rest; do not roll onto the wrong carriageway.
+        const stop = turnS - 2
+        view.s = Math.min(view.s, stop)
+        view.speed = Math.min(view.speed, Math.sqrt(90 * (stop - view.s)))
+      } else if (view.s >= turnS) view.turnRight = false
+    }
+    if (course.fessler && previous < mergeS && view.s >= mergeS) {
       traversed = true
       pursuitClock = 2
-      chatter('guardRecall')
+      fill(view.s)
     }
   }
 
@@ -1534,10 +1595,10 @@ export function createRun(
     if (army) return
     const section = view.section.id
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
-    if (duel && view.s >= baseFrom) armyPending = true
+    if (duel && view.s >= route.baseFrom) armyPending = true
     const rear = view.s - (duel && armyPending ? 35 : 110)
     // The military clearance is earned at the gate, independent of police spawn slots or later HEAT.
-    const dispatch = armyPending && !view.cut && (duel || (view.s > (plantCut?.s ?? baseTo) && rear > baseTo + 5))
+    const dispatch = armyPending && !view.cut && (duel || (view.s > (route.plantCut?.s ?? route.baseTo) && rear > route.baseTo + 5))
     const tier = dispatch ? 2 : chasing === 2 && level >= 4 ? 1 : 0
     if (dispatch || (!armyPending && chasing < cap && pursuitClock <= 0 && section !== 'kisara')) {
       let lane = laneOf(view.x)
@@ -1725,7 +1786,11 @@ export function createRun(
     if (Math.abs(view.x) > course.edge) {
       view.x = Math.sign(view.x) * course.edge
       run.car.lat = -Math.sign(view.x) * 1.2
-      if (racing) {
+      const turningRight = gateUnlocked && right > 0.3 && (
+        view.s >= entryCue && (view.s < forkS || course.fessler && view.s < forkS + 150) ||
+        course.fessler && view.s >= exitCue && view.s < mergeS
+      )
+      if (racing && !turningRight) {
         view.speed = Math.max(0, view.speed - tuning.wallDrag * dt)
         run.car.scraping = 1
         walled += dt
@@ -2497,7 +2562,7 @@ export function createRun(
       if (view.s >= line) {
         event.state = 2
         // This run's cash includes Ghost Gate transfers. Check before the checkpoint pays out or raises HEAT.
-        if (!duel && line === baseTo && view.cash >= tumbler.minCash && view.heat >= 5) {
+        if (!duel && line === route.baseTo && view.cash >= tumbler.minCash && view.heat >= 5) {
           armyPending = true
           chatter('armyClearance')
         }
@@ -3546,7 +3611,7 @@ export function createRun(
 
   function begin() {
     if (view.phase !== 'boarding') return
-    const location = chase ? baseFrom : options.from
+    const location = chase ? route.baseFrom : options.from
     if (location !== undefined) {
       const from = clamp(location, 0, course.length - 50)
       for (const car of cars) car.active = false
@@ -3554,7 +3619,7 @@ export function createRun(
       cityActive = !!course.fessler && inCity(from)
       view.x = course.laneX(1)
       view.clock = 45
-      if (course.fessler && from < leave && !checkpoints.some(cp => cp.s > from && cp.s < enter)) view.clock += detourSeconds
+      if (course.fessler && from < mergeS) view.clock += detourSeconds
       if (options.previewTumbler) view.heat = 5
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
@@ -3567,7 +3632,7 @@ export function createRun(
         view.nitro = 1
         view.clock = (course.length - from) / 61
         view.checkpoint = course.length
-      } else fill(from)
+      } else if (!course.fessler || cityActive || from >= mergeS) fill(from)
     }
     view.phase = 'countdown'
     view.countdown = tuning.countdown
@@ -3713,7 +3778,7 @@ export function createRun(
       view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
-    if (!duel && view.s > tunnelOut && view.s < baseTo && view.cash >= tumbler.minCash) {
+    if (!duel && view.s > route.tunnelOut && view.s < route.baseTo && view.cash >= tumbler.minCash) {
       chatter('armyRadio')
       if (level === 5) {
         chatter('reiStandBy')
@@ -3721,7 +3786,7 @@ export function createRun(
       }
     }
     if (level > lastLevel) {
-      popup('warning', `HEAT ${level}`, heatName(view, level))
+      if (!cityActive || view.s >= gateS) popup('warning', `HEAT ${level}`, heatName(view, level))
       emit('heat', level)
       if (level >= 4) {
         chatter('heat4')
@@ -3742,7 +3807,9 @@ export function createRun(
       view.section = section
       popup('section', section.name, section.caption)
       emit('section')
-      if (course.fessler && inCity(view.s)) {
+      if (course.fessler && section.start === forkS) chatter('gateApproach')
+      else if (course.fessler && section.start === leave) chatter('gateExit')
+      else if (course.fessler && inCity(view.s)) {
         if (section.start === enter) {
           addHeat(3, false)
           chatter('gateOpen')
@@ -3845,7 +3912,7 @@ export function createRun(
    */
   function tankers() {
     if (show) {
-      const p = show.spur ? show.spur.d : show.s - plantExit
+      const p = show.spur ? show.spur.d : show.s - route.plantExit
       if (!show.active || !show.exit) show = null
       else if (p >= crossing.d) show.desired = spurTune.speed
       else {
@@ -3854,12 +3921,12 @@ export function createRun(
       }
       return
     }
-    if (tankerSent || view.phase !== 'race' || view.s < plantExit - 1600) return
+    if (tankerSent || view.phase !== 'race' || view.s < route.plantExit - 1600) return
     const eta = crossingEta()
     const p = crossing.d - spurTune.speed * eta
     if (p < -120) return
     tankerSent = true
-    const s = p < 0 ? plantExit + p : plantExit
+    const s = p < 0 ? route.plantExit + p : route.plantExit
     // Too late to show it crossing ahead (a start past the base, or a crawl): skip rather than pop it in close.
     if (eta < 3 || s - view.s < 250) return
     if (p < 0 && !free(s, course.laneX(0), 20)) {
@@ -3912,7 +3979,7 @@ export function createRun(
       else steerTraffic(car, dt)
       car.s += car.speed * dt
       car.yaw = approach(car.yaw, car.speed > 1 ? Math.atan2(car.lat, car.speed) : 0, 1.2 * dt)
-      if (car.exit && car.s >= plantExit && car.role === 'traffic') {
+      if (car.exit && car.s >= route.plantExit && car.role === 'traffic') {
         enterSpur(car)
         if (car.spur) continue
       }
@@ -3978,7 +4045,7 @@ export function createRun(
         const line = sectionLines[view.section.id]
         // A preview starting inside the tunnel or at the port has already passed the approach.
         if (cityActive) chatter('gateOpen')
-        else if (line && (line !== 'undersea' || view.s < tunnelIn)) chatter(line)
+        else if (line && (line !== 'undersea' || view.s < route.tunnelIn)) chatter(line)
         emit('go')
         // Rocket start: throttle opened in the last moment of the countdown, not held all along.
         if (controls.forward > 0.3 && !earlyThrottle) {
@@ -3992,6 +4059,7 @@ export function createRun(
       run.ended += dt
       if (!chase && view.result?.race && run.ended > 1 && Math.abs(controls.right) > 0.55) view.result.details = controls.right > 0
     }
+    const previous = view.s
     drive(dt, controls)
     if (chase) {
       if (view.phase === 'race') {
@@ -4007,9 +4075,15 @@ export function createRun(
       return
     }
     if (view.phase === 'race') {
+      junctions(previous, controls.right)
       // The scene changes under the veil. No old pursuer gets a final collision across the border.
       if (course.fessler && cityActive !== inCity(view.s)) {
         progress(dt)
+        return
+      }
+      if (course.fessler && !cityActive && view.s >= forkS && view.s < mergeS) {
+        progress(dt)
+        view.action = hint()
         return
       }
       populate(dt)

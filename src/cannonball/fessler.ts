@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
-import type { Course, RoadFrame } from './types'
+import { entryFrame, entryLength, exitFrame, exitLength, exitTurn, forkS, rejoinS } from './fesslerLinks.ts'
+import type { Course, RoadFrame, Section } from './types'
 
 // North up. East is +x, south is +z. The coastline and the radial avenues are in chart units.
 // The same arc-length table drives the running dot, the road deck, vehicles and signs.
@@ -14,7 +15,7 @@ export const districts = [
 export const stops = [
   ['公国正門', 'MAIN GATE', 1], ['サンライズストリート', 'SUNRISE STREET', 5],
   ['プラチナムエリア', 'PLATINUM', 9], ['港湾部', 'WATERFRONT', 11],
-  ['公宮スタジアム', 'PALACE STADIUM', 15], ['本線復帰', 'MAINLINE', 0],
+  ['公宮スタジアム', 'PALACE STADIUM', 15], ['公国出口', 'EXIT TO BŌSŌ', 0],
 ] as const
 
 const points = [
@@ -27,25 +28,28 @@ const curve = new CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)))
 curve.arcLengthDivisions = 1200
 const path = curve.getSpacedPoints(800)
 export const route = path.map(p => [p.x, p.z])
-export const enter = 5122
-export const gateS = enter + 86
-// Run the city at three times the length of the bypassed main road. The airport and
-// all landmarks after the stadium stay at the same places on the ground.
-const rejoin = 6820
-const stretch = 3
-export const leave = enter + stretch * (rejoin - enter)
-const extra = leave - rejoin
+// Only the city uses a separate scene. Both links run on the original road's terrain.
+export const enter = forkS + entryLength
+export const gateS = enter + 160
+export const leave = enter + 3 * (rejoinS - forkS)
+export const mergeS = leave + exitLength
+// The DAK at 4950 has its own left/right decision. Start listening after it.
+export const entryCue = forkS - 150
+export const exitCue = leave - 130
+export const turnS = leave + exitTurn
+const extra = mergeS - rejoinS
+const stretch = (mergeS - forkS) / (rejoinS - forkS)
 // Match the main route's allowance of about 48 m/s between Ghost Gates.
 export const detourSeconds = Math.ceil(extra / 48)
 
 export function toMain(s: number) {
-  if (s <= enter) return s
-  return s >= leave ? s - extra : enter + (s - enter) / stretch
+  if (s <= forkS) return s
+  return s >= mergeS ? s - extra : forkS + (s - forkS) / stretch
 }
 
 export function fromMain(s: number) {
-  if (s <= enter) return s
-  return s >= rejoin ? s + extra : enter + (s - enter) * stretch
+  if (s <= forkS) return s
+  return s >= rejoinS ? s + extra : forkS + (s - forkS) * stretch
 }
 
 const scale = (leave - enter) / curve.getLength()
@@ -75,44 +79,52 @@ export function cityFrame(s: number, out: RoadFrame) {
 }
 
 export function cityCourse(base: Course, active: () => boolean): Course {
+  const start = base.mapDistance(forkS)
+  const span = base.mapDistance(rejoinS) - start
+  function mapDistance(s: number) {
+    return s > forkS && s < mergeS
+      ? start + (s - forkS) / (mergeS - forkS) * span
+      : base.mapDistance(toMain(s))
+  }
+  // Extend the approach and departure through the transition so the whole scene
+  // (including any car ahead) changes coordinates together under the veil.
+  function outside(s: number, out: RoadFrame) {
+    if (s <= forkS || s >= mergeS) return base.sample(toMain(s), out)
+    return s < (enter + leave) / 2 ? entryFrame(base, s - forkS, out) : exitFrame(base, s - leave, out)
+  }
   const transitions = [waypoints[0], waypoints[waypoints.length - 1]].map(({ s, name, en }) => ({
-    s, place: name, en, at: s, from: base.mapDistance(toMain(s)), to: base.mapDistance(toMain(s)),
+    s, place: name, en, at: s, from: mapDistance(s), to: mapDistance(s),
   }))
-  const cuts = base.cuts.filter(c => c.s < enter || c.s >= rejoin)
-    .map(c => ({ ...c, s: fromMain(c.s), at: c.at >= enter && c.at < rejoin ? gateS : fromMain(c.at) }))
+  const cuts = base.cuts.filter(c => c.s < forkS || c.s >= rejoinS)
+    .map(c => ({ ...c, s: fromMain(c.s), at: c.at >= forkS && c.at < rejoinS ? gateS : fromMain(c.at) }))
   // Keep one section per slot on the route bar, with five district banners in the city.
   const city = {
     ...base.sections.find(section => section.id === 'trunk')!,
-    name: 'フェスラー公国', caption: 'FESSLER', start: enter, end: leave,
+    name: 'フェスラー公国', caption: 'FESSLER', start: forkS, end: mergeS,
     look: { background: '#0d102d', fog: '#251c4b', accent: '#ffcd69', density: 0.005 },
   }
   const sections = base.sections.map(section => section.id === 'trunk' ? city : {
     ...section,
-    start: section.id === 'temple' ? leave : fromMain(section.start),
-    end: section.id === 'midnight' ? enter : fromMain(section.end),
+    start: section.id === 'temple' ? mergeS : fromMain(section.start),
+    end: section.id === 'midnight' ? forkS : fromMain(section.end),
   })
-  const areas = waypoints.slice(0, -1).map(({ s, name, en }, i) => ({
+  const areas: Section[] = waypoints.slice(0, -1).map(({ s, name, en }, i) => ({
     ...city, name, caption: en, start: s, end: waypoints[i + 1].s,
   }))
-  const beforeGate = base.checkpoints.findIndex(cp => cp.s > enter) - 1
-  const start = base.mapDistance(enter)
-  const span = base.mapDistance(rejoin) - start
+  areas.unshift({ ...city, name: '正門連絡路', caption: 'GATE APPROACH', end: enter })
+  areas.push({ ...city, name: '本線連絡路', caption: 'BŌSŌ LINK', start: leave })
   return {
     ...base,
     fessler: true,
     length: base.length + extra,
     sections,
-    checkpoints: base.checkpoints.map((cp, i) => ({
-      s: fromMain(cp.s), bonus: cp.bonus + (i === beforeGate ? detourSeconds : 0),
-    })),
-    events: base.events.filter(event => event.end <= enter || event.start >= rejoin)
+    checkpoints: base.checkpoints.map(cp => ({ ...cp, s: fromMain(cp.s) })),
+    events: base.events.filter(event => event.end <= forkS || event.start >= rejoinS)
       .map(event => ({ ...event, start: fromMain(event.start), end: fromMain(event.end) })),
     cuts: [...cuts, ...transitions].sort((a, b) => a.s - b.s),
-    mapDistance: s => inCity(s) ? start + fraction(s) * span : base.mapDistance(toMain(s)),
-    frame: (s, out) => inCity(s) ? cityFrame(s, out) : base.frame(toMain(s), out),
-    // Each scene extends past both seams. Vehicles near a cut keep their true
-    // spacing on the visible road until the transition switches the whole scene.
-    sample: (s, out) => active() ? cityFrame(s, out) : base.sample(s < (enter + leave) / 2 ? s : s - extra, out),
+    mapDistance,
+    frame: (s, out) => inCity(s) ? cityFrame(s, out) : outside(Math.max(0, Math.min(base.length + extra, s)), out),
+    sample: (s, out) => active() ? cityFrame(s, out) : outside(s, out),
     sectionAt: s => areas.find(area => s >= area.start && s < area.end)
       ?? sections.find(section => s < section.end) ?? sections[sections.length - 1],
     lookAt: (s, out) => inCity(s) ? Object.assign(out, city.look) : base.lookAt(toMain(s), out),

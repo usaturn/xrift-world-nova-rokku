@@ -39,6 +39,7 @@ import { CourseScene } from './CourseScene'
 import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
 import { BorderGuard } from './BorderGuard'
+import { FesslerLinks } from './FesslerLinks'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
@@ -103,7 +104,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
     cue.current = audio.cue
   }, [audio.cue])
   const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions(previewStyle) }))
-  const course = run.course
+  const [course, setCourse] = useState(run.course)
   // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
   // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
   // as a PNG data URL, so the cockpit can be checked in any direction without a headset.
@@ -199,6 +200,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       // Paused: the car, the traffic and the sound stay as they are (controls still follow the input).
       if (finished.current || run.paused) return
       run.tick(dt, controls.current)
+      if (run.course !== course) setCourse(run.course)
       // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
       const result = run.view.result
       if (result?.reason === 'goal' && !previewStyle && !run.view.chase && !arrivedGoal.current) {
@@ -210,7 +212,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       audio.update(run)
       if (run.done()) end(run.view.result?.earned ?? 0, controls.current.forward > 0.55)
     },
-    [run, audio, end, previewStyle],
+    [run, audio, end, previewStyle, course],
   )
 
   // Development: advance the run from the browser console (slow software renderers barely tick).
@@ -402,8 +404,9 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       <group position={courseOrigin}>
         <CourseScene view={run.view} route={course} />
         <MidnightLights view={run.view} course={course} />
-        {course.fessler && <Principality run={run} />}
-        {course.fessler && <BorderGuard run={run} />}
+        <FesslerLinks unlocked={run.view.gateUnlocked} />
+        {run.view.gateUnlocked && <Principality run={run} />}
+        {run.view.gateUnlocked && <BorderGuard run={run} />}
         {run.view.chase && <ChaseCars chase={run.view.chase} />}
         <Traffic run={run} sync={trafficSync} />
         <Hazards run={run} />

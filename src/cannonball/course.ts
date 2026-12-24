@@ -2,11 +2,12 @@
 // The centerline is integrated from a heading profile, so `s` is exact arc length and every
 // curve radius is known in advance. Course-local axes: +X east, +Z south (north is up on the map).
 // The route follows the wide-area map (routeGeo.ts): the city link road, the Midnight Road along the lake and the
-// river, the Boso trunk road (entered at the branch before the Fesslar main gate), Temple Float, the Tateyama undersea
+// river, the Boso trunk road (entered at the branch before the Fessler main gate), Temple Float, the Tateyama undersea
 // tunnel under the harbour inlet, the army base and the hydrogen plant branch, then the airport. The course is driven
 // at real size, 17.1 km, while the drawn road is about 106 km on the map's scale: five cuts between stretches (cutPlan)
 // join up what the course leaves out, so the told distance (mapDistance) jumps there and ends on the map's length.
 import { Color } from 'three'
+import { forkS } from './fesslerLinks'
 import { metresPerUnit, roadArcs } from './routeGeo'
 import type { Checkpoint, Course, CourseEvent, Cut, GuideSign, Look, RoadFrame, Section, SectionId, SpurPoint } from './types'
 
@@ -74,7 +75,7 @@ export const events: CourseEvent[] = [
   { kind: 'bikes', start: 2400, end: 3000 },
   // 新星狂走會 rolls across the Midnight Road (it replaced the first LIMITS pack)
   { kind: 'shinsei', start: 3700, end: 4600 },
-  // The principality watches its wall; ends before the gate branch climbs off the road
+  // The principality watches its wall; ends before the right turn to the gate
   { kind: 'searchlight', start: 4650, end: 5100 },
   // Black Hound (traffic police) checkpoint just past the branch: announced at 5300, barricade at 5900
   { kind: 'roadblock', start: 5300, end: 5900 },
@@ -89,7 +90,7 @@ export const events: CourseEvent[] = [
   { kind: 'searchlight', start: airportStart + 250, end: length - 350 },
 ]
 
-/** The gate branch: a link road that leaves the leftmost lane, climbs over the road and lands on the right */
+/** Map pins on the trunk road. The plant keeps its left-hand flyover. */
 const junction = 5282,
   plantJunction = airportStart - 256
 /** [s, x, up] relative to a branch at s = j (x = road.left at the start; see road.ts spur()) */
@@ -110,16 +111,10 @@ export const marks = {
   elevated: [150, 1300] as const,
   /** End of the city link road (= kisara.end, the start of the Midnight Road) */
   cityEnd: 1666,
-  /** The Fesslar main gate (gate.glb), right of the road; its front faces the road */
+  /** The opening in the Fessler border wall, beyond the right turn at forkS */
   gate: { s: 5214, x: 215 },
   /** The branch for the gate: the start of the Boso trunk road (= trunk.start). The HUD pins it here */
   junction,
-  /**
-   * The link road to the gate. Things measured "before the branch" (guide boards, the junction diagram gantry,
-   * the gore, tankers changing lanes) count from its first point, gateSpur[0][0]. The access road from its end to
-   * the plaza before the gate (gateAccess) is the scenery's
-   */
-  gateSpur: [...link(junction), [junction + 130, 80, 0]] as SpurPoint[],
   /** Temple Float (float.glb), offshore right of the road */
   temple: { s: 6323, x: 200 },
   /** East and west portals of the Tateyama undersea tunnel (= the fortress event) */
@@ -166,7 +161,7 @@ const anchors: [number, number][] = [
 ]
 /** Where the told distance jumps (course m) and what the caption counts down to. At most one between two anchors */
 const cutPlan = [
-  { s: marks.cityEnd, place: '公国正門', en: 'FESSLER MAIN GATE', at: marks.gate.s },
+  { s: marks.cityEnd, place: '公国正門', en: 'FESSLER MAIN GATE', at: forkS },
   { s: sectionStart('temple'), place: 'テンプル・フロート', en: 'TEMPLE FLOAT', at: marks.temple.s },
   { s: sectionStart('undersea'), place: '館山海底トンネル', en: 'TATEYAMA UNDERSEA', at: marks.undersea[0] },
   // Inside the base section: past the barricade (marks.base[1]) and the radio about it, on to the plant
@@ -197,17 +192,16 @@ function km(d: number) {
   return d >= 1000 ? `${Math.round(d / 1000)}km` : `${Math.max(100, Math.round(d / 100) * 100)}m`
 }
 const told = mapDistance
-const gateExit = marks.gateSpur[0][0],
-  plantExit = marks.plantSpur[0][0],
+const plantExit = marks.plantSpur[0][0],
   goalSign = length - 650
 function plantSign(at: number): GuideSign {
   return { at, rows: [['水素プラント', km(told(plantExit) - told(at))], ['房総南国際空港', km(mapLength - told(at))]] }
 }
 /** Overhead guide boards and what they say (one atlas tile each). Branch distances count from the link road */
 export const guideSigns: GuideSign[] = [
-  { at: 260, rows: [['公国正門', km(told(gateExit) - told(260))], ['房総南国際空港', km(mapLength - told(260))]] },
+  { at: 260, rows: [['公国正門', km(told(forkS) - told(260))], ['房総南国際空港', km(mapLength - told(260))]] },
   { at: 2700, rows: [['テンプル・フロート', km(told(marks.temple.s) - told(2700))], ['房総南国際空港', km(mapLength - told(2700))]] },
-  { at: gateExit - 230, rows: [['公国正門', km(told(gateExit) - told(gateExit - 230))], ['房総南国際空港', km(mapLength - told(gateExit - 230))]], exit: 'left' },
+  { at: forkS - 230, rows: [['公国正門', km(told(forkS) - told(forkS - 230))], ['右折　許可車のみ', '']], exit: 'right' },
   { at: 6600, rows: [['館山海底トンネル', km(told(marks.undersea[0]) - told(6600))], ['房総南国際空港', km(mapLength - told(6600))]] },
   { at: 9600, rows: [['館山海底トンネル', km(told(tunnelIn) - told(9600))], ['房総南国際空港', km(mapLength - told(9600))]] },
   plantSign(baseStart - 450),
@@ -429,7 +423,7 @@ function checkCourse() {
   // The HUD pins these on the map in this order
   const pins = [0, marks.cityEnd, marks.junction, marks.temple.s, marks.undersea[0], marks.undersea[1], marks.plantJunction, marks.airport.approach, length]
   pins.forEach((p, i) => say(!i || p > pins[i - 1], `map pin ${i} (${p}) is out of order`))
-  say(marks.gateSpur[0][0] < marks.junction && marks.plantSpur[0][0] < marks.plantJunction, 'a link road must leave before its branch')
+  say(forkS < marks.junction && marks.plantSpur[0][0] < marks.plantJunction, 'a link road must leave before its branch')
   // The told distance (mapDistance) never goes back and ends on the whole drawn road
   let back = -1
   for (let s = 100; s <= length && back < 0; s += 100) if (!(mapDistance(s) >= mapDistance(s - 100))) back = s
