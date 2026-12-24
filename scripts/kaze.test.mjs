@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'vite'
+import { jobIds } from '../src/cannonball/jobs.ts'
+import { waypoints, enter, leave, cityFrame } from '../src/cannonball/fessler.ts'
 import { freshProfile, leaders, settle, trial, readProfile } from '../src/cannonball/records.ts'
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
@@ -193,4 +195,45 @@ test('reverse capture needs the escort, stops the RTA at capture and never award
   tick(lost, 1450, { ...input, forward: -1 })
   assert.equal(lost.view.result.reason, 'timeup')
   assert.equal(lost.view.result.race, undefined)
+})
+
+test('the gate opens only with both achievements, then the city and the road rejoin before the fourth DAK', () => {
+  const setup = { style: 'fessler' }
+  const earn = (profile, completed) => settle(profile, { completed, earned: 0 })
+  const jobs = jobIds.reduce(earn, freshProfile())
+  const rich = settle(freshProfile(), { earned: 500 })
+  const partial = jobIds.slice(1).reduce(earn, rich)
+  for (const profile of [jobs, partial]) {
+    assert.equal(launch({ profile, setup }).course, course)
+  }
+  const profile = earn(partial, jobIds[0])
+  const otherOrder = settle(jobs, { earned: rich.high })
+  const normal = launch({ profile })
+  assert.equal(normal.course, course)
+  assert.ok(launch({ profile: otherOrder, setup }).course.fessler)
+  const run = launch({ profile, setup }, 'invincible')
+  const at = (c, s) => c.sample(s, {})
+  for (const gate of course.checkpoints.filter(g => g.s < enter)) cross(run, gate.s)
+  cross(run, enter)
+  const seen = new Set()
+  for (let i = 0; i < 1250 && run.view.s < leave; i++) {
+    const s = run.view.s
+    seen.add(run.view.section.name)
+    const p = at(run.course, s)
+    assert.deepEqual(p, cityFrame(s, {}))
+    assert.ok(Math.abs(Math.hypot(p.x - at(run.course, s + 1).x, p.z - at(run.course, s + 1).z) - 1) < 0.05)
+    for (const car of run.cars) car.active = false
+    tick(run)
+  }
+  assert.deepEqual([...seen], waypoints.slice(0, -1).map(w => w.name))
+  assert.ok(run.view.s >= leave)
+  tick(run, 50)
+  const s = run.view.s
+  assert.deepEqual(at(run.course, s), at(course, s))
+  assert.equal(run.view.result, undefined)
+  for (const gate of course.checkpoints.filter(g => g.s > leave)) cross(run, gate.s)
+  cross(run, course.length)
+  assert.ok(settle(profile, run.view.result).best['TRUE END RTA'])
+  cross(normal, course.length)
+  assert.equal(settle(profile, normal.view.result).best['TRUE END RTA'], undefined)
 })

@@ -66,12 +66,12 @@ export function Hazards({ run }: { run: Run }) {
     if (d) {
       d.visible = !!view.drone
       if (view.drone) {
-        roadPoint(course, view.drone.s, view.drone.x, view.drone.h, frame, a)
+        roadPoint(run.course, view.drone.s, view.drone.x, view.drone.h, frame, a)
         d.position.set(a.x, a.y + Math.sin(run.t * 2.3) * 0.3, a.z)
         d.rotation.set(0.15 * Math.sin(run.t * 1.7), frame.yaw + Math.PI, 0.1 * Math.sin(run.t * 2.1))
         const cone = d.getObjectByName('spot')
         if (cone) {
-          roadPoint(course, view.s, view.x, 0, frame, b)
+          roadPoint(run.course, view.s, view.x, 0, frame, b)
           from.set(a.x, a.y, a.z)
           to.set(b.x, b.y, b.z)
           aim(cone, from, to, 2.4, d)
@@ -87,8 +87,8 @@ export function Hazards({ run }: { run: Run }) {
         if (!beam || s < view.s - 60 || s > view.s + 600) return
         used++
         beam.visible = true
-        roadPoint(course, s, towerSpot.x, towerSpot.up, frame, a)
-        roadPoint(course, s, beamX(k, run.t), 0, frame, b)
+        roadPoint(run.course, s, towerSpot.x, towerSpot.up, frame, a)
+        roadPoint(run.course, s, beamX(k, run.t), 0, frame, b)
         from.set(a.x, a.y, a.z)
         to.set(b.x, b.y, b.z)
         const cone = beam.children[0]
@@ -116,7 +116,7 @@ export function Hazards({ run }: { run: Run }) {
         const vehicle = blocks.current[cars++]
         if (vehicle) {
           vehicle.visible = true
-          roadPoint(course, block.s + 3, x, 0, frame, a)
+          roadPoint(run.course, block.s + 3, x, 0, frame, a)
           vehicle.position.set(a.x, a.y, a.z)
           vehicle.rotation.set(0, frame.yaw + Math.PI / 2 + (lane - block.lane) * 0.15, 0)
           vehicle.children[0].visible = who === 'police'
@@ -129,7 +129,7 @@ export function Hazards({ run }: { run: Run }) {
       if (mesh)
         for (let x = -course.edge - 1.4; x <= course.edge + 1.4; x += 1.05) {
           if (Math.abs(x - openX) < halfOpen + 0.2 || count >= mesh.count) continue
-          roadPoint(course, block.s, x, 0, frame, a)
+          roadPoint(run.course, block.s, x, 0, frame, a)
           position.set(a.x, a.y, a.z)
           quaternion.setFromAxisAngle(up, frame.yaw)
           scale.set(1, 1, 1)

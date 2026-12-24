@@ -2,7 +2,7 @@ import { jobs, jobIds } from '../cannonball/jobs'
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import type { Career } from '../cannonball/useCareer'
-import { styles, thresholds, paints, divisions, formatTime } from '../cannonball/records'
+import { availableStyles, styles, thresholds, paints, divisions, formatTime } from '../cannonball/records'
 import { aqua, ice, ink, mist, plate, rose, surface, text } from '../stream/art'
 import { metre, posterSize, type Rect } from './howto'
 import { Hotspot } from './Hotspot'
@@ -40,7 +40,8 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
   } else if (!ranking) {
     option('style', '走行　' + styles[setup.style] + (profile.high < thresholds.S ? '　Sで決戦解放' : ' ▶'), () => {
       if (profile.high < thresholds.S) return
-      const style = setup.style === 'normal' ? 'duel' : setup.style === 'duel' && profile.titles.includes('雷鳴を超えし者') ? 'reverse' : 'normal'
+      const choices = availableStyles(profile)
+      const style = choices[(choices.indexOf(setup.style) + 1) % choices.length]
       configure({ ...setup, style, job: style === 'reverse' || setup.job === 'army' ? undefined : setup.job })
     }, 157)
     option('paint', profile.high < thresholds.C ? 'C で解放　ボディカラー' : '塗装　' + paints[setup.paint].name + '  ▶', () => {
@@ -74,22 +75,25 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
       text(c, condition, 800, 340, 31, rose, 580, true)
       text(c, complete ? line : '達成すると専用通信を解放', 800, 412, 28, mist, 580, true)
     } else if (ranking) {
-    text(c, 'KAZE   /   TIME ATTACK', 800, 78, 48, aqua, 580, true)
-    text(c, category, 800, 178, 48, ice, 380, true)
-    const best = career.profile.best[category]
-    text(c, '自己ベスト　' + (best ? formatTime(best.total) : '—'), 800, 283, 34, rose, 580, true)
-    const rows = career.board.filter((r) => r.category === category)
-    for (let i = 0; i < 5; i++) {
-      const r = rows[i]
-      const y = 364 + 60 * i
-      plate(c, 510, y - 27, 580, 53, i ? '#122438' : '#214956', 8)
-      text(c, '0' + (i + 1), 528, y, 29, aqua)
-      text(c, r?.name ?? '—', 609, y, 29, ice, 257)
-      if (r) text(c, formatTime(r.ms), 887, y, 32, ice, 182)
-    }
-    text(c, career.status, 800, 685, 26, mist, 580, true)
+      text(c, 'KAZE   /   TIME ATTACK', 800, 78, 48, aqua, 580, true)
+      text(c, category, 800, 178, 48, ice, 380, true)
+      const best = career.profile.best[category]
+      text(c, '自己ベスト　' + (best ? formatTime(best.total) : '—'), 800, 283, 34, rose, 580, true)
+      const rows = career.board.filter((r) => r.category === category)
+      for (let i = 0; i < 5; i++) {
+        const r = rows[i]
+        const y = 364 + 60 * i
+        plate(c, 510, y - 27, 580, 53, i ? '#122438' : '#214956', 8)
+        text(c, '0' + (i + 1), 528, y, 29, aqua)
+        text(c, r?.name ?? '—', 609, y, 29, ice, 257)
+        if (r) text(c, formatTime(r.ms), 887, y, 32, ice, 182)
+      }
+      text(c, career.status, 800, 685, 26, mist, 580, true)
     } else {
       text(c, 'KAZE   /   GARAGE', 800, 65, 46, ice, 580, true)
+      if (profile.high >= thresholds.A) {
+        text(c, availableStyles(profile).includes('fessler') ? '公国正門　開通' : '公国正門　NEURO ＋ 全依頼達成', 800, 722, 25, mist, 580, true)
+      }
       text(c, profile.titles.join('　'), 800, 560, 24, ice, 580, true)
       text(c, '最高精算額   ' + profile.high + ' C', 800, 122, 30, rose, 580, true)
     }

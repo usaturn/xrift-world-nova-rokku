@@ -4,7 +4,8 @@ import { achieved, jobs, type Job } from './jobs'
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
-import { trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
+import { cityCourse, inCity, enter, leave } from './fessler'
+import { availableStyles, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
 import { armyRewards, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
@@ -13,6 +14,7 @@ import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type C
 import {
   carSize,
   cutFrozen,
+  cutTiming,
   cutLength,
   darkTumbler,
   heatNames,
@@ -525,6 +527,7 @@ export type Vehicle = Car & {
 export type Loot = { car: number; kind: 'cash' | 'case'; count: number; id: number }
 
 export type Run = {
+  course: Course
   view: RunView
   /** The same objects as view.cars, with the AI state the renderers need */
   cars: Vehicle[]
@@ -572,13 +575,19 @@ export function createRun(
   options: RunOptions = {},
 ): Run {
   complete(course)
-  const timer = trial(options.profile ?? freshProfile(), options.now ?? (() => performance.now()))
+  const profile = options.profile ?? freshProfile()
+  const style = options.setup?.style ?? 'normal'
+  const selected = availableStyles(profile).includes(style) ? style : 'normal'
+  let cityActive = false
+  let traversed = false
+  if (selected === 'fessler') course = cityCourse(course, () => cityActive)
+  const timer = trial(profile, options.now ?? (() => performance.now()))
   const random = options.random ?? Math.random
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
-  const chase = options.setup?.style === 'reverse' && options.profile?.titles.includes('雷鳴を超えし者') ? newChase() : undefined
+  const chase = selected === 'reverse' ? newChase() : undefined
   if (chase) mode = undefined
-  const duel = options.setup?.style === 'duel' && (options.profile?.high ?? 0) >= thresholds.S
+  const duel = selected === 'duel'
   const job = !chase && (options.profile?.high ?? 0) >= thresholds.A ? options.setup?.job : undefined
   const completed = new Set<Job>()
   let usedNitro = false
@@ -653,7 +662,7 @@ export function createRun(
   const view: RunView = {
     phase: 'boarding',
     chase,
-    setup: options.setup ?? baseSetup,
+    setup: { ...(options.setup ?? baseSetup), style: selected },
     countdown: tuning.countdown,
     elapsed: 0,
     clock: course.startClock,
@@ -697,6 +706,7 @@ export function createRun(
   /** Added by kaze: index into course.cuts of the next cut ahead (cuts.length once all are behind) */
   let nextCut = 0
   const run: Run = {
+    course,
     view,
     cars,
     car: { lat: 0, yaw: 0, braking: false, scraping: 0, shake: 0, spin: 0 },
@@ -1112,7 +1122,7 @@ export function createRun(
   }
 
   function addTraffic(s: number, lane: number, speed?: number) {
-    const kind = pick(zone(s))
+    const kind = course.fessler && inCity(s) && random() < 0.55 ? 'limo' : pick(zone(s))
     const car = spawn(kind, s, lane, 'traffic', speed)
     if (car && kind === 'armored') escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
     return car
@@ -3411,6 +3421,7 @@ export function createRun(
       const from = clamp(location, 0, course.length - 50)
       for (const car of cars) car.active = false
       view.s = from
+      cityActive = !!course.fessler && inCity(from)
       view.x = course.laneX(1)
       view.clock = 45
       if (options.previewTumbler) view.heat = 5
@@ -3530,6 +3541,7 @@ export function createRun(
         ;(view.result.titles ??= []).push('一攫千金')
         view.result.title = view.result.titles.join(' / ')
       }
+      if (traversed && options.from === undefined) view.result.ending = 'true'
       if (options.from === undefined) view.result.race = timer.finish(view, view.result)
       popup('bonus', 'XYZ', goalCaption(course))
       chatter('goal')
@@ -3600,8 +3612,16 @@ export function createRun(
       view.section = section
       popup('section', section.name, section.caption)
       emit('section')
-      const line = sectionLines[section.id]
-      if (line) chatter(line)
+      if (course.fessler && inCity(view.s)) {
+        if (section.start === enter) {
+          addHeat(3, false)
+          chatter('gateOpen')
+        }
+      } else if (traversed && section.id === 'temple') chatter('gateReturn')
+      else {
+        const line = sectionLines[section.id]
+        if (line) chatter(line)
+      }
     }
     // DAK gates: more time, bank the held cash, patch the car.
     while (view.next < checkpoints.length && view.s >= checkpoints[view.next].s) {
@@ -3794,6 +3814,14 @@ export function createRun(
     if (cut) {
       const held = cutFrozen(cut)
       cut.age += dt
+      if (course.fessler && cut.age >= cutTiming.out) {
+        const boundary = course.cuts[cut.index].s
+        if (boundary === enter) cityActive = true
+        if (boundary === leave && cityActive) {
+          traversed = true
+          cityActive = false
+        }
+      }
       if (cutFrozen(cut)) return
       // Driving on: a pursuer still close gets a line, so it reads as having chased the car over the road skipped.
       if (held && chased()) chatter('cutChase')

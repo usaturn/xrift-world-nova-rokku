@@ -32,7 +32,8 @@ import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
 import { useDriveAudio } from './audio'
-import { course, marks } from './course'
+import { Principality } from './Principality'
+import { course as baseCourse, marks } from './course'
 import { CourseScene } from './CourseScene'
 import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
@@ -44,7 +45,7 @@ import { Traffic } from './Traffic'
 import { TumblerIntro } from './TumblerIntro'
 import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
-complete(course)
+complete(baseCourse)
 
 /** Seconds to wait for sit() before asking the player to board by hand */
 const sitTimeout = 2
@@ -64,10 +65,10 @@ function devOptions() {
   const at = query.get('cannonball')
   const previewTumbler = at === 'tumbler'
   const seed = query.get('seed')
-  const section = course.sections.find((s) => s.id === at)
+  const section = baseCourse.sections.find((s) => s.id === at)
   // Added by limits: an event kind (and its ordinal, e.g. limits2) starts 220 m before that event.
   const [, kind, nth] = /^([a-zA-Z]+)(\d*)$/.exec(at ?? '') ?? []
-  const event = section ? undefined : course.events.filter((e) => e.kind === kind)[Number(nth || 1) - 1]
+  const event = section ? undefined : baseCourse.events.filter((e) => e.kind === kind)[Number(nth || 1) - 1]
   const from = section ? section.start : event ? Math.max(0, event.start - 220) : at && !Number.isNaN(Number(at)) ? Number(at) : undefined
   let state = seed && !Number.isNaN(Number(seed)) ? Number(seed) >>> 0 : null
   // mulberry32
@@ -97,7 +98,8 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
   useEffect(() => {
     cue.current = audio.cue
   }, [audio.cue])
-  const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions() }))
+  const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions() }))
+  const course = run.course
   // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
   // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
   // as a PNG data URL, so the cockpit can be checked in any direction without a headset.
@@ -394,6 +396,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
     <group>
       <group position={courseOrigin}>
         <CourseScene view={run.view} />
+        {course.fessler && <Principality run={run} />}
         {run.view.chase && <ChaseCars chase={run.view.chase} />}
         <Traffic run={run} sync={trafficSync} />
         <Hazards run={run} />

@@ -646,7 +646,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
     ['義体クリニック', 'FULL BODY CHROME', '#3ff6ff', '#1a3cff'],
     ['NOVA NET', '電脳接続 無制限', '#ff2bd6', '#6b16ff'],
     ['タタラ酒造', 'SAKE / SYNTH', '#ffcc33', '#ff3d00'],
-    ['FESSLAR', '公国へようこそ', '#ffe7a0', '#c08a10'],
+    ['Fessla', '軌道の富を、あなたの街へ。', '#ffe7a0', '#c08a10'],
     ['RUN THE NIGHT', '走り抜けろ', '#7dff8a', '#00a37a'],
     ['VIVA はらいそ', 'AR 観覧車 営業中', '#ff2bd6', '#7a1cff'],
     ['百器', '二十四時間 なんでも', '#ffcc33', '#ff3d00'],

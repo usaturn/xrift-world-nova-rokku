@@ -182,6 +182,7 @@ export function cutSlide(cut: CutView): number {
 }
 
 export interface Course {
+  fessler?: boolean
   /** Total centerline length (m), from the start line (s = 0) to the goal at the airport */
   length: number
   /** Road sampled before the start and after the goal (m): `sample` works on [-pre, length + post] */
@@ -412,7 +413,7 @@ export type Result = {
   completed?: import('./jobs').Job
   duel?: 'chasing' | 'escaped' | 'down'
   titles?: import('./records').Title[]
-  ending?: 'escape'
+  ending?: 'escape' | 'true'
   race?: import('./records').Attempt
   details?: boolean
   /** Copper handed to finish(): sent + held kept + bonus */

@@ -9,7 +9,6 @@ import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } fro
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
 import { Seat, type SeatControlInput, type SeatOccupant } from '@xrift/world-components'
-import { course } from './course'
 import { Cockpit } from './Cockpit'
 import { glowTexture, useBody } from './models'
 import { boostSpeed, type Run } from './run'
@@ -96,7 +95,7 @@ export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput,
       const { view } = run
       const { frame, point, matrix, quaternion, position, scale, seeds } = scratch
       const xr = gl.xr.isPresenting
-      roadPoint(course, view.s, view.x, 0, frame, point)
+      roadPoint(run.course, view.s, view.x, 0, frame, point)
       group.position.set(point.x, point.y, point.z)
       // VR: half the steering yaw and no spin on the seat, against motion sickness.
       group.rotation.set(0, frame.yaw - run.car.yaw * (xr ? 0.5 : 1) - (xr ? 0 : run.car.spin), 0)

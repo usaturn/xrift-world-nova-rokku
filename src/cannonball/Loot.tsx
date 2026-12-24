@@ -3,7 +3,6 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
-import { course } from './course'
 import { useModel } from './models'
 import type { Loot as Fling, Run } from './run'
 import { carSize, cutFrozen, roadPoint, type RoadFrame } from './types'
@@ -82,7 +81,7 @@ export function Loot({ run }: { run: Run }) {
         const s = piece.s + (view.s - 0.6 - piece.s) * k
         const x = piece.x + (view.x + piece.side * (1 - k) - piece.x) * k
         const up = piece.up + (1.25 - piece.up) * k + Math.sin(Math.PI * k) * 1.6
-        roadPoint(course, s, x, up, frame, a)
+        roadPoint(run.course, s, x, up, frame, a)
         position.set(a.x, a.y, a.z)
         euler.set(piece.age * piece.spin, frame.yaw + piece.age * piece.spin * 0.7, 0)
         quaternion.setFromEuler(euler)

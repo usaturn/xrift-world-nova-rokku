@@ -76,6 +76,8 @@ export const chats = {
   tunnelOut: { who: leon, lines: ['電波が戻った。手配も少し薄れたぞ'], once: true },
   convoy: { who: destruct, lines: ['紅蓮の輸送車だ。張り付いて吸い尽くせ'], once: true },
   // Entering the sections of the phase 8 route (the branch boards announce the exits, the log does not)
+  gateOpen: { who: miroir, lines: ['正門が開いたわ。サンライズストリートへ！　国境警備隊に気をつけて'], once: true },
+  gateReturn: { who: miroir, lines: ['公宮スタジアムを抜けたわね。本線に合流して、空港へ！'], once: true },
   trunk: { who: miroir, lines: ['正門は閉じている。幹線道へ回りなさい'], once: true },
   temple: { who: leon, lines: ['沖の浮島が光ってる。見とれるなよ'], once: true },
   undersea: { who: leon, lines: ['館山港の下へ潜る。海底トンネルだ'], once: true },

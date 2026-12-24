@@ -2,7 +2,7 @@ import { jobIds, type Job } from './jobs.ts'
 import type { Result, RunView } from './types'
 import { playerName } from '../harpo/scores.ts'
 
-export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA', 'ALL IN RTA', 'REVERSE RTA'] as const
+export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA', 'ALL IN RTA', 'REVERSE RTA', 'TRUE END RTA'] as const
 export type Division = typeof divisions[number]
 export type Times = { total: number; gates: number[]; sectors: number[] }
 export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
@@ -19,7 +19,7 @@ export const military = { name: '軍用オリーブ', color: '#93a569' }
 paints.push(military)
 export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金'] as const
 export type Title = typeof titles[number]
-export const styles = { normal: '通常走行', duel: '決戦　鳴雷', reverse: '追う者　鳴雷' }
+export const styles = { normal: '通常走行', duel: '決戦　鳴雷', reverse: '追う者　鳴雷', fessler: '公国正門ルート' }
 export type Setup = {
   style: keyof typeof styles
   job?: Job
@@ -35,6 +35,14 @@ export type Profile = {
   best: Partial<Record<Division, Times>>
 }
 export const freshProfile = (): Profile => ({ best: {}, high: 0, titles: [], jobs: [] })
+
+export function availableStyles(profile: Profile) {
+  const choices: Setup['style'][] = ['normal']
+  if (profile.high >= thresholds.S) choices.push('duel')
+  if (profile.titles.includes('雷鳴を超えし者')) choices.push('reverse')
+  if (profile.high >= thresholds.NEURO && jobIds.every(id => profile.jobs.includes(id))) choices.push('fessler')
+  return choices
+}
 
 export type Attempt = {
   times: Times
@@ -73,6 +81,7 @@ export function trial(profile: Profile, now: () => number) {
       if (!damaged && !view.damage) qualified.push('PERFECT')
       if (result.earned - result.bonus >= 100) qualified.push('1P RTA')
       if (result.earned >= thresholds.NEURO) qualified.push('NEURO RTA')
+      if (result.ending === 'true') qualified.push('TRUE END RTA')
       if (result.duel === 'escaped') qualified.push('NARUKAMI RTA')
       if (result.titles?.includes('一攫千金')) qualified.push('ALL IN RTA')
       return { times: { total, gates, sectors }, previous, divisions: qualified }

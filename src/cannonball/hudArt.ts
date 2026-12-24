@@ -1477,6 +1477,7 @@ const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, qui
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
 function ending(view: RunView, course: Course): [string, string, string] {
   const reason = (view.result?.reason ?? view.phase) as Ending
+  if (view.result?.ending === 'true') return ['TRUE END', 'もうひとつの夜　／　公国正門ルート制覇', gold]
   if (view.result?.ending === 'escape') return ['KAZE', '雷より速い奴がいるとはな。今夜からお前が、カゼだ', gold]
   if (view.chase && reason === 'goal') return ['AX5 確保', '任務完了', green]
   if (view.chase && reason === 'timeup') return ['逃走を許した', '滑走路に到達', red]
@@ -2022,7 +2023,7 @@ export function paintCut(c: Pen, B: Box, view: RunView, course: Course, t: numbe
   if (!cut || !data) return
   const { w, h, kind } = B
   const d = data.from + (data.to - data.from) * cutSlide(cut)
-  const caption = '── ' + data.place + 'まで ' + captionDistance(course.mapDistance(data.at) - d) + ' ──'
+  const caption = course.fessler && data.at === data.s ? '── ' + data.place + ' ──' : '── ' + data.place + 'まで ' + captionDistance(course.mapDistance(data.at) - d) + ' ──'
   const after = course.sectionAt(data.s)
   const accent = after.look?.accent ?? cyan
   const en = (x: number, y: number, size: number, max: number) => {

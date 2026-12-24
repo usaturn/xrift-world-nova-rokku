@@ -63,7 +63,7 @@ function underpass() {
   })
 }
 
-function nameplate(duel: boolean, ending?: string) {
+function nameplate(duel: boolean, ending?: string, finale = false) {
   const canvas = document.createElement('canvas')
   canvas.width = 1152
   canvas.height = 240
@@ -72,13 +72,13 @@ function nameplate(duel: boolean, ending?: string) {
   pen.fillStyle = '#ffb52c'
   for (let i = 0; i < 3; i++) pen.fillRect(i * 21, 12, 13, 29)
   pen.font = 'bold 30px sans-serif'
-  pen.fillText(ending ? 'アフター・ピリオド   /   滑走路より' : 'N◎VA軍   /   試作高速装甲車', 80, 39)
+  pen.fillText(finale ? 'ミロワール   /   公国からの通信' : ending ? 'アフター・ピリオド   /   滑走路より' : 'N◎VA軍   /   試作高速装甲車', 80, 39)
   pen.font = '900 132px sans-serif'
   pen.fillStyle = '#ffffff'
   pen.strokeStyle = '#ffffff'
   pen.lineWidth = 3
-  pen.fillText(ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
-  pen.strokeText(ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
+  pen.fillText(finale ? 'TRUE END' : ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
+  pen.strokeText(finale ? 'TRUE END' : ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
   pen.fillStyle = '#ffb52c'
   pen.font = 'bold 42px sans-serif'
   pen.fillText(ending ?? (duel ? '鳴雷' : darkTumbler), 4, 222, 1080)
@@ -167,14 +167,14 @@ function rollingCar({ geometry, material }: Model) {
 const cargoModel = ['cargo']
 
 // The jet and AX5 are already in memory for the airfield. Shoot the rendezvous from a tracking camera.
-function pickup(car: Model, cargo: PropModel) {
+function pickup(car: Model, cargo: PropModel, finale: boolean) {
   const scene = new T.Scene()
-  scene.background = new T.Color('#392342')
-  scene.fog = new T.FogExp2('#e3776b', 0.011)
+  scene.background = new T.Color(finale ? '#144a72' : '#392342')
+  scene.fog = new T.FogExp2(finale ? '#ffd494' : '#e3776b', 0.011)
   const camera = new T.PerspectiveCamera(48, 1, 0.05, 240)
   const target = new T.WebGLRenderTarget()
   const quad = new T.PlaneGeometry(2, 2)
-  const title = nameplate(false, '雷より速い奴がいるとはな。今夜からお前が、カゼだ')
+  const title = nameplate(false, finale ? '正門は開けておくわ。次は、夜明けの街を走りましょう。' : '雷より速い奴がいるとはな。今夜からお前が、カゼだ', finale)
   const screen = new T.Mesh(quad, composite(target.texture, title))
   screen.frustumCulled = false
   screen.renderOrder = 1250
@@ -227,7 +227,8 @@ function pickup(car: Model, cargo: PropModel) {
       ax5.position.set(0, Math.max(0, (boarding * 22 - 11) * 0.22), 0.5 - boarding * 22)
       ax5.visible = boarding < 0.97
       lights.position.z = (time * 370) % 10
-      camera.position.set(5 + 16 * time, 1.65 + 6 * time, 6 - 16 * time)
+      if (finale) camera.position.set(-9 - time * 21, 18 - time * 14, -15 + time * 58)
+      else camera.position.set(5 + 16 * time, 1.65 + 6 * time, 6 - 16 * time)
       camera.lookAt(0, 1.6 + 12 * climb, ax5.position.z - 5 - 32 * climb)
       renderShot(gl, target, scene, camera)
     },
@@ -364,9 +365,9 @@ export function TumblerIntro({ run }: { run: Run }) {
   }, [])
   useFrame(({ gl }) => {
     if (!anchor.current) return
-    if (run.view.result?.ending === 'escape' && run.ended < 6 && cargo) {
+    if (run.view.result?.ending && run.ended < 6 && cargo) {
       if (!shot.current) {
-        shot.current = pickup(ax5, cargo)
+        shot.current = pickup(ax5, cargo, run.view.result.ending === 'true')
         anchor.current.add(shot.current.screen)
       }
       shot.current.draw(gl, run.ended / 6)

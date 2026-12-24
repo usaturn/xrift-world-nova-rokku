@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as T from 'three'
-import { course } from './course'
 import { gangLooks, gangModel, glowTexture, skinLooks, trafficModel, useModel } from './models'
 import type { Run, Vehicle } from './run'
 import { carSize, roadPoint, type CarKind, type RoadFrame } from './types'
@@ -154,7 +153,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         const mesh = meshes.current[fleet]
         if (!mesh) continue
         // Tankers climb the plant link road over the main road (lift)
-        roadPoint(course, car.s, car.x, car.lift ?? 0, frame, point)
+        roadPoint(run.course, car.s, car.x, car.lift ?? 0, frame, point)
         position.set(point.x, point.y, point.z)
         quaternion.setFromAxisAngle(up, frame.yaw - car.yaw)
         scale.setScalar(1)
