@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openCareer } from '../src/cannonball/careerStorage.ts'
 import { jobIds } from '../src/cannonball/jobs.ts'
-import { baseSetup, freshProfile, selectJob, selectStyle, settle, thresholds } from '../src/cannonball/records.ts'
+import { baseSetup, freshProfile, readProfile, selectJob, selectStyle, settle, thresholds } from '../src/cannonball/records.ts'
 
 function memory(value) {
   return {
@@ -105,4 +105,36 @@ test('switching drives keeps compatible orders and accepting one from pursuit se
   assert.deepEqual(selectStyle(profile, army, 'duel'), army)
   assert.deepEqual(selectStyle(profile, army, 'normal'), { ...setup, job: undefined })
   assert.deepEqual(selectJob(profile, army), { ...duel, job: undefined })
+})
+
+test('a first zero-copper settlement unlocks the menu for this player across visits only', async () => {
+  const player = memory(), shared = memory()
+  let local
+  const first = openCareer(player, shared, entry.id, 1, profile => { local = profile })
+  assert.equal(local.played, false)
+  await first.record({ earned: 0 }, [])
+  assert.equal(local.played, true)
+  first.close()
+
+  const returning = openCareer(player, shared, entry.id, 1, profile => { local = profile })
+  let other
+  const newcomer = openCareer(memory(), shared, 'another player', 1, profile => { other = profile })
+  await Promise.resolve()
+  assert.equal(local.played, true)
+  assert.equal(other.played, false)
+  returning.close()
+  newcomer.close()
+})
+
+test('legacy settlements include complete zero-copper saves but exclude empty and corrupt records', () => {
+  function legacy(result) {
+    const { played, ...old } = settle(freshProfile(), result)
+    return old
+  }
+  const zero = legacy({ earned: 0 })
+  assert.ok(readProfile(zero, 1).played)
+  assert.ok(readProfile(legacy(race(9600, 3900)), 1).played)
+  assert.equal(readProfile(freshProfile(), 1).played, false)
+  assert.equal(readProfile({}, 1).played, false)
+  assert.equal(readProfile({ ...zero, best: { 'ANY%': { total: -1 } } }, 1).played, false)
 })

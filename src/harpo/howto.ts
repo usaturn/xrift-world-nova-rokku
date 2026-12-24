@@ -29,7 +29,7 @@ const font = (size: number) => `bold ${size}px ${face}`
  * START glow (Launcher.tsx) all read these, so a drawn button and its click target cannot drift apart.
  * On phones only the strip x 500..1100 is in view.
  */
-export function posterLayout(portrait: boolean, kaze: boolean) {
+export function posterLayout(portrait: boolean, showMenu: boolean) {
   const base = portrait
     ? {
         shop: null,
@@ -55,7 +55,7 @@ export function posterLayout(portrait: boolean, kaze: boolean) {
         history: { x: 1130, y: 560, w: 426, h: 228 },
         wallet: { x: 60, y: 552, w: 770, h: 56 },
       }
-  if (!kaze) return { ...base, menu: undefined }
+  if (!showMenu) return { ...base, menu: undefined }
 
   // KAZE has dedicated controls. Keep both choices directly above START, even on narrow screens.
   const route = { x: 500, y: 260, w: 600, h: 44 }

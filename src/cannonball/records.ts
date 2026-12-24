@@ -28,12 +28,13 @@ export type Setup = {
 export const baseSetup: Setup = { paint: 0, remix: false, style: 'normal' }
 
 export type Profile = {
+  played: boolean
   jobs: Job[]
   titles: Title[]
   high: number
   best: Partial<Record<Division, Times>>
 }
-export const freshProfile = (): Profile => ({ best: {}, high: 0, titles: [], jobs: [] })
+export const freshProfile = (): Profile => ({ played: false, best: {}, high: 0, titles: [], jobs: [] })
 
 export function availableStyles(profile: Profile) {
   const choices: Setup['style'][] = ['normal']
@@ -117,11 +118,12 @@ export function mergeProfiles(a: Profile, b: Profile): Profile {
   }
   const titles = [...new Set([...a.titles, ...b.titles])]
   const jobs = [...new Set([...a.jobs, ...b.jobs])]
-  return { best, titles, jobs, high: Math.max(a.high, b.high) }
+  return { played: a.played || b.played, best, titles, jobs, high: Math.max(a.high, b.high) }
 }
 
 export function settle(profile: Profile, result: Result): Profile {
   const earned = freshProfile()
+  earned.played = true
   earned.high = result.earned
   if (result.completed) earned.jobs.push(result.completed)
   if (result.titles) earned.titles = result.titles
@@ -144,6 +146,12 @@ export function readProfile(raw: unknown, gateCount: number): Profile {
     if (!time.gates.every((v, i) => validTime(v) && v > (time.gates[i - 1] ?? 0) && v < time.total)) continue
     profile.best[key] = { total: time.total, gates: time.gates, sectors: time.sectors }
   }
+  // Older clients saved only at settlement. Even a run with no earnings or awards left a complete profile.
+  const zeroRun = data?.high === 0 && Array.isArray(data.jobs) && data.jobs.length === 0 &&
+    Array.isArray(data.titles) && data.titles.length === 0 && data.best !== null &&
+    typeof data.best === 'object' && !Array.isArray(data.best) && Object.keys(data.best).length === 0
+  const progress = profile.high > 0 || profile.jobs.length > 0 || profile.titles.length > 0 || Object.keys(profile.best).length > 0
+  profile.played = data?.played === true || (data?.played === undefined && (progress || zeroRun))
   return profile
 }
 

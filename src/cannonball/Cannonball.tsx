@@ -183,7 +183,8 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
       finished.current = true
       if (import.meta.env.DEV) console.debug('cannonball finish', earned)
       leaveSeat()
-      if (report && run.view.result) report(run.view.result, retry)
+      // Leaving before GO returns to the cabinet without recording a first drive.
+      if (report && run.view.result && run.view.countdown === 0) report(run.view.result, retry)
       else finish(earned)
     },
     [finish, leaveSeat, report, run],

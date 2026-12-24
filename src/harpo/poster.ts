@@ -7,7 +7,7 @@ import { plate, surface, text, type Pen } from '../stream/art'
 import type { Game } from './Harpo'
 import type { Score } from './scores'
 import { coins } from './wallet'
-import { menuTitles, paintSelector, posterLayout, type Picture, type Rect } from './howto'
+import { menuTitles, paintSelector, type posterLayout, type Picture, type Rect } from './howto'
 import { shop, type Theme } from './theme'
 
 function modeLine(game: Game, mode: StarMode) {
@@ -161,6 +161,7 @@ export function paintPoster(
   rows: Score[],
   bank: number,
   portrait: boolean,
+  L: ReturnType<typeof posterLayout>,
   mode: StarMode,
   games: readonly Game[],
   arts: readonly (Picture | undefined)[],
@@ -169,7 +170,6 @@ export function paintPoster(
   high: number,
 ) {
   const theme = game.theme
-  const L = posterLayout(portrait, game.id === 'cannonball')
   const c = surface(1600, 880)
   c.drawImage(art, 0, 0, 1600, 880)
   if (portrait) {

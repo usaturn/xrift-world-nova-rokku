@@ -133,13 +133,15 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
   useMemo(() => {
     for (const texture of textures) texture.colorSpace = SRGBColorSpace
   }, [textures])
+  const { setup, profile } = career
+  const kaze = game.id === 'cannonball'
+  const showMenu = kaze && profile.played
+  const layout = useMemo(() => posterLayout(portrait, showMenu), [portrait, showMenu])
   const [menu, setMenu] = useState<MenuPage | null>(null)
-  const layout = useMemo(() => posterLayout(portrait, game.id === 'cannonball'), [portrait, game.id])
   // null: the poster with START. A number: the how-to page on show.
   const [page, setPage] = useState<number | null>(null)
   const guide = useMemo(() => layoutGuide(game.guide, portrait), [game, portrait])
   const shown = page === null ? null : Math.min(page, guide.pages.length - 1)
-  const { setup, profile } = career
   const map = useMemo(() => {
     const canvas =
       shown === null
@@ -150,6 +152,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
             scores,
             bank,
             portrait,
+            layout,
             mode,
             games,
             games.map((entry) => textures[urls.indexOf(baseUrl + entry.art)]?.image as Picture | undefined),
@@ -164,7 +167,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile.high])
+  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile.high])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])
@@ -356,12 +359,14 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
           <meshBasicMaterial vertexColors toneMapped={false} />
         </mesh>
         <Bulbs points={pillar} color={leds} size={ledSize} />
-        {menu ? (
+        {menu && layout.menu ? (
           <TimeBoard page={menu} portrait={portrait} career={career} close={closeMenu} />
         ) : <group>
+          {shown === null && kaze && (
+            <Hotspot id="harpo-start" rect={layout.start} label={game.title + ' を開始'} act={begin} />
+          )}
           {shown === null && layout.menu && (
             <group>
-              <Hotspot id="harpo-start" rect={layout.start} label={game.title + ' を開始'} act={begin} />
               {menuPages.map((key) => (
                 <Hotspot
                   key={key}
@@ -378,7 +383,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
             </group>
           )}
           <group ref={poster}>
-            {shown === null && layout.menu ? surfaceMesh : shown === null ? (
+            {shown === null && kaze ? surfaceMesh : shown === null ? (
               <Interactable id="harpo-start" onInteract={begin} interactionText={game.title + ' を開始'}>
                 {surfaceMesh}
               </Interactable>
