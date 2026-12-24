@@ -3,6 +3,9 @@ import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
 import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
+import { useCareer } from '../cannonball/useCareer'
+import type { Profile } from '../cannonball/records'
+import type { Result } from '../cannonball/types'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
 import { Cannonball } from '../cannonball/Cannonball'
@@ -20,6 +23,8 @@ export type PlayProps = {
   sound: boolean
   mode: StarMode
   stock?: number
+  profile?: Profile
+  report?: (result: Result, retry: boolean) => void
   finish: (earned: number, stock?: number) => void
 }
 
@@ -112,7 +117,8 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const game = games[selected]
   // The poster and START use the same mode. Changes to the stars only affect the next run.
   const mode = (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
-  const [run, play] = useState<{ mode: StarMode } | null>(null)
+  const career = useCareer()
+  const [run, play] = useState<{ mode: StarMode; attempt?: number } | null>(null)
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
@@ -132,6 +138,13 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     const timer = setTimeout(() => play((current) => current ?? { mode: preview.mode }), 1500)
     return () => clearTimeout(timer)
   }, [preview, choice])
+  function report(result: Result, retry: boolean) {
+    career.record(result)
+    if (!retry || !run) return finish(result.earned)
+    setBank((value) => value + result.earned)
+    record(result.earned, run.mode === 'invincible')
+    play({ ...run, attempt: (run.attempt ?? 0) + 1 })
+  }
   function finish(earned: number, remaining?: number) {
     if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
     setBank((value) => value + earned)
@@ -147,9 +160,10 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
       <group>
         <Marquee theme={game.theme} playing={!!run && !game.away} z={harpoZ} />
         {run ? (
-          <game.Play mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
+          <game.Play key={run.attempt ?? 0} profile={career.profile} report={report} mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
         ) : (
           <Launcher
+            career={career}
             games={games}
             index={selected}
             choose={select}

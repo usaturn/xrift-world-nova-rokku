@@ -1,3 +1,4 @@
+import { delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
 //   the AR layer (nav, comms, route map, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
@@ -1511,7 +1512,7 @@ const backKeys: Record<Layout, [key: string, alt: string]> = {
 function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView, t: number, size = 26, maxW = Infinity) {
   const [key, alt] = backKeys[kind]
   const rest = 'で店頭に戻る'
-  const note = '／' + alt + 'でも可'
+  const note = '／ 前進＋' + alt + ' で再挑戦'
   setFont(c, size * 0.78)
   const kw = c.measureText(key).width + size * 0.9
   setFont(c, size)
@@ -1556,9 +1557,36 @@ function unlockNotice(c: Pen, x: number, y: number, w: number, track: string, a:
   c.restore()
 }
 
+function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
+  const { times, previous } = race
+  const w = Math.min(B.w * (B.kind === 'landscape' ? 0.55 : 0.94), 900)
+  const h = Math.min(B.kind === 'portrait' ? B.h * 0.65 : B.h * 0.93, 720)
+  const x = (B.w - w) / 2
+  const y = B.kind === 'portrait' ? B.top : (B.h - h) / 2
+  frame(c, x, y, w, h, cyan, 18, '#020c18f8')
+  const row = h / 14
+  const mid = B.w / 2
+  const { total } = times
+  const pb = previous?.total
+  shine(c, raceTime(total) + (!pb || total < pb ? '   NEW BEST' : '   ' + delta(total - pb) + ' 秒'), mid, y + row, row * 0.8, cyan, 'center', w * 0.94)
+  write(c, race.divisions.join('   /   '), mid, y + row * 2, row * 0.48, gold, 'center', w * 0.94)
+  const line = (labels: string[], n: number, color: string) => {
+    labels.forEach((label, i) => write(c, label, x + w * (0.125 + 0.25 * i), y + n * row, row * 0.51, color, 'center', w * 0.234))
+  }
+  line(['区間', '今回', '自己ベスト', '差（秒）'], 3.3, steel)
+  times.sectors.forEach((ms, i) => {
+    const best = previous?.sectors[i]
+    line([i === times.gates.length ? 'GOAL' : 'DAK ' + (i + 1), raceTime(ms), raceTime(best ?? ms), best ? delta(ms - best) : '初回'],
+      4.4 + i, best && ms > best ? white : green)
+  })
+  write(c, '◀ 左操作で精算へ', mid, y + row * 11.6, row * 0.5, amber, 'center')
+  backPrompt(c, mid, y + row * 13, B.kind, view, t, row * 0.55, w - 20)
+}
+
 function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
   const a = t - memo.phaseAt
   const r = view.result
+  if (r?.race && r.details) return splits(c, B, r.race, view, t)
   const reason = (r?.reason ?? view.phase) as Ending
   const [title, sub, color] = ending(view, course)
   const { w, h } = B
@@ -1588,7 +1616,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
   spaced(c, 5)
-  write(c, sub, w / 2, y + 128, 17, white, 'center', pw - 60)
+  write(c, r?.race ? raceTime(r.race.times.total) + '　右操作で区間タイム ▶' : sub, w / 2, y + 128, 17, white, 'center', pw - 60)
   c.letterSpacing = '0px'
   if (reason === 'wrecked') flatline(c, x + 40, y + 160, pw - 80, a)
 
@@ -1884,6 +1912,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   if (ended(view.phase)) {
     const r = view.result
     const [title, , color] = ending(view, course)
+    if (r?.race && r.details) return splits(c, B, r.race, view, t)
+    if (r?.race) write(c, raceTime(r.race.times.total) + '　右操作で区間タイム ▶', (w - 320) / 2, 26, 22, cyan, 'center', w - 380)
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)

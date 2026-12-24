@@ -2,6 +2,7 @@
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
+import { trial, freshProfile, type Profile } from './records'
 import { marks } from './course'
 import { armyRewards, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
@@ -84,6 +85,8 @@ export type Cue =
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
 
 export type RunOptions = {
+  profile?: Profile
+  now?: () => number
   random?: () => number
   /** Development: start the race at this distance instead of the garage, with 45 s on the clock */
   from?: number
@@ -573,6 +576,7 @@ export function createRun(
   options: RunOptions = {},
 ): Run {
   complete(course)
+  const timer = trial(options.profile ?? freshProfile(), options.now ?? (() => performance.now()))
   const random = options.random ?? Math.random
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
@@ -1478,6 +1482,7 @@ export function createRun(
   // --- the player's car -------------------------------------------------------
 
   function hurt(amount: number, crash: boolean, text?: string) {
+    if (amount > 0) timer.hurt()
     view.damage = Math.min(invincible ? 0.95 : 1, view.damage + amount * tuning.damageScale)
     run.car.shake = Math.max(run.car.shake, crash ? 1 : 0.5)
     if (crash) {
@@ -3447,6 +3452,7 @@ export function createRun(
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
     }
     if (reason === 'goal') {
+      if (options.from === undefined) view.result.race = timer.finish(view, view.result)
       popup('bonus', 'XYZ', goalCaption(course))
       chatter('goal')
     }
@@ -3529,7 +3535,7 @@ export function createRun(
         chatter('dakClose')
       }
       view.clock += checkpoint.bonus
-      popup('checkpoint', `+${checkpoint.bonus} EXTEND`, 'DAK')
+      popup('checkpoint', `DAK ${view.next + 1}  +${checkpoint.bonus}s`, timer.gate())
       const held = view.cash - view.sent
       if (held > 0) {
         const repair = dakRepairFor(held, view.damage)
@@ -3726,6 +3732,7 @@ export function createRun(
       if (controls.forward > 0.3 && view.countdown > 0.6) earlyThrottle = true
       if (view.countdown <= 0) {
         view.phase = 'race'
+        timer.go()
         popup('section', view.section.name, view.section.caption)
         // A start inside a section (?cannonball=<section>) hears its line here: progress() only speaks on a change.
         const line = sectionLines[view.section.id]
@@ -3740,7 +3747,10 @@ export function createRun(
         }
       } else if (Math.ceil(view.countdown) < before) emit('count')
     }
-    if (run.ended >= 0) run.ended += dt
+    if (run.ended >= 0) {
+      run.ended += dt
+      if (view.result?.race && run.ended > 1 && Math.abs(controls.right) > 0.55) view.result.details = controls.right > 0
+    }
     drive(dt, controls)
     if (view.phase === 'race') {
       populate(dt)

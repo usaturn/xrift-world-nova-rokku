@@ -1,0 +1,56 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CanvasTexture, SRGBColorSpace } from 'three'
+import type { Career } from '../cannonball/useCareer'
+import { divisions, formatTime } from '../cannonball/records'
+import { aqua, ice, ink, mist, plate, rose, surface, text } from '../stream/art'
+import { metre, posterSize, type Rect } from './howto'
+import { Hotspot } from './Hotspot'
+
+type Button = { id: string; label: string; rect: Rect; act: () => void }
+
+export function TimeBoard({ career, close }: { career: Career; close: () => void }) {
+  const [index, select] = useState(0)
+  const category = divisions[index]
+  const buttons: Button[] = [
+    { id: 'prev', label: '◀', rect: { x: 500, y: 135, w: 94, h: 88 }, act: () => select((index + divisions.length - 1) % divisions.length) },
+    { id: 'next', label: '▶', rect: { x: 1006, y: 135, w: 94, h: 88 }, act: () => select((index + 1) % divisions.length) },
+    { id: 'close', label: '店頭に戻る', rect: { x: 510, y: 747, w: 580, h: 89 }, act: close },
+  ]
+  const texture = useMemo(() => {
+    const c = surface(posterSize.width, posterSize.height)
+    plate(c, 0, 0, 1600, 880, ink)
+    for (let i = 0; i < 12; i++) {
+      plate(c, 40 + 30 * i, 0, 10, 880, '#103344')
+      plate(c, 1220 + 30 * i, 0, 10, 880, '#321431')
+    }
+    text(c, 'KAZE   /   TIME ATTACK', 800, 78, 48, aqua, 580, true)
+    text(c, category, 800, 178, 48, ice, 380, true)
+    const best = career.profile.best[category]
+    text(c, '自己ベスト　' + (best ? formatTime(best.total) : '—'), 800, 283, 34, rose, 580, true)
+    const rows = career.board.filter((r) => r.category === category)
+    for (let i = 0; i < 5; i++) {
+      const r = rows[i]
+      const y = 364 + 60 * i
+      plate(c, 510, y - 27, 580, 53, i ? '#122438' : '#214956', 8)
+      text(c, '0' + (i + 1), 528, y, 29, aqua)
+      text(c, r?.name ?? '—', 609, y, 29, ice, 257)
+      if (r) text(c, formatTime(r.ms), 887, y, 32, ice, 182)
+    }
+    text(c, career.status, 800, 685, 26, mist, 580, true)
+    for (const { label, rect: { x, y, w, h } } of buttons) {
+      plate(c, x, y, w, h, aqua, 8)
+      text(c, label, x + w / 2, y + h / 2, 36, ink, w - 12, true)
+    }
+    const map = new CanvasTexture(c.canvas)
+    map.colorSpace = SRGBColorSpace
+    return map
+  }, [category, career.board, career.profile, career.status])
+  useEffect(() => () => texture.dispose(), [texture])
+  return <group position-z={0.04}>
+    <mesh>
+      <planeGeometry args={[posterSize.width * metre, posterSize.height * metre]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+    {buttons.map(({ id, ...button }) => <Hotspot key={id} id={'kaze-' + id} {...button} />)}
+  </group>
+}

@@ -15,6 +15,7 @@ import {
   metre,
   paintGuide,
   posterSize,
+  posterLayout,
   selectorLayout,
   startButton,
   type Picture,
@@ -23,6 +24,9 @@ import {
 import { useBlips } from './blips'
 import { logoShader, logoUniforms, posterShader, posterUniforms, themePoster, type LogoUniforms, type PosterUniforms } from './posterFx'
 import { Bulbs, type Lamp } from './Bulbs'
+import { Hotspot } from './Hotspot'
+import { TimeBoard } from './TimeBoard'
+import type { Career } from '../cannonball/useCareer'
 import { Stage } from './Stage'
 import { clockNow, swapClock, type Theme } from './theme'
 import type { Score } from './scores'
@@ -79,29 +83,6 @@ function ledColors(theme: Theme) {
   }
 }
 
-// Development: &hotspots tints the click targets so their placement can be checked.
-const showHotspots = () => import.meta.env.DEV && new URLSearchParams(window.location.search).has('hotspots')
-
-/** An invisible click target over a button painted on the poster */
-function Hotspot(props: { id: string; rect: Rect; label: string; act: () => void }) {
-  const { id, rect, label, act } = props
-  const x = (rect.x + rect.w / 2 - posterSize.width / 2) * metre
-  const y = (posterSize.height / 2 - rect.y - rect.h / 2) * metre
-  const visible = showHotspots()
-  return (
-    <Interactable id={id} onInteract={act} interactionText={label}>
-      <mesh position={[x, y, 0.018]}>
-        <planeGeometry args={[rect.w * metre, rect.h * metre]} />
-        {visible ? (
-          <meshBasicMaterial color="#ff00ff" transparent opacity={0.35} depthWrite={false} />
-        ) : (
-          <meshBasicMaterial colorWrite={false} depthWrite={false} />
-        )}
-      </mesh>
-    </Interactable>
-  )
-}
-
 /** The logo's plane: the box from howto.ts, fitted to the image's proportions (contain) */
 function logoPlane(box: Rect, aspect: number) {
   const fit = box.w / box.h > aspect ? { w: box.h * aspect, h: box.h } : { w: box.w, h: box.w / aspect }
@@ -119,6 +100,7 @@ const swipe = 0.3
 const ignore = () => {}
 
 type Props = {
+  career: Career
   games: readonly Game[]
   index: number
   choose: (index: number) => void
@@ -130,7 +112,7 @@ type Props = {
   z: number
 }
 
-export function Launcher({ games, index, choose, mode, scores, bank, sound, start, z }: Props) {
+export function Launcher({ career, games, index, choose, mode, scores, bank, sound, start, z }: Props) {
   const game = games[index]
   const theme = game.theme
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)
@@ -152,6 +134,7 @@ export function Launcher({ games, index, choose, mode, scores, bank, sound, star
     for (const texture of textures) texture.colorSpace = SRGBColorSpace
   }, [textures])
   // null: the poster with START. A number: the how-to page on show.
+  const [times, setTimes] = useState(false)
   const [page, setPage] = useState<number | null>(null)
   const guide = useMemo(() => layoutGuide(game.guide, portrait), [game, portrait])
   const shown = page === null ? null : Math.min(page, guide.pages.length - 1)
@@ -363,6 +346,11 @@ export function Launcher({ games, index, choose, mode, scores, bank, sound, star
           <meshBasicMaterial vertexColors toneMapped={false} />
         </mesh>
         <Bulbs points={pillar} color={leds} size={ledSize} />
+        {times ? <TimeBoard career={career} close={() => setTimes(false)} /> : <>
+        {shown === null && game.id === 'cannonball' && (
+          <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="部門別ランキング"
+            act={() => { career.refresh(); setTimes(true) }} />
+        )}
         <group ref={poster}>
           {shown === null ? (
             <Interactable id="harpo-start" onInteract={begin} interactionText={game.title + ' を開始'}>
@@ -444,6 +432,7 @@ export function Launcher({ games, index, choose, mode, scores, bank, sound, star
             ))}
           </group>
         )}
+        </>}
       </group>
       <Stage theme={theme} z={z} />
     </group>

@@ -44,11 +44,11 @@ function rimmed(c: Pen, r: Rect, fill: string, edge: string, width = 3, radius =
 }
 
 /** The small play history: a header and the latest `count` runs */
-function board(c: Pen, rows: Score[], r: Rect, count: number, theme: Theme) {
+function board(c: Pen, rows: Score[], r: Rect, count: number, theme: Theme, kaze: boolean) {
   const step = r.h / (count + 1)
   rimmed(c, r, theme.ink + 'e6', theme.accent + '99', 2, 8)
   plate(c, r.x, r.y, r.w, 3, theme.accent2)
-  text(c, 'プレイ履歴', r.x + 16, r.y + step / 2, step * 0.48, theme.accent2, r.w * 0.55)
+  text(c, kaze ? '部門別ランキング ▶' : 'プレイ履歴', r.x + 16, r.y + step / 2, step * 0.48, theme.accent2, r.w * 0.55)
   text(c, '獲得点数', r.x + r.w - 70, r.y + step / 2, step * 0.38, theme.accent2, 120, true)
   if (!rows.length) {
     text(c, 'まだ記録がありません', r.x + r.w / 2, r.y + step * 1.6, step * 0.46, theme.text, r.w - 40, true)
@@ -204,6 +204,6 @@ export function paintPoster(
     text(c, 'ルール・操作', 0, h * 0.26, h * 0.2, shop.bulb, w - 26, true)
   })
   text(c, modeLine(game, mode), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2, portrait ? 28 : 34, theme.text, L.line.w, true)
-  board(c, rows, L.history, portrait ? 3 : 4, theme)
+  board(c, rows, L.history, portrait ? 3 : 4, theme, game.id === 'cannonball')
   return c.canvas
 }

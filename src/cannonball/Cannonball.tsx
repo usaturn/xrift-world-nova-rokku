@@ -83,7 +83,7 @@ function devOptions() {
   return { from: previewTumbler ? marks.base[1] + 5 : from, random, previewTumbler }
 }
 
-export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
+export function Cannonball({ bank, sound, mode, finish, profile, report }: PlayProps) {
   const camera = useThree((state) => state.camera)
   const scene = useThree((state) => state.scene)
   const gl = useThree((state) => state.gl)
@@ -96,7 +96,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
   useEffect(() => {
     cue.current = audio.cue
   }, [audio.cue])
-  const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), devOptions()))
+  const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { profile, ...devOptions() }))
   // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
   // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
   // as a PNG data URL, so the cockpit can be checked in any direction without a headset.
@@ -175,14 +175,15 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
 
   // Hand the take to the arcade exactly once. Stand up first so the arcade's teleport does not fight the seat.
   const end = useCallback(
-    (earned: number) => {
+    (earned: number, retry = false) => {
       if (finished.current) return
       finished.current = true
       if (import.meta.env.DEV) console.debug('cannonball finish', earned)
       leaveSeat()
-      finish(earned)
+      if (report && run.view.result) report(run.view.result, retry)
+      else finish(earned)
     },
-    [finish, leaveSeat],
+    [finish, leaveSeat, report, run],
   )
 
   const step = useCallback(
@@ -199,7 +200,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
       playerSync.current?.()
       trafficSync.current?.()
       audio.update(run)
-      if (run.done()) end(run.view.result?.earned ?? 0)
+      if (run.done()) end(run.view.result?.earned ?? 0, controls.current.forward > 0.55)
     },
     [run, audio, end],
   )
@@ -383,7 +384,7 @@ export function Cannonball({ bank, sound, mode, finish }: PlayProps) {
     }
     const next = run.paused
       ? '再開'
-      : { tether: 'テザー', jam: 'ジャミング', nitro: pcClick() ? 'ニトロは Shift' : 'ニトロ', skip: '店頭に戻る', none: '待機' }[view.action]
+      : { tether: 'テザー', jam: 'ジャミング', nitro: pcClick() ? 'ニトロは Shift' : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 

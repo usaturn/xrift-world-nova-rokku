@@ -1,0 +1,90 @@
+import type { Result, RunView } from './types'
+import { playerName } from '../harpo/scores.ts'
+
+export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA'] as const
+export type Division = typeof divisions[number]
+export type Times = { total: number; gates: number[]; sectors: number[] }
+export type Profile = {
+  best: Partial<Record<Division, Times>>
+}
+export const freshProfile = (): Profile => ({ best: {} })
+
+export type Attempt = {
+  times: Times
+  previous?: Times
+  divisions: Division[]
+}
+export function formatTime(ms: number) {
+  return Math.floor(ms / 60000) + ':' + ((ms % 60000) / 1000).toFixed(3).padStart(6, '0')
+}
+export function delta(ms: number) {
+  return (ms > 0 ? '+' : '') + (ms / 1000).toFixed(3)
+}
+
+// Compare gates against ONE complete run. Sector minima can come from different runs.
+export function trial(profile: Profile, now: () => number) {
+  let start = 0
+  let damaged = false
+  const gates: number[] = []
+  const previous = profile.best['ANY%']
+  const elapsed = () => Math.max(0, Math.round(now() - start))
+  return {
+    go() { start = now() },
+    hurt() { damaged = true },
+    gate() {
+      const time = elapsed()
+      const pb = previous?.gates[gates.length]
+      gates.push(time)
+      return formatTime(time) + (pb === undefined ? '' : '  PB ' + delta(time - pb) + ' 秒')
+    },
+    finish(view: RunView, result: Result): Attempt {
+      const total = elapsed()
+      const sectors = [...gates, total].map((at, i) => at - (gates[i - 1] ?? 0))
+      const qualified: Division[] = ['ANY%']
+      if (!view.mode) qualified.push('STANDARD')
+      if (!damaged && !view.damage) qualified.push('PERFECT')
+      if (result.earned - result.bonus >= 100) qualified.push('1P RTA')
+      return { times: { total, gates, sectors }, previous, divisions: qualified }
+    },
+  }
+}
+
+function improve(a: Times | undefined, b: Times): Times {
+  if (!a) return b
+  const fastest = b.total < a.total ? b : a
+  return { ...fastest, sectors: b.sectors.map((v, i) => Math.min(v, a.sectors[i] ?? v)) }
+}
+
+export function settle(profile: Profile, result: Result): Profile {
+  const best = { ...profile.best }
+  const race = result.race
+  if (race) for (const key of race.divisions) best[key] = improve(best[key], race.times)
+  return { best }
+}
+
+const validTime = (n: number) => Number.isSafeInteger(n) && n > 0
+export function readProfile(raw: unknown, gateCount: number): Profile {
+  const data = raw as Partial<Profile> | null
+  const profile = freshProfile()
+  for (const key of divisions) {
+    const time = data?.best?.[key]
+    if (!time || !validTime(time.total) || !Array.isArray(time.gates) || !Array.isArray(time.sectors)) continue
+    if (time.gates.length !== gateCount || time.sectors.length !== gateCount + 1 || !time.sectors.every(validTime)) continue
+    if (!time.gates.every((v, i) => validTime(v) && v > (time.gates[i - 1] ?? 0) && v < time.total)) continue
+    profile.best[key] = { total: time.total, gates: time.gates, sectors: time.sectors }
+  }
+  return profile
+}
+
+export type Entry = { id: string; name: string; ms: number; category: string }
+export function leaders(rows: unknown[], categories: readonly string[]): Entry[] {
+  const boards = new Map(categories.map((key) => [key, new Map<string, Entry>()]))
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const { id, name, ms, category } = row as Entry
+    const board = boards.get(category)
+    if (!board || typeof id !== 'string' || !id || id.length > 128 || typeof name !== 'string' || !validTime(ms)) continue
+    if ((board.get(id)?.ms ?? Infinity) > ms) board.set(id, { id, name: playerName(name), ms, category })
+  }
+  return [...boards.values()].flatMap((b) => [...b.values()].sort((a, b) => a.ms - b.ms || a.id.localeCompare(b.id)).slice(0, 5))
+}

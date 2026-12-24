@@ -409,6 +409,8 @@ export type NitroGain = { source: string; amount: number; age: number }
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
 export type Result = {
+  race?: import('./records').Attempt
+  details?: boolean
   /** Copper handed to finish(): sent + held kept + bonus */
   earned: number
   /** Held copper lost (half on wrecked / quit, all on busted) */

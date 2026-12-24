@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createServer } from 'vite'
+import { freshProfile, leaders, settle, trial, readProfile } from '../src/cannonball/records.ts'
+
+const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
+test.after(() => vite.close())
+const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+const input = { forward: 1, right: 0, look: null, nitro: false }
+const tick = (run, n = 1, controls = input) => {
+  for (let i = 0; i < n; i++) run.tick(0.05, controls)
+}
+function launch(options = {}, mode) {
+  const run = createRun(course, 0, mode, () => {}, { random: () => 0.4, ...options })
+  run.begin()
+  while (run.view.phase === 'countdown') tick(run)
+  return run
+}
+function cross(run, at, x = -2) {
+  for (const car of run.cars) car.active = false
+  Object.assign(run.view, { x, s: at - 1, speed: 60 })
+  for (let i = 0; i < 500 && run.view.phase === 'race'; i++) {
+    tick(run)
+    if (run.view.s >= at && !run.view.cut) break
+  }
+}
+
+test('the stopwatch includes pauses and cuts but excludes countdown, deadline extensions and the result', () => {
+  let time = 13200
+  const run = launch({ now: () => time })
+  const before = run.view.clock
+  run.togglePause()
+  time += 2300
+  tick(run, 2)
+  assert.equal(run.view.clock, before)
+  run.action()
+  for (const gate of course.checkpoints) {
+    time += 18000
+    cross(run, gate.s)
+  }
+  time += 7000
+  cross(run, course.length)
+  const race = run.view.result.race
+  const elapsed = time - 13200
+  time += 9000
+  tick(run, 3)
+  assert.equal(race.times.total, elapsed)
+  assert.equal(race.times.sectors.reduce((a, b) => a + b), elapsed)
+  assert.ok(race.times.sectors[0] > race.times.sectors[1])
+  const saved = settle(freshProfile(), run.view.result)
+  assert.deepEqual(readProfile(JSON.parse(JSON.stringify(saved)), course.checkpoints.length), saved)
+})
+
+test('a slower finish can improve a sector without replacing the fastest-run splits or restoring PERFECT after repairs', () => {
+  function attempt(profile, first, second, damaged) {
+    let clock = 0
+    const timer = trial(profile, () => clock)
+    timer.go()
+    clock += first
+    if (damaged) timer.hurt()
+    timer.gate()
+    clock += second
+    const race = timer.finish({ damage: 0 }, { earned: 120, bonus: 21 })
+    return settle(profile, { race, earned: 120 })
+  }
+  const first = attempt(freshProfile(), 8000, 9000, false)
+  const next = attempt(first, 6000, 12000, true)
+  assert.deepEqual(next.best['ANY%'].gates, first.best['ANY%'].gates)
+  assert.ok(next.best['ANY%'].sectors[0] < first.best['ANY%'].sectors[0])
+  assert.deepEqual(next.best.PERFECT, first.best.PERFECT)
+  assert.equal(next.best['1P RTA'], undefined)
+})
+
+test('shared boards reject malformed results and rank the best run of each player in each category', () => {
+  const entry = { id: 'me', name: 'A', category: 'test', ms: 1200 }
+  const rival = { ...entry, id: 'rival', ms: 1000 }
+  const faster = { ...entry, ms: 900 }
+  assert.deepEqual(leaders([null, entry, rival, faster, { ...entry, ms: -1 }], ['test']), [faster, rival])
+})
