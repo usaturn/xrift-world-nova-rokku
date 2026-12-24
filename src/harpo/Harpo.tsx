@@ -119,6 +119,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   // The poster and START use the same mode. Changes to the stars only affect the next run.
   const mode = (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
   const career = useCareer()
+  const [lastDrive, setLastDrive] = useState<Result>()
   const [run, play] = useState<{ mode: StarMode; attempt?: number } | null>(null)
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
@@ -140,6 +141,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     return () => clearTimeout(timer)
   }, [preview, choice])
   function report(result: Result, retry: boolean) {
+    setLastDrive(result)
     career.record(result)
     if (!retry || !run) return finish(result.earned)
     setBank((value) => value + result.earned)
@@ -154,6 +156,8 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     record(earned, run?.mode === 'invincible')
   }
   return {
+    lastDrive,
+    profile: career.profile,
     playing: !!run,
     away: !!run && !!game.away,
     // The marquee is the shop's: it stays lit over the street while a game runs.

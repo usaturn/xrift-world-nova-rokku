@@ -7,6 +7,7 @@ import { tracks } from './stream/tracks'
 // world is open: STREAM locks everything again when it mounts and unmounts (openVisit in
 // useStreamPlayer), so leaving and entering the world locks the tracks again. Nothing is stored.
 export const secrets = {
+  midnight: { title: '真夜中弾丸行 – Midnight Cannonball', hint: 'KAZEになれ でBランクに到達' },
   'dead-signal': { title: 'Wake Up The Dead', hint: 'DEAD SIGNAL のウェーブ 5 を突破で解放' },
   cannonball: { title: '空に捧ぐ - Live (Alt. Lyrics)', hint: `${gameName.title} で房総南国際空港に着くと解放` },
 } as const

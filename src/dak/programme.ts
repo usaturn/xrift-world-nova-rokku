@@ -7,11 +7,24 @@ export const storyCount = articles.length
 const schedule = articles.map((article, index) => ({ article, issue: index + 1 }))
 export type Page = (typeof schedule)[number]
 
+export function heistEdition(take: number): Page {
+  return {
+    issue: storyCount + 1,
+    article: {
+      image: 154, section: '事件', headline: '高速強奪の一夜',
+      title: 'ハーポの走り屋、六区に帰還！\n一夜で ' + take + ' C を持ち帰る',
+      body: '昨夜、木更タタラ街を出た一台のスポーツカーが、夜明けとともにアサクサ六区の話題をさらった。\nカッパー両替所では開店前から計数機が悲鳴を上げたという。「あのエンジンの音がしたら予備の機械を出すよ」と窓口の係員。\nハーポ・ドライブの店頭では、早くも次の記録を狙う挑戦者が順番を待っている。',
+      via: '六区通信　臨時増刊',
+    },
+  }
+}
+
 // Work from the world clock so a suspended tab can resume mid-transition.
-export function broadcastAt(seconds: number) {
+export function broadcastAt(seconds: number, extra?: Page) {
   const index = Math.floor(seconds / pageSeconds) % storyCount
-  const current = schedule[index]
-  const next = schedule[(index + 1) % storyCount]
+  const at = (i: number) => extra && i % 4 === 0 ? extra : schedule[i]
+  const current = at(index)
+  const next = at((index + 1) % storyCount)
   const elapsed = seconds % pageSeconds
   const t = Math.max(0, 1 - (pageSeconds - elapsed) / fadeSeconds)
   const fade = t * t * (3 - 2 * t)

@@ -26,4 +26,12 @@ const samples = [
   lyrics: [],
 }))
 
-export const tracks: Track[] = local.length ? local : samples
+export const tracks: Track[] = [
+  ...(local.length ? local : samples),
+  {
+    id: 'kaze-midnight', title: '真夜中弾丸行 – Midnight Cannonball', artist: 'ハーポ・ドライブ',
+    bio: 'アサクサ六区のゲームセンター。筐体の向こうから深夜のハイウェイが続く。',
+    story: '木更タタラ街から走り出すAX5のためのインストゥルメンタル。',
+    path: 'cannonball/run.mp3', lyrics: [],
+  },
+]
