@@ -18,7 +18,7 @@ export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
 export const guardRadius = 1.8
 export const guardOffset = 4.5
-export const cityCopperMultiplier = 32
+export const cityCopperMultiplier = 16
 export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '最重要手配']
 
 // ---------------------------------------------------------------------------
