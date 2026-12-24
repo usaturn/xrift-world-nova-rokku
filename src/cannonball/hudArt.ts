@@ -575,6 +575,7 @@ function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: st
   if (extend) {
     c.save()
     c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
+    if (extend.sub) shine(c, extend.sub, cx, y + size * 1.5 + 23, 19, white, 'center', 236, 6)
     shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', undefined, 14, true)
     c.restore()
   }
@@ -1098,7 +1099,10 @@ type Warning = [string, string, number]
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
   const jet = view.cars.find((car) => car.active && car.role === 'pursuit' && car.jet)?.jet
-  if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
+  if (jet?.narukami && jet.phase !== 'idle') {
+    const labels = { warning: '突進予告　スキャン妨害', firing: '突進中', cooling: '排熱中　今だ！' }
+    rows.push([labels[jet.phase], '鳴雷', 3])
+  } else if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
@@ -1344,7 +1348,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.closePath()
       c.fill()
     }
-    const label = crew ? '狂走會' : gang ? 'LIMITS' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
+    const label = crew ? '狂走會' : gang ? 'LIMITS' : car.jet?.narukami ? '鳴雷' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
     write(c, label + ' ' + Math.round(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
@@ -1469,8 +1473,9 @@ const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, qui
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
 function ending(view: RunView, course: Course): [string, string, string] {
   const reason = (view.result?.reason ?? view.phase) as Ending
+  if (view.result?.ending === 'escape') return ['KAZE', '雷より速い奴がいるとはな。今夜からお前が、カゼだ', gold]
   const e = endings[reason] ?? endings.quit
-  if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${darkTumbler}」`, e[2]]
+  if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${view.setup?.style === 'duel' ? '鳴雷' : darkTumbler}」`, e[2]]
   return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
 }
 
@@ -1611,7 +1616,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
+  write(c, r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
   const titleSize = title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
@@ -2176,7 +2181,7 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     write(c, '紅蓮 ESCORT', tagW / 2, top + 33, 34, escort, 'center', tagW - 40)
   } else if (police) {
     const on = blink(t, 2 + car.threat * 3)
-    write(c, tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
+    write(c, car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
     write(c, 'THREAT', 20, top + 46, 13, red)
     cells(c, 80, top + 38, tagW - 110, 14, car.threat, 8, on ? red : '#ff3156aa', '#ff315622')
   } else if (transport) {

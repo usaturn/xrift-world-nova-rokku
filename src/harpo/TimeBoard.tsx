@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import type { Career } from '../cannonball/useCareer'
-import { thresholds, paints, divisions, formatTime } from '../cannonball/records'
+import { styles, thresholds, paints, divisions, formatTime } from '../cannonball/records'
 import { aqua, ice, ink, mist, plate, rose, surface, text } from '../stream/art'
 import { metre, posterSize, type Rect } from './howto'
 import { Hotspot } from './Hotspot'
@@ -22,8 +22,11 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     buttons.push({ id, label, rect: { x: 510, y, w: 580, h: 75 }, act })
   }
   if (!ranking) {
+    option('style', '走行　' + styles[setup.style] + (profile.high < thresholds.S ? '　Sで決戦解放' : ' ▶'), () => {
+      if (profile.high >= thresholds.S) configure({ ...setup, style: setup.style === 'duel' ? 'normal' : 'duel' })
+    }, 157)
     option('paint', profile.high < thresholds.C ? 'C で解放　ボディカラー' : '塗装　' + paints[setup.paint].name + '  ▶', () => {
-      if (profile.high >= thresholds.C) configure({ ...setup, paint: (setup.paint + 1) % paints.length })
+      if (profile.high >= thresholds.C) configure({ ...setup, paint: (setup.paint + 1) % (paints.length - (profile.titles.includes('神殺し') ? 0 : 1)) })
     }, 250)
     option('music', profile.high < thresholds.B ? 'B で解放　走行BGM' : '♪  ' + (setup.remix ? '真夜中弾丸行' : 'IGNITION') + '  ▶', () => {
       if (profile.high >= thresholds.B) configure({ ...setup, remix: !setup.remix })
@@ -55,6 +58,7 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     text(c, career.status, 800, 685, 26, mist, 580, true)
     } else {
       text(c, 'KAZE   /   GARAGE', 800, 65, 46, ice, 580, true)
+      text(c, profile.titles.join('　'), 800, 560, 24, ice, 580, true)
       text(c, '最高精算額   ' + profile.high + ' C', 800, 122, 30, rose, 580, true)
     }
     for (const { label, rect: { x, y, w, h } } of buttons) {

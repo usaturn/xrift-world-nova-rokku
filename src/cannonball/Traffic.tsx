@@ -203,7 +203,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
             if (behind) addLamp(side * 0.56, 0.73, -2.29, 0.64, head)
             else addLamp(side * 0.48, 0.77, 1.79, 0.48, tint)
           }
-          if (car.role === 'pursuit' && car.jet && car.jet.phase !== 'idle') {
+          if (car.role === 'pursuit' && car.jet && (car.jet.phase === 'warning' || car.jet.phase === 'firing')) {
             const thrust = car.jet.phase === 'firing' ? 1.6 : 0.55
             addLamp(0, 1.24, 2.48, (1.5 + 0.15 * Math.sin(t * 26)) * thrust, flame)
           }

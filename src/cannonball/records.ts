@@ -1,7 +1,7 @@
 import type { Result, RunView } from './types'
 import { playerName } from '../harpo/scores.ts'
 
-export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA'] as const
+export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA'] as const
 export type Division = typeof divisions[number]
 export type Times = { total: number; gates: number[]; sectors: number[] }
 export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
@@ -14,17 +14,24 @@ export const paints = [
   { name: 'ローズ', color: '#ff639b' },
   { name: 'サンセット', color: '#ffaa46' },
 ]
+export const military = { name: '軍用オリーブ', color: '#93a569' }
+paints.push(military)
+export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE'] as const
+export type Title = typeof titles[number]
+export const styles = { normal: '通常走行', duel: '決戦　鳴雷' }
 export type Setup = {
+  style: keyof typeof styles
   paint: number
   remix: boolean
 }
-export const baseSetup: Setup = { paint: 0, remix: false }
+export const baseSetup: Setup = { paint: 0, remix: false, style: 'normal' }
 
 export type Profile = {
+  titles: Title[]
   high: number
   best: Partial<Record<Division, Times>>
 }
-export const freshProfile = (): Profile => ({ best: {}, high: 0 })
+export const freshProfile = (): Profile => ({ best: {}, high: 0, titles: [] })
 
 export type Attempt = {
   times: Times
@@ -62,6 +69,7 @@ export function trial(profile: Profile, now: () => number) {
       if (!damaged && !view.damage) qualified.push('PERFECT')
       if (result.earned - result.bonus >= 100) qualified.push('1P RTA')
       if (result.earned >= thresholds.NEURO) qualified.push('NEURO RTA')
+      if (result.duel === 'escaped') qualified.push('NARUKAMI RTA')
       return { times: { total, gates, sectors }, previous, divisions: qualified }
     },
   }
@@ -77,13 +85,15 @@ export function settle(profile: Profile, result: Result): Profile {
   const best = { ...profile.best }
   const race = result.race
   if (race) for (const key of race.divisions) best[key] = improve(best[key], race.times)
-  return { best, high: Math.max(profile.high, result.earned) }
+  const titles = [...new Set([...profile.titles, ...(result.titles ?? [])])]
+  return { best, titles, high: Math.max(profile.high, result.earned) }
 }
 
 const validTime = (n: number) => Number.isSafeInteger(n) && n > 0
 export function readProfile(raw: unknown, gateCount: number): Profile {
   const data = raw as Partial<Profile> | null
   const profile = freshProfile()
+  profile.titles = titles.filter((title) => Array.isArray(data?.titles) && data.titles.includes(title))
   if (data?.high && validTime(data.high)) profile.high = data.high
   for (const key of divisions) {
     const time = data?.best?.[key]

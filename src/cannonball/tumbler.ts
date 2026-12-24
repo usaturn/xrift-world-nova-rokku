@@ -24,10 +24,13 @@ export const armyRewards = {
   down: { title: 'GOD SLAYER', bonus: 150 },
 }
 
+export const narukami = { top: 380 / 3.6, cooling: 230 / 3.6, gap: 50, seconds: 2 }
+
 export function updateJet(jet: Jet, t: number, gap: number) {
   if (jet.phase === 'warning' && t >= jet.ignition) jet.phase = 'firing'
-  if (jet.phase === 'firing' && t >= jet.ignition + tumbler.burn) jet.phase = 'idle'
-  if (jet.phase === 'idle' && gap >= tumbler.launchGap && t + tumbler.warning >= jet.ignition + tumbler.interval) {
+  if (jet.phase === 'firing' && t >= jet.ignition + tumbler.burn) jet.phase = jet.narukami ? 'cooling' : 'idle'
+  if (jet.phase === 'cooling' && t >= jet.ignition + tumbler.burn + 4) jet.phase = 'idle'
+  if (jet.phase === 'idle' && gap >= (jet.narukami ? -6 : tumbler.launchGap) && t + tumbler.warning >= jet.ignition + tumbler.interval) {
     jet.phase = 'warning'
     jet.ignition = t + tumbler.warning
   }
@@ -38,6 +41,12 @@ export function updateJet(jet: Jet, t: number, gap: number) {
 export function tumblerTarget(car: Vehicle, view: RunView, lateral: number, beside: number) {
   const gap = view.s - car.s
   const side = view.x <= 0 ? 1 : -1
+  if (car.jet?.narukami && car.jammed <= 0) {
+    if (car.jet.phase === 'cooling') return { x: car.x, speed: narukami.cooling }
+    if (car.jet.phase === 'warning') return { x: view.x + lateral * 0.65, speed: Math.min(tumbler.top, view.speed + 6) }
+    // Commit to the warned lane. A late swerve lets the driver dodge the charge.
+    if (car.jet.phase === 'firing') return { x: car.goal, speed: narukami.top }
+  }
   const top = car.jammed > 0 ? tumbler.top - 15 : car.jet?.phase === 'firing' ? tumbler.jetTop : tumbler.top
   if (gap >= 30) return { x: view.x + lateral * 0.45, speed: top }
   if (gap >= 10) return { x: view.x + lateral * 0.25 + side * (beside + 0.4), speed: Math.min(top, view.speed + 12) }

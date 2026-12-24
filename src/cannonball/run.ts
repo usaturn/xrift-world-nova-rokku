@@ -4,7 +4,7 @@
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
-import { armyRewards, tumbler, tumblerTarget, updateJet } from './tumbler'
+import { armyRewards, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
@@ -574,6 +574,9 @@ export function createRun(
   const random = options.random ?? Math.random
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
+  const duel = options.setup?.style === 'duel' && (options.profile?.high ?? 0) >= thresholds.S
+  let separated = 0
+  let armor = duel
   const invincible = mode === 'invincible'
   const surge = nitroSurge(mode)
   const burnScale = nitroDuration(mode)
@@ -836,7 +839,7 @@ export function createRun(
     if (army && chat.who.side === 'hound') return null
     const last = spoken.get(key)
     if (last !== undefined && (chat.once || run.t - last < (chat.cool ?? 0))) return null
-    let who = chat.who.name
+    let who = duel && chat.who.name === darkTumbler ? '鳴雷' : chat.who.name
     let lines = chat.lines
     let bit = 0
     if (car) {
@@ -1226,6 +1229,11 @@ export function createRun(
       const phase = car.jet.phase
       car.react = Math.max(0, car.react - dt)
       if (car.react <= 0 && car.jammed <= 0) updateJet(car.jet, run.t, -dx)
+      if (car.jet.narukami) {
+        if (phase === 'warning' && car.jet.phase === 'firing') car.goal = course.laneX(laneOf(car.x))
+        if (car.jet.phase === 'cooling') car.speed = Math.min(car.speed, narukami.cooling)
+        view.blockedScan = car.jet.phase === 'warning' && car.jammed <= 0
+      }
       if (phase !== 'warning' && car.jet.phase === 'warning') emit('jet')
       const goal = tumblerTarget(car, view, run.car.lat, (car.width + player.width) / 2)
       // After a heavy impact the driver can still brake and steer, but can't accelerate yet.
@@ -1330,12 +1338,15 @@ export function createRun(
   /** Hand over only once the army car actually has a free spawn point and a slot in the pool. */
   function handOverPursuit(unit: Vehicle) {
     hush('hound')
-    chatter('reiWithdraw')
+    chatter(duel ? 'duelAlarm' : 'reiWithdraw')
     armyPending = false
     army = 'chasing'
-    unit.jet = { phase: 'idle', ignition: -Infinity }
+    unit.jet = { phase: 'idle', ignition: -Infinity, narukami: duel }
     run.tumblerIntro = 0
-    chatter('tumblerLaunch')
+    if (duel) {
+      chatter('duelWarning')
+      chatter('duelGo')
+    } else chatter('tumblerLaunch')
     view.drone = null
     view.bust = 0
     for (const car of cars) {
@@ -1357,10 +1368,15 @@ export function createRun(
     pursuers.forEach((car, slot) => (car.slot = slot))
     let escaped = false
     for (const car of cars) {
-      if (!car.active || car.role !== 'pursuit' || view.s - car.s < (car.tier === 2 ? tumbler.escape : 200)) continue
+      if (!car.active || car.role !== 'pursuit') continue
+      if (car.jet?.narukami) {
+        separated = view.s - car.s >= narukami.gap ? separated + dt : 0
+        if (separated < narukami.seconds) continue
+        view.blockedScan = false
+      } else if (view.s - car.s < (car.tier === 2 ? tumbler.escape : 200)) continue
       car.active = false
       if (car.tier === 2 || car.slot < cap || car.kind !== 'police') {
-        popup('bonus', 'ESCAPED', '追跡を振り切った')
+        popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', '追跡を振り切った')
         emit('checkpoint')
         escaped = true
       }
@@ -1377,9 +1393,10 @@ export function createRun(
     if (army) return
     const section = view.section.id
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
-    const rear = view.s - 110
+    if (duel && view.s >= marks.base[0]) armyPending = true
+    const rear = view.s - (duel && armyPending ? 35 : 110)
     // The military clearance is earned at the gate, independent of police spawn slots or later HEAT.
-    const dispatch = armyPending && !view.cut && view.s > (plantCut?.s ?? marks.base[1]) && rear > marks.base[1] + 5
+    const dispatch = armyPending && !view.cut && (duel || (view.s > (plantCut?.s ?? marks.base[1]) && rear > marks.base[1] + 5))
     const tier = dispatch ? 2 : chasing === 2 && level >= 4 ? 1 : 0
     if (dispatch || (!armyPending && chasing < cap && pursuitClock <= 0 && section !== 'kisara')) {
       let lane = laneOf(view.x)
@@ -1397,7 +1414,7 @@ export function createRun(
         car.cash = car.full = 0
         car.restless = 4 + random() * 2
         car.rank = -1000 + spawned // keep arrival order ahead of converted patrols
-        popup('warning', tiers[tier].name, tiers[tier].sub)
+        popup('warning', duel && dispatch ? '鳴雷' : tiers[tier].name, tiers[tier].sub)
         emit('warning')
         if (tier === 2) {
           handOverPursuit(car)
@@ -1449,6 +1466,17 @@ export function createRun(
 
   function takedown(car: Vehicle) {
     if (car.role === 'down') return
+    if (car.jet?.narukami && armor) {
+      armor = false
+      car.jammed = 0
+      car.react = 0.8
+      car.jet.phase = 'idle'
+      car.speed *= 0.65
+      car.threat = 0
+      view.blockedScan = false
+      popup('bonus', '鳴雷　装甲破壊', '次の一撃で撃破')
+      return
+    }
     if (view.tether?.car === car.id) release()
     const pursuit = car.kind === 'police' || car.role === 'pursuit' || car.role === 'escort'
     car.role = 'down'
@@ -1456,6 +1484,7 @@ export function createRun(
     car.threat = 0
     car.locked = false
     if (car.tier === 2) {
+      view.blockedScan = false
       army = 'down'
       hush('army')
     }
@@ -1875,7 +1904,7 @@ export function createRun(
 
   function scan(dt: number, look: number | null) {
     const gaze = look ?? 0
-    const rate = tuning.scan.rate * (view.drone ? tuning.scan.drone : 1)
+    const rate = view.blockedScan ? 0 : tuning.scan.rate * (view.drone ? tuning.scan.drone : 1)
     const current = view.target >= 0 ? cars[view.target] : null
     let best: Vehicle | null = null
     let bestScore = 0
@@ -1922,7 +1951,7 @@ export function createRun(
   function jammable() {
     if (view.phase !== 'race' || view.nitro < 0.25) return null
     for (const car of cars)
-      if (car.active && car.role === 'pursuit' && car.threat >= 0.3 && Math.hypot(car.s - view.s, car.x - view.x) <= tuning.jamRadius) return car
+      if (car.active && car.role === 'pursuit' && (car.threat >= 0.3 || (car.jet?.narukami && view.blockedScan)) && Math.hypot(car.s - view.s, car.x - view.x) <= tuning.jamRadius) return car
     return null
   }
 
@@ -2308,7 +2337,7 @@ export function createRun(
         const heat = zone(line).army ? 0.8 : 0.5
         const clear = Math.abs(view.x - openX) <= event.width / 2 - player.width / 2 + 0.3
         if (clear) {
-          if (line === marks.base[1] && view.heat >= 5 && view.stats.neuro - neuroAtPortal >= tumbler.neuro) {
+          if (!duel && line === marks.base[1] && view.heat >= 5 && view.stats.neuro - neuroAtPortal >= tumbler.neuro) {
             armyPending = true
             chatter('armyClearance')
           }
@@ -3447,6 +3476,16 @@ export function createRun(
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
     }
     if (reason === 'goal') {
+      if (duel && army) {
+        view.result.duel = army
+        const title = army === 'down' ? '神殺し' : army === 'escaped' ? '雷鳴を超えし者' : '生還者'
+        view.result.titles = [title]
+        if (army === 'escaped') {
+          view.result.ending = 'escape'
+          if (!mode) view.result.titles.push('KAZE')
+        }
+        view.result.title = view.result.titles.join(' / ')
+      }
       if (options.from === undefined) view.result.race = timer.finish(view, view.result)
       popup('bonus', 'XYZ', goalCaption(course))
       chatter('goal')

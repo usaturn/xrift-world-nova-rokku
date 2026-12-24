@@ -6,6 +6,8 @@ import { useXRift } from '@xrift/world-components'
 import * as T from 'three'
 import { glowTexture, loadedModel, type Model } from './models'
 import type { Run } from './run'
+import { useModels, type PropModel } from './Props'
+import { useBody } from './models'
 import { cockpit, darkTumbler } from './types'
 
 const cut = 0.59
@@ -61,7 +63,7 @@ function underpass() {
   })
 }
 
-function nameplate() {
+function nameplate(duel: boolean, ending?: string) {
   const canvas = document.createElement('canvas')
   canvas.width = 1152
   canvas.height = 240
@@ -70,17 +72,17 @@ function nameplate() {
   pen.fillStyle = '#ffb52c'
   for (let i = 0; i < 3; i++) pen.fillRect(i * 21, 12, 13, 29)
   pen.font = 'bold 30px sans-serif'
-  pen.fillText('N◎VA軍   /   試作高速装甲車', 80, 39)
+  pen.fillText(ending ? 'アフター・ピリオド   /   滑走路より' : 'N◎VA軍   /   試作高速装甲車', 80, 39)
   pen.font = '900 132px sans-serif'
   pen.fillStyle = '#ffffff'
   pen.strokeStyle = '#ffffff'
   pen.lineWidth = 3
-  pen.fillText('DARK TUMBLER', 0, 162, 1080)
-  pen.strokeText('DARK TUMBLER', 0, 162, 1080)
+  pen.fillText(ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
+  pen.strokeText(ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
   pen.fillStyle = '#ffb52c'
   pen.font = 'bold 42px sans-serif'
-  pen.fillText(darkTumbler, 4, 222)
-  pen.fillRect(373, 202, 707, 5)
+  pen.fillText(ending ?? (duel ? '鳴雷' : darkTumbler), 4, 222, 1080)
+  if (!ending) pen.fillRect(373, 202, 707, 5)
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   return map
@@ -162,7 +164,95 @@ function rollingCar({ geometry, material }: Model) {
   })
 }
 
-function createShot(model: Model) {
+const cargoModel = ['cargo']
+
+// The jet and AX5 are already in memory for the airfield. Shoot the rendezvous from a tracking camera.
+function pickup(car: Model, cargo: PropModel) {
+  const scene = new T.Scene()
+  scene.background = new T.Color('#392342')
+  scene.fog = new T.FogExp2('#e3776b', 0.011)
+  const camera = new T.PerspectiveCamera(48, 1, 0.05, 240)
+  const target = new T.WebGLRenderTarget()
+  const quad = new T.PlaneGeometry(2, 2)
+  const title = nameplate(false, '雷より速い奴がいるとはな。今夜からお前が、カゼだ')
+  const screen = new T.Mesh(quad, composite(target.texture, title))
+  screen.frustumCulled = false
+  screen.renderOrder = 1250
+  screen.raycast = () => {}
+  screen.scale.set(3.2, 1.8, 1)
+  const plane = new T.Group()
+  for (const part of cargo.parts) plane.add(new T.Mesh(part.geometry, part.material))
+  const ax5 = new T.Mesh(car.geometry, car.material)
+  const asphalt = new T.MeshBasicMaterial({ color: '#191725' })
+  const stripe = new T.MeshBasicMaterial({ color: '#ffd18e' })
+  const runway = new T.Mesh(quad, asphalt)
+  runway.rotation.x = -Math.PI / 2
+  runway.scale.set(85, 120, 1)
+  const lights = new T.Group()
+  for (let i = -12; i <= 12; i++) {
+    for (const x of [-12, 0, 12]) {
+      const line = new T.Mesh(quad, stripe)
+      line.rotation.x = -Math.PI / 2
+      line.scale.set(0.18, x ? 0.55 : 2, 1)
+      line.position.set(x, 0.025, i * 10)
+      lights.add(line)
+    }
+  }
+  const ramp = new T.Mesh(quad, asphalt)
+  ramp.rotation.x = -Math.PI / 2 - 0.22
+  ramp.scale.set(2.4, 5, 1)
+  ramp.position.set(0, 1.15, 15)
+  plane.add(ramp)
+  const sun = new T.DirectionalLight('#ffcc99', 5)
+  sun.position.set(-10, 7, 2)
+  scene.add(runway, plane, ax5, lights, sun, new T.HemisphereLight('#ffded2', '#805491', 2))
+  return {
+    screen,
+    draw(gl: T.WebGLRenderer, time: number) {
+      const vr = gl.xr.isPresenting
+      const aspect = vr ? 16 / 9 : gl.domElement.width / Math.max(1, gl.domElement.height)
+      const h = Math.min(900, 1600 / aspect)
+      target.setSize(Math.round(h * aspect), Math.round(h))
+      const { uniforms } = screen.material
+      uniforms.vr.value = vr
+      uniforms.time.value = time
+      uniforms.aspect.value = aspect
+      screen.position.set(cockpit.eye[0], cockpit.eye[1], cockpit.eye[2] - 5)
+      camera.aspect = aspect
+      camera.updateProjectionMatrix()
+      const climb = T.MathUtils.smoothstep(time, 0.62, 1)
+      const boarding = T.MathUtils.smoothstep(time, 0, 0.72)
+      plane.position.set(0, climb * 13, -31 - 40 * climb)
+      plane.rotation.x = climb * 0.16
+      ax5.position.set(0, Math.max(0, (boarding * 22 - 11) * 0.22), 0.5 - boarding * 22)
+      ax5.visible = boarding < 0.97
+      lights.position.z = (time * 370) % 10
+      camera.position.set(5 + 16 * time, 1.65 + 6 * time, 6 - 16 * time)
+      camera.lookAt(0, 1.6 + 12 * climb, ax5.position.z - 5 - 32 * climb)
+      renderShot(gl, target, scene, camera)
+    },
+    dispose() {
+      screen.removeFromParent()
+      for (const resource of [target, screen.material, title, quad, asphalt, stripe]) resource.dispose()
+    },
+  }
+}
+
+function renderShot(gl: T.WebGLRenderer, target: T.WebGLRenderTarget, scene: T.Scene, camera: T.Camera) {
+  const previous = gl.getRenderTarget()
+  const xr = gl.xr.enabled
+  try {
+    gl.xr.enabled = false
+    gl.setRenderTarget(target)
+    if (!gl.autoClear) gl.clear()
+    gl.render(scene, camera)
+  } finally {
+    gl.setRenderTarget(previous)
+    gl.xr.enabled = xr
+  }
+}
+
+function createShot(model: Model, duel: boolean) {
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(38, 1, 0.05, 30)
   const target = new T.WebGLRenderTarget(1, 1, { samples: 2 })
@@ -170,7 +260,7 @@ function createShot(model: Model) {
   const road = new T.Mesh(quad, underpass())
   road.frustumCulled = false
   road.renderOrder = -1
-  const title = nameplate()
+  const title = nameplate(duel)
   const screen = new T.Mesh(quad, composite(target.texture, title))
   screen.renderOrder = 1250
   screen.frustumCulled = false
@@ -245,17 +335,7 @@ function createShot(model: Model) {
       lamp.material.opacity = ignition * (1 - t)
     })
 
-    const previous = gl.getRenderTarget()
-    const xr = gl.xr.enabled
-    try {
-      gl.xr.enabled = false
-      gl.setRenderTarget(target)
-      if (!gl.autoClear) gl.clear()
-      gl.render(scene, camera)
-    } finally {
-      gl.setRenderTarget(previous)
-      gl.xr.enabled = xr
-    }
+    renderShot(gl, target, scene, camera)
   }
 
   function dispose() {
@@ -274,6 +354,8 @@ function createShot(model: Model) {
 
 export function TumblerIntro({ run }: { run: Run }) {
   const { baseUrl } = useXRift()
+  const cargo = useModels(cargoModel).cargo
+  const ax5 = useBody(run.view.setup?.paint)
   const anchor = useRef<T.Group>(null)
   const shot = useRef<ReturnType<typeof createShot> | null>(null)
   useEffect(() => () => {
@@ -282,6 +364,14 @@ export function TumblerIntro({ run }: { run: Run }) {
   }, [])
   useFrame(({ gl }) => {
     if (!anchor.current) return
+    if (run.view.result?.ending === 'escape' && run.ended < 6 && cargo) {
+      if (!shot.current) {
+        shot.current = pickup(ax5, cargo)
+        anchor.current.add(shot.current.screen)
+      }
+      shot.current.draw(gl, run.ended / 6)
+      return
+    }
     if (run.tumblerIntro === null) {
       shot.current?.dispose()
       shot.current = null
@@ -294,7 +384,7 @@ export function TumblerIntro({ run }: { run: Run }) {
         run.tumblerIntro = null
         return
       }
-      shot.current = createShot(model)
+      shot.current = createShot(model, run.view.setup?.style === 'duel')
       anchor.current.add(shot.current.screen)
     }
     shot.current.screen.visible = !run.paused

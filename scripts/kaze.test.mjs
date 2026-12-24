@@ -6,7 +6,7 @@ import { freshProfile, leaders, settle, trial, readProfile } from '../src/cannon
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
-const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
 const tick = (run, n = 1, controls = input) => {
   for (let i = 0; i < n; i++) run.tick(0.05, controls)
@@ -77,4 +77,53 @@ test('shared boards reject malformed results and rank the best run of each playe
   const rival = { ...entry, id: 'rival', ms: 1000 }
   const faster = { ...entry, ms: 900 }
   assert.deepEqual(leaders([null, entry, rival, faster, { ...entry, ms: -1 }], ['test']), [faster, rival])
+})
+function challenge(mode) {
+  const run = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 320 }), setup: { style: 'duel' } }, mode)
+  const unit = run.cars.find((c) => c.active && c.jet?.narukami)
+  assert.ok(unit)
+  while (run.tumblerIntro !== null) tick(run)
+  return { run, unit }
+}
+
+test('Narukami requires a continuous lead and the airport before awarding the escape', () => {
+  const { run, unit } = challenge()
+  const lead = (gap, n) => {
+    for (let i = 0; i < n; i++) {
+      unit.s = run.view.s - gap
+      tick(run)
+    }
+  }
+  lead(60, 25)
+  lead(20, 1)
+  lead(60, 25)
+  assert.ok(unit.active)
+  lead(60, 16)
+  assert.ok(!unit.active)
+  assert.equal(run.view.result, undefined)
+  cross(run, course.length)
+  assert.equal(run.view.result.duel, 'escaped')
+  assert.ok(run.view.result.ending)
+  assert.ok(settle(freshProfile(), run.view.result).titles.includes('KAZE'))
+  const quit = challenge()
+  quit.run.quit()
+  assert.equal(quit.run.view.result.duel, undefined)
+})
+
+test('the first heavy impact breaks only the armor, the next one defeats Narukami', () => {
+  const { run, unit } = challenge('invincible')
+  function hit() {
+    for (const car of run.cars) if (car !== unit) car.active = false
+    Object.assign(unit, { s: run.view.s - 18, speed: 80, jammed: 1 })
+    const truck = run.cars.find((c) => !c.active && !c.withdrawing)
+    Object.assign(truck, { active: true, kind: 'truck', role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
+    tick(run)
+  }
+  hit()
+  assert.equal(unit.role, 'pursuit')
+  hit()
+  assert.equal(unit.role, 'down')
+  cross(run, course.length)
+  assert.equal(run.view.result.duel, 'down')
+  assert.equal(run.view.result.ending, undefined)
 })
