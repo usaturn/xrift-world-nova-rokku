@@ -2,7 +2,7 @@
 // diamond crest), the tall banners (のぼり) on the riders' cars, the AR tag over each rider and the AR sign (a card
 // in the PC right column, a wide strip on phones) with the plate of the union's head, 鬼道“鬼の”真也.
 // Original designs and lines for this game; only the names come from the setting. No real flags or crests.
-import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, relativeDistance, setFont, shine, white, write, type Pen } from './hudArt'
+import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, setFont, shine, white, write, type Pen } from './hudArt'
 import { tagH, tagW } from './hudArt'
 import type { Car, CrewView, Popup } from './types'
 
@@ -219,7 +219,7 @@ export function paintCrewTag(c: Pen, car: Car, popup: Popup | undefined, t: numb
 export function crewText(crew: CrewView): [string, string, string] | null {
   const a = crew.age
   const hold = a < 3.5 || !!crew.boss
-  const wall = crew.ahead ? relativeDistance(crew.distance) + '　ローリング' : 'ローリング'
+  const wall = 'ローリング'
   switch (crew.phase) {
     case 'approach':
       return [wall, 'BIKER UNION  /  全車線をふさいでいる', violet]

@@ -307,26 +307,73 @@ export function distance(m: number) {
   return m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.round(m) + 'm'
 }
 
-/** Positive offsets are ahead of the player. Never round up to an escape distance. */
-export function relativeDistance(offset: number) {
-  const metres = Math.floor(Math.abs(offset))
-  if (!metres) return '並走 0 m'
-  return (offset > 0 ? '前方 ' : '後方 ') + metres + ' m'
-}
-
 function pursuerName(car: Car) {
   if (car.paint === 'escort') return '紅蓮の護衛'
   return car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0]
 }
 
+type EncounterGap = { name: string; offset: number }
+
 /** The front car is the last one to clear. Only the race rules decide when it stops pursuing. */
-export function pursuitGap(view: RunView) {
+export function pursuitGap(view: RunView): EncounterGap | null {
   if (view.phase !== 'race') return null
   let front: Car | undefined
   for (const car of view.cars) {
     if (car.active && car.role === 'pursuit' && (!front || car.s > front.s)) front = car
   }
   return front ? { name: pursuerName(front), offset: front.s - view.s } : null
+}
+
+/** A patrol can pursue at the same time as either gang. Their victory signs outlive the chase. */
+export function encounterGaps(view: RunView): EncounterGap[] {
+  const gaps: EncounterGap[] = []
+  if (view.phase !== 'race') return gaps
+  const car = pursuitGap(view)
+  if (car) gaps.push(car)
+  const { limits, shinsei } = view
+  if (limits && (limits.phase === 'approach' || limits.phase === 'harass') && limits.frontOffset != null) {
+    gaps.push({ name: 'LIMITS', offset: limits.frontOffset })
+  }
+  if (shinsei && (shinsei.phase === 'approach' || shinsei.phase === 'rolling') && shinsei.ahead > 0) {
+    gaps.push({ name: '新星狂走會', offset: shinsei.distance })
+  }
+  return gaps
+}
+
+const gapHeight = 72
+
+/** Keep the direction, right edge of the digits and unit still even when the gap crosses zero or changes digits. */
+function gapStrip(c: Pen, cx: number, y: number, width: number, gaps: EncounterGap[]) {
+  if (!gaps.length) return
+  const gutter = 12
+  const w = Math.min(464, (width - gutter * (gaps.length - 1)) / gaps.length)
+  const left = cx - (w * gaps.length + gutter * (gaps.length - 1)) / 2
+  const cy = y + gapHeight / 2
+  const compact = w < 400
+  for (const [i, gap] of gaps.entries()) {
+    const x = left + i * (w + gutter)
+    // Never round up to an escape distance.
+    const metres = Math.floor(Math.abs(gap.offset))
+    const [arrow, direction, color] = !metres ? ['＝', '並走', white] : gap.offset > 0 ? ['▲', '前方', amber] : ['▼', '後方', cyan]
+    frame(c, x, y, w, gapHeight, color, 14, '#020b19f5')
+    lineGlow(c, x, x + w, y, color, 3)
+    lineGlow(c, x, x + w, y + gapHeight - 3, color, 3)
+    // In a narrow panel stack the name over the direction so the metres still have room for three digits.
+    const divider = x + w * (compact ? 0.48 : 0.43)
+    c.fillStyle = color + '80'
+    c.fillRect(divider, y + 12, 2, gapHeight - 24)
+    const labelX = (x + divider) / 2
+    write(c, gap.name, labelX, compact ? y + 20 : cy, compact ? 21 : 27, white, 'center', divider - x - 24)
+    const dx = compact ? labelX : divider + w * 0.12
+    const dy = compact ? y + 49 : cy
+    write(c, arrow, dx - 30, dy, 22, color, 'center')
+    write(c, direction, dx + 13, dy, compact ? 26 : 30, color, 'center')
+    const right = x + w - 14
+    const size = compact ? Math.min(54, w * 0.19) : 58
+    const numberLeft = compact ? divider + 6 : dx + 48
+    shine(c, String(metres), right - 32, cy, size, color, 'right', right - 32 - numberLeft, 16)
+    write(c, 'm', right, cy + 8, 28, color, 'right')
+  }
 }
 
 const accentOf = (view: RunView) => view.section.look?.accent ?? cyan
@@ -609,26 +656,15 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
 
 function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size: number, layout: Layout) {
   const low = view.clock < 10 && view.phase === 'race'
-  // The clock header stays visible through radio blackouts and jet warnings on every dashboard.
-  const gap = pursuitGap(view)
-  if (gap) {
-    const wide = layout === 'pc' || layout === 'landscape'
-    const half = wide ? 154 : 128
-    // Leave the upper right corner to the platform's buttons on phones held sideways.
-    if (layout === 'landscape') y += 12
-    const color = gap.offset < 0 ? cyan : amber
-    frame(c, cx - half, y - 20, half * 2, 30, color, 6, '#020f1fee')
-    write(c, gap.name, cx - half + 12, y - 5, wide ? 21 : 17, white, 'left', wide ? 162 : 132)
-    shine(c, relativeDistance(gap.offset), cx + half - 12, y - 5, wide ? 24 : 20, color, 'right', wide ? 116 : 96, 6)
-  } else pair(c, '残り時間', 'TIME', cx, y, low ? red : tone, 'center', 14)
-  shine(c, formatTime(view.clock), cx, y + size * 0.72 + (gap ? 4 : 0), size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
+  pair(c, '残り時間', 'TIME', cx, y, low ? red : tone, 'center', 14)
+  shine(c, formatTime(view.clock), cx, y + size * 0.72, size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
   let extend: Popup | undefined
   for (const p of view.popups) if (p.kind === 'checkpoint' && p.age < 2.5) extend = p
   if (extend) {
     c.save()
     c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
     const row = y + size * 1.5
-    if (gap && extend.sub && (layout === 'landscape' || layout === 'dash')) {
+    if (extend.sub && (layout === 'landscape' || layout === 'dash')) {
       // Keep the split and time bonus on one line above the wallet.
       shine(c, extend.text, cx - 140, row, 18, green, 'left', 106, 6)
       shine(c, extend.sub, cx + 140, row, 17, white, 'right', 166, 6)
@@ -791,8 +827,8 @@ const atGate = (view: RunView) => view.setup?.style === 'fessler' && view.s >= e
 export function comms(c: Pen, x: number, y: number, w: number, h: number, view: RunView, t: number) {
   const accent = accentOf(view)
   const latest = view.feed[view.feed.length - 1]
-  // Leave the crest and the opening doors visible on the approach.
-  if (atGate(view)) {
+  // Use the latest call alone near the gate or when only one line fits above the road.
+  if (atGate(view) || h <= 42) {
     if (latest) {
       frame(c, x, y, w, 42, accent, 9, '#081526de')
       shine(c, latest.who + '　' + latest.text, x + w / 2, y + 21, 20, white, 'center', w - 32, 6)
@@ -1919,16 +1955,21 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     crosshair(c, w / 2, h / 2, view)
     return
   }
+  const gaps = encounterGaps(view)
+  const gapSpace = gaps.length ? gapHeight + 8 : 0
   if (kind === 'portrait') {
-    const compact = h < 1300
-    let y = Math.min(B.top, Math.max(86, h / 2 - 454))
-    const radioH = atGate(view) ? 42 : compact ? 130 : 162
+    // Reserve space above the reticle for the whole stack, including the warnings below the gauges.
+    const room = h / 2 - gapSpace
+    const compact = room < 650
+    let y = Math.min(B.top, Math.max(86, room - 454))
+    const radioH = atGate(view) || room < 460 ? 42 : (compact ? 130 : 162) - gapSpace / 2
     const coinSize = compact ? 21 : 28
     ar(() => wallet(c, 16, y, w - 304, view, memo, t, coinSize))
     clock(c, w - 144, y + 15, view, t, tone, compact ? 38 : 46, kind)
     y += coinSize * 2.4 + 56
     ar(() => comms(c, 16, y, w - 32, radioH, view, t))
-    y += radioH + 10
+    gapStrip(c, w / 2, y + radioH + 8, w - 32, gaps)
+    y += radioH + gapSpace + 10
     // Speed, wanted level and body share a row to leave the road clear.
     shine(c, String(Math.round(view.speed * 3.6)), 78, y + 15, 34, signal < 0.5 ? amber : white, 'center', 116, 8, true)
     write(c, 'km/h', 78, y + 40, 12, tone, 'center')
@@ -1956,7 +1997,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const slotX = 16 + (mapW ? mapW + 10 : 0)
     const slotW = w - 16 - slotX
     const slotCx = slotX + slotW / 2
-    const statusY = compact ? stripY + 38 : Math.min(y, h / 2 - 114)
+    const statusY = gaps.length ? y : compact ? stripY + 38 : Math.min(y, h / 2 - 114)
     ar(() => warnings(c, slotCx, statusY, view, t, 16, slotW, mapW ? 2 : 1))
     crosshair(c, w / 2, h / 2, view)
     bustRing(c, w / 2, h / 2, 58, view, t)
@@ -1991,8 +2032,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const chainY = walletY + walletH + 12
   const right = w - 24 - colW
   const mid = w / 2
-  const radioY = phone || atGate(view) ? 24 : topY
-  const radioH = atGate(view) ? 42 : phone ? 144 : 172
+  const gate = atGate(view)
+  const radioTop = gaps.length ? (phone ? 12 : topY - 16) : phone || gate ? 24 : topY
+  const radioH = gate ? 42 : (phone ? 144 : 172) - gapSpace / 2
   const radioW = Math.min(1080, w - 2 * (colW + 36))
   // Phones: the multiplier sits under the nav, above the radar and route map.
   const phoneChainY = topY + 104 + 8
@@ -2004,7 +2046,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const mapH = Math.min(420, h - 24 - 250 - (modeH ? modeH + 24 : 56) - (topY + 116))
   ar(() => {
     nav(c, 24, topY, colW, view, course)
-    comms(c, mid - radioW / 2, radioY, radioW, radioH, view, t)
+    comms(c, mid - radioW / 2, radioTop, radioW, radioH, view, t)
     wallet(c, right, walletY, colW, view, memo, t, coinSize)
     if (phone) chain(c, 24, phoneChainY, colW, view, memo, t)
     else chain(c, right, chainY, colW, view, memo, t)
@@ -2013,8 +2055,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     else mapPanel(c, 24, topY + 116, 330, mapH, view, course, t, 'all', 14)
   })
   clock(c, right + colW / 2, rightY + 8, view, t, tone, phone ? 44 : 52, kind)
+  gapStrip(c, mid, radioTop + radioH + 8, radioW, gaps)
   // Warnings and the countdown fit between the radio and the road.
-  const upperTop = radioY + radioH + 10
+  const upperTop = radioTop + radioH + gapSpace + 10
   const upperBottom = h * 0.37
   const mapRight = phone ? 24 + 200 + 12 + 236 : 24 + 330
   const upperW = Math.min(w * 0.7, 2 * (right - 16 - mid), 2 * (mid - mapRight - 16))
@@ -2127,7 +2170,12 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     mapPanel(c, w - 20 - 300, 358, 300, 136, view, course, t, 'current', 18, 420)
   })
   bustRing(c, w / 2, 250, 60, view, t)
-  ar(() => popups(c, w / 2, 50, view, 28))
+  const gaps = encounterGaps(view)
+  if (gaps.length) {
+    // Between radar and clock, above the speedometer. Keep one row for rewards underneath.
+    gapStrip(c, 462, 14, 456, gaps)
+    ar(() => popups(c, 462, 116, view, 21, { width: 218, row: true }))
+  } else ar(() => popups(c, w / 2, 50, view, 28))
   actionHint(c, w / 2, 426, view, 'dash', t, 28)
   signalNotice(c, 120, 350, view, memo, t, 20)
   nitroGains(c, 322, 444, view, 22)
