@@ -14,6 +14,7 @@ export const courseOrigin: Point = [6000, 0, 0]
  *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
 export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
 export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
+export const blakkHound = 'BLAKK HOUND'
 export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
 export const guardRadius = 1.8
@@ -280,7 +281,7 @@ export type Car = {
   threat: number
   active: boolean
   role: CarRole
-  /** Police: 0 Black Hound highway patrol, 1 armored unit, 2 N◎VA army Dark Tumbler. 0 for other cars */
+  /** Police: 0 BLAKK HOUND highway patrol, 1 armored unit, 2 N◎VA army Dark Tumbler. 0 for other cars */
   tier: number
   jet?: Jet
   /** Lane change signalled ahead: -1 left, 1 right, 0 none */
@@ -408,7 +409,7 @@ export type Radio = { who: string; text: string; age: number }
 
 /**
  * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
- * 'hound' Black Hound, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
+ * 'hound' BLAKK HOUND, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
  * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
  * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
  */

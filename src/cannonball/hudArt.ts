@@ -756,7 +756,7 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
 }
 
 /**
- * Speaker colors of the comms log. The crew speaks in the section's accent; Black Hound in blue, LIMITS in their acid
+ * Speaker colors of the comms log. The crew speaks in the section's accent; BLAKK HOUND in blue, LIMITS in their acid
  * (limitsArt), 新星狂走會 in crimson (shinseiArt), the traffic's drivers in pale grey
  */
 const sideColors: Record<Exclude<Side, 'crew'>, string> = {

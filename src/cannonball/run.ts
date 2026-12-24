@@ -13,6 +13,7 @@ import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
 import {
+  blakkHound,
   carSize,
   cityCopperMultiplier,
   guardRadius,
@@ -188,7 +189,7 @@ export const tuning = {
   heatRank: { red: 0.5, yellow: 1, green: 1.3, white: 1.6 } as Record<Rank, number>,
   heatHold: 4,
   heatDecay: 0.08,
-  /** Driving seconds before Black Hound can replace a lost unit or start another chase. */
+  /** Driving seconds before BLAKK HOUND can replace a lost unit or start another chase. */
   houndDelay: { replacement: 4, restart: 6 },
   jackpot: 40,
   /** Skim gap in 《神の御言葉》, or in 《天罰》 while boosting */
@@ -231,7 +232,7 @@ export const tuning = {
     smash: 8,
     /** Shoves from the player that knock a member out */
     dents: 3,
-    /** Heat per second while the pack is on the player (the noise draws Black Hound) */
+    /** Heat per second while the pack is on the player (the noise draws BLAKK HOUND) */
     heat: 0.03,
   },
   /** The biker union 新星狂走會 (added by shinsei): slow, rolling across the lanes, out to break the car, not to rob it */
@@ -340,9 +341,9 @@ export const kinds: Record<CarKind, KindSpec> = {
   limits: { speed: [60, 66], cash: [14, 22], skim: 3, drain: 10, tetherHeat: 0.1, steer: 5 },
 }
 
-/** Police tiers: Black Hound highway patrol, armored unit, N◎VA army Dark Tumbler */
+/** Police tiers: BLAKK HOUND highway patrol, armored unit, N◎VA army Dark Tumbler */
 const tiers = [
-  { top: 76, threat: 0.45, name: 'BLACK HOUND', sub: '追跡車接近' },
+  { top: 76, threat: 0.45, name: blakkHound, sub: '追跡車接近' },
   { top: 64, threat: 0.6, name: '機装対策課', sub: '重装甲車 前方' },
   { top: tumbler.top, threat: 0.9, name: darkTumbler, sub: 'BH撤退　N◎VA軍が単独追跡' },
 ]

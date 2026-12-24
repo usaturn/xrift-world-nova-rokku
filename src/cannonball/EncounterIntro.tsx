@@ -8,12 +8,12 @@ import { introVehicles } from './introVehicles'
 import { useBody, type Model } from './models'
 import type { IntroKind, Run } from './run'
 import { useModels, type PropModel } from './Props'
-import { cockpit, darkTumbler } from './types'
+import { blakkHound, cockpit, darkTumbler } from './types'
 
 const cut = 0.59
 
 const titles = {
-  hound: { unit: '交通機動隊   /   追撃開始', heading: 'BLACK HOUND', caption: 'ブラックハウンド', accent: '#6ebaff' },
+  hound: { unit: '交通機動隊   /   追撃開始', heading: blakkHound, caption: 'ブラックハウンド', accent: '#6ebaff' },
   limits: { unit: 'ストリートギャング連合   /   後方から接近', heading: 'LIMITS', caption: '金の目のヘッド', accent: '#b6ff1f' },
   shinsei: { unit: '暴走族連合   /   全車線封鎖', heading: '新星狂走會', caption: '総長　鬼道“鬼の”真也', accent: '#ff526b' },
   guard: { unit: 'フェスラー公国   /   追撃開始', heading: 'BORDER GUARD', caption: 'フェスラー国境警備隊', accent: '#ff81bd' },
