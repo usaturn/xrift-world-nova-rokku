@@ -2,7 +2,7 @@
 // Drives ArHud / ArTags with a scripted fake RunView so every HUD state can be checked without driving.
 //   ?hud                 the whole script in a loop: boarding, countdown, race with every event, result
 //   ?hud=<state>         loop one part: boarding | countdown | race | fortress | busted | result
-//   &end=<phase>         ending for ?hud and ?hud=result: goal (default), wrecked, busted, timeup or quit
+//   &end=<phase>         ending for ?hud and ?hud=result: goal (default), job, wrecked, busted, timeup or quit
 //   &t=<seconds>         freeze at this many seconds into the chosen part (for screenshots)
 //   &s=<meters>          where to stand on the course (default 1700)
 //   ?hud=cut&cut=<1-5>   a cut's card and veil (added by kaze), standing where that cut starts, in the race just after
@@ -32,12 +32,13 @@ import {
   courseOrigin,
   cutLength,
   cutVeil,
+  keepRate,
   roadPoint,
   type Car,
   type CarKind,
   type CarRole,
+  type Ending,
   type Grade,
-  type Phase,
   type PopupKind,
   type RoadFrame,
   type RunView,
@@ -52,7 +53,6 @@ const bustedAt = 31
 const resultLength = 12
 
 type State = 'all' | 'boarding' | 'countdown' | 'race' | 'fortress' | 'busted' | 'result' | 'cut'
-type Ending = Exclude<Phase, 'boarding' | 'countdown' | 'race'>
 
 function windowOf(state: State, end: number): [number, number] {
   switch (state) {
@@ -297,8 +297,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
   function finish() {
     const reason = ending
     const held = view.cash - view.sent
-    const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
-    const kept = Math.floor(held * rate)
+    const kept = Math.floor(held * keepRate[reason])
     const bonus = reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.5 ? 10 : 0) : 0
     const earned = view.sent + kept + bonus
     let grade: Grade = 'D'
@@ -311,6 +310,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       earned,
       penalty: held - kept,
       reason,
+      completed: reason === 'job' ? 'convoy' : undefined,
       // Like run.ts: the distance from the start, so the result map marks the right spot
       distance: reason === 'goal' ? course.length : Math.min(course.length, Math.round(s0 + travel)),
       snatches: view.stats.skims + view.stats.tethers,
@@ -573,7 +573,7 @@ function FakeTraffic({ view }: { view: RunView }) {
 }
 
 const states: State[] = ['boarding', 'countdown', 'race', 'fortress', 'busted', 'result', 'cut']
-const endings: Ending[] = ['goal', 'wrecked', 'busted', 'timeup', 'quit']
+const endings = Object.keys(keepRate)
 
 export function HudPreview() {
   const query = new URLSearchParams(window.location.search)

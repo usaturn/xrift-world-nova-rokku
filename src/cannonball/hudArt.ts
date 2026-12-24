@@ -21,13 +21,16 @@ import {
   gameName,
   guardOffset,
   guardRadius,
+  keepRate,
   type Car,
   type CarKind,
   type Course,
+  type Ending,
   type Phase,
   type Popup,
   type PopupKind,
   type Rank,
+  type Result,
   type RoadFrame,
   type RunView,
   type Side,
@@ -1651,16 +1654,22 @@ function signalNotice(c: Pen, cx: number, y: number, view: RunView, memo: Memo, 
 // Result
 // ---------------------------------------------------------------------------
 
-type Ending = Exclude<Phase, 'boarding' | 'countdown' | 'race'>
 const endings: Record<Ending, [string, string, string]> = {
   // The goal's caption is the last section's (ending())
   goal: ['XYZ', '', cyan],
+  job: ['特別依頼達成', '手持ちを全額精算', gold],
   wrecked: ['FLATLINE', '車両大破', red],
   busted: ['BUSTED 確保', 'ブラックハウンド交通機動隊', red],
   timeup: ['TIME UP', '時間切れ', gold],
   quit: ['降車', '走行中止', steel],
 }
-const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, quit: 0.5, busted: 0 }
+
+/** A finish job shares the result with the goal or ending, which keeps its own title. */
+function jobCaption(result?: Result) {
+  if (!result?.completed) return ''
+  const name = '「' + jobs[result.completed][0] + '」'
+  return result.reason === 'job' ? name : endings.job[0] + '　' + name
+}
 
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
 function ending(view: RunView, course: Course): [string, string, string] {
@@ -1872,9 +1881,11 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
-  write(c, r?.completed ? '依頼達成　' + jobs[r.completed][0] : r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
+  const completed = jobCaption(r)
+  if (completed) shine(c, completed, w / 2, y + 26, 32, gold, 'center', pw - 60, 8)
+  else write(c, r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
   c.letterSpacing = '0px'
-  const titleSize = title.length > 6 ? 58 : 76
+  const titleSize = completed ? 52 : title.length > 6 ? 58 : 76
   shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
   spaced(c, 5)
   write(c, r?.race ? raceTime(r.race.times.total) + '　右操作で区間タイム ▶' : sub, w / 2, y + 128, 17, white, 'center', pw - 60)
@@ -1895,7 +1906,9 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const rows: [string, string, string, string][] = [
     ['送金済み', 'SENT', Math.round(sent * count) + ' C', green],
     ['手持ち', 'HELD ×' + Math.round(rate * 100) + '%', (kept + penalty) + ' → ' + Math.round(kept * count) + ' C', rate < 1 ? amber : white],
-    ['ボーナス', r?.armyBonus ? `軍追跡 +${r.armyBonus} C 込み` : 'GOAL 20 / TIME / CLEAN 10', '+' + Math.round(bonus * count) + ' C', gold],
+    reason === 'job'
+      ? ['完走ボーナス', '', '対象外', steel]
+      : ['ボーナス', r?.armyBonus ? `軍追跡 +${r.armyBonus} C 込み` : 'GOAL 20 / TIME / CLEAN 10', '+' + Math.round(bonus * count) + ' C', gold],
   ]
   let ry = y + (r?.unlocked ? 236 : 200)
   rows.forEach(([jp, en, value, tint], i) => {
@@ -2193,6 +2206,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
+    if (r?.completed) write(c, jobCaption(r), lx, 142, 26, gold, 'center', w - 380)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
     write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 248, 34, magenta, 'center')
     if (r?.next) write(c, 'あと ' + r.next.need + ' C で ' + r.next.grade + '　' + rewards[r.next.grade], lx, 284, 20, white, 'center', w - 380)
@@ -2254,9 +2268,9 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     }
     // Title, its caption, and the way back under them
     shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
-    const completed = r?.completed ? '依頼達成　' + jobs[r.completed][0] : ''
+    const completed = jobCaption(r)
     const gate = r?.discoveries?.gate ? styles.fessler + ' 解放' : ''
-    if (completed || gate) write(c, [completed, gate].filter(Boolean).join('　／　'), w / 2, h * 0.59, 26, gold, 'center', w - 40)
+    if (completed || gate) shine(c, [completed, gate].filter(Boolean).join('　／　'), w / 2, h * 0.59, completed ? 36 : 26, gold, 'center', w - 40, 8)
     else if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
     else write(c, sub, w / 2, h * 0.59, 26, white, 'center')
     if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)

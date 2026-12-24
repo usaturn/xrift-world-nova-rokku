@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createCanvas } from '@napi-rs/canvas'
 import { createServer } from 'vite'
 import { collection } from '../src/cannonball/collection.ts'
-import { jobIds, jobs } from '../src/cannonball/jobs.ts'
+import { comboTarget, jobIds, jobs } from '../src/cannonball/jobs.ts'
 import { openings } from '../src/cannonball/openings.ts'
 import { waypoints, enter, leave, mergeS, turnS, cityFrame } from '../src/cannonball/fessler.ts'
 import { forkS, rejoinS } from '../src/cannonball/fesslerLinks.ts'
@@ -144,9 +144,9 @@ test('a gang and a patrol joining the chase on the same frame both get their int
   }
 })
 
-function encounter(kind) {
+function encounter(kind, options, mode) {
   const { start } = course.events.find(event => event.kind === kind)
-  const run = launch({ from: start - 2 })
+  const run = launch({ ...options, from: start - 2 }, mode)
   run.view.speed = 60
   tick(run)
   watchIntros(run)
@@ -298,9 +298,28 @@ test('taking down the last Hound holds off patrol conversions and reinforcements
   assert.equal(pursuing().length, 1)
 })
 
-test('hooking the convoy provokes both escorts and emptying it matches the take at a steady multiplier', () => {
+function order(job) {
+  const profile = settle(freshProfile(), { earned: thresholds.A, escapedTumbler: true })
+  return { profile, setup: selectJob(profile, baseSetup, job) }
+}
+
+function assertJobClear(run, job) {
+  const { view } = run
+  const { result } = view
+  assert.equal(view.phase, 'job')
+  assert.equal(result.reason, view.phase)
+  assert.equal(result.completed, job)
+  assert.equal(result.earned, view.cash)
+  assert.equal(result.held, view.cash - view.sent)
+  assert.equal(result.bonus, 0)
+  assert.equal(result.race, undefined)
+  assert.deepEqual(settle(freshProfile(), result).jobs, [job])
+  assert.ok(!run.done())
+}
+
+test('hooking the convoy provokes both escorts and the final payout is included in the immediate settlement', () => {
   const start = course.events.find(e => e.kind === 'convoy').start
-  const run = launch({ from: start - 1 })
+  const run = launch({ ...order('convoy'), from: start - 1 })
   const { view, cars } = run
   view.speed = 26
   tick(run)
@@ -325,6 +344,57 @@ test('hooking the convoy provokes both escorts and emptying it matches the take 
   assert.equal(truck.cash, 0)
   assert.equal(view.stats.jackpots, 1)
   assert.equal(view.cash, 2 * truck.full * view.multiplier)
+  assertJobClear(run, 'convoy')
+})
+
+test('only the accepted job stops the run when hooking a car reaches the combo target', () => {
+  for (const job of ['gold', 'chain']) {
+    const run = launch(order(job))
+    const { view } = run
+    const target = run.cars.find(c => c.active && c.role === 'traffic')
+    Object.assign(target, { s: view.s + 1, x: view.x + 3 })
+    Object.assign(view, { target: target.id, combo: comboTarget - 1, comboTime: 2, cash: 83, sent: 30 })
+    run.action()
+    assert.equal(view.combo, comboTarget)
+    if (job === 'chain') assertJobClear(run, job)
+    else assert.equal(view.phase, 'race')
+  }
+})
+
+test('a last-second gate bonus can pass the combo target and settle on that tick', () => {
+  const run = launch(order('chain'))
+  Object.assign(run.view, { clock: 1, combo: comboTarget - 1, comboTime: 2 })
+  cross(run, course.checkpoints[0].s)
+  assert.ok(run.view.combo > comboTarget && run.view.sent > 0)
+  assertJobClear(run, 'chain')
+})
+
+test('skimming the last copper from the gold truck settles the take on that frame', () => {
+  const { start } = course.events.find(e => e.kind === 'goldTruck')
+  const run = launch({ ...order('gold'), from: start - 1 })
+  tick(run)
+  const { view } = run
+  const truck = run.cars.find(c => c.active && c.role === 'gold')
+  Object.assign(truck, { cash: 1, scan: 1, touched: 2, dx: 1, s: view.s + 1, x: view.x + 3 })
+  Object.assign(view, { speed: 70, clock: 0.01 })
+  tick(run)
+  assert.ok(truck.cash === 0 && view.cash > 0)
+  assertJobClear(run, 'gold')
+})
+
+test('a nitro tap or held boost that wipes out a gang settles its job immediately', () => {
+  const tap = run => run.action()
+  // The group falls before the player's next scrape against the wall would total the car.
+  const hold = run => tick(run, 1, { ...input, nitro: true, right: 1 })
+  for (const [kind, job, boost] of [['limits', 'limits', tap], ['shinsei', 'crew', hold]]) {
+    const run = encounter(kind, order(job), 'breakthrough')
+    const { view } = run
+    Object.assign(view, { target: -1, x: course.edge, damage: 0.999 })
+    for (const car of run.cars) if (car.active && car.role === kind) Object.assign(car, { s: view.s, x: course.edge - 2 })
+    boost(run)
+    assert.ok(view.cash > 0)
+    assertJobClear(run, job)
+  }
 })
 
 function pursuit(random = () => 0.4) {
@@ -361,8 +431,9 @@ test('escaping the Dark Tumbler unlocks the duel even when leaving before the ai
   assert.ok(next.cars.some(c => c.active && c.jet?.narukami))
 })
 
-function challenge(mode) {
-  const run = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 0, escapedTumbler: true }), setup: { style: 'duel' } }, mode)
+function challenge(mode, job) {
+  const profile = settle(freshProfile(), { earned: job ? thresholds.A : 0, escapedTumbler: true })
+  const run = launch({ from: marks.base[0], profile, setup: { style: 'duel', job } }, mode)
   const unit = run.cars.find((c) => c.active && c.jet?.narukami)
   assert.ok(unit)
   watchIntros(run)
@@ -508,8 +579,8 @@ test('Narukami requires a continuous lead and the airport before awarding the es
   assert.equal(quit.run.view.result.duel, undefined)
 })
 
-test('the first heavy impact breaks only the armor, the next one defeats Narukami', () => {
-  const { run, unit } = challenge('invincible')
+function defeatNarukami(job) {
+  const { run, unit } = challenge('invincible', job)
   function hit() {
     for (const car of run.cars) if (car !== unit) car.active = false
     Object.assign(unit, { s: run.view.s - 18, speed: 80, jammed: 1 })
@@ -525,6 +596,15 @@ test('the first heavy impact breaks only the armor, the next one defeats Narukam
   hit()
   assert.equal(unit.role, 'down')
   assert.equal(pursuitGap(run.view), null)
+  return run
+}
+
+test('defeating Narukami ends the army job immediately but an ordinary duel continues to the airport', () => {
+  const ordered = defeatNarukami('army')
+  assertJobClear(ordered, 'army')
+  assert.equal(ordered.view.result.duel, undefined)
+  const run = defeatNarukami()
+  assert.equal(run.view.phase, 'race')
   cross(run, course.length)
   assert.equal(run.view.result.duel, 'down')
   assert.equal(run.view.result.ending, undefined)
@@ -553,6 +633,21 @@ test('only a finish after deferring every transfer earns ALL IN', () => {
   cross(run, course.length)
   assert.ok(run.view.result.race.divisions.includes('ALL IN RTA'))
 })
+
+test('finish jobs still require the airport and award the normal bonus and time', () => {
+  for (const job of ['eco', 'quiet', 'clean', 'steel']) {
+    const run = launch(order(job), 'invincible')
+    Object.assign(run.view, { damage: 0.95, cash: 350 })
+    tick(run)
+    assert.equal(run.view.phase, 'race')
+    cross(run, course.length, 2)
+    const { result } = run.view
+    assert.equal(result.reason, 'goal')
+    assert.deepEqual(settle(freshProfile(), result).jobs, [job])
+    assert.ok(result.race && result.bonus > 0)
+  }
+})
+
 test('holding boost disqualifies a no-nitro finish and one settlement cannot unlock an unselected job', () => {
   const profile = settle(freshProfile(), { earned: 200 })
   function finish(boost, job) {
@@ -561,7 +656,6 @@ test('holding boost disqualifies a no-nitro finish and one settlement cannot unl
     cross(run, course.length)
     return settle(profile, run.view.result)
   }
-  assert.equal(finish(false, 'eco').jobs.length, 1)
   assert.equal(finish(true, 'eco').jobs.length, 0)
   assert.equal(finish(false).jobs.length, 0)
 })

@@ -3,7 +3,7 @@
 //
 // Order of events (spec 2.2, 2.17):
 //   mount -> sit(seat) (or, after 2 s, a teleport beside the door to board by hand) -> onEnter -> countdown
-//   -> race -> goal / wrecked / busted / timeup -> result, on screen until the player leaves it:
+//   -> race -> job / goal / wrecked / busted / timeup -> result, on screen until the player leaves it:
 //        PC Space or Backspace (at once) -> leave() -> finish(earned) once
 //        standing up (mobile jump, VR A; at once) -> onLeave -> leave() -> finish(earned) once
 //        click, mobile interact or VR trigger (from 2 s, run.ts skipAfter) -> run.done() -> finish(earned) once
