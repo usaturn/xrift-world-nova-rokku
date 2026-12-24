@@ -31,7 +31,7 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     const locked = job === 'army' && profile.high < thresholds.S
     option('accept', locked ? 'Sランクで決戦を解放' : 'この依頼を受ける', () => {
       if (!locked) {
-        configure({ ...setup, job, style: job === 'army' ? 'duel' : setup.style })
+        configure({ ...setup, job, style: job === 'army' ? 'duel' : setup.style === 'reverse' ? 'normal' : setup.style })
         showOrders(false)
       }
     }, 580)
@@ -39,7 +39,9 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     option('return', '戻る', () => showOrders(false), 775)
   } else if (!ranking) {
     option('style', '走行　' + styles[setup.style] + (profile.high < thresholds.S ? '　Sで決戦解放' : ' ▶'), () => {
-      if (profile.high >= thresholds.S) configure({ ...setup, style: setup.style === 'duel' ? 'normal' : 'duel' })
+      if (profile.high < thresholds.S) return
+      const style = setup.style === 'normal' ? 'duel' : setup.style === 'duel' && profile.titles.includes('雷鳴を超えし者') ? 'reverse' : 'normal'
+      configure({ ...setup, style, job: style === 'reverse' || setup.job === 'army' ? undefined : setup.job })
     }, 157)
     option('paint', profile.high < thresholds.C ? 'C で解放　ボディカラー' : '塗装　' + paints[setup.paint].name + '  ▶', () => {
       if (profile.high >= thresholds.C) configure({ ...setup, paint: (setup.paint + 1) % (paints.length - (profile.titles.includes('神殺し') ? 0 : 1)) })

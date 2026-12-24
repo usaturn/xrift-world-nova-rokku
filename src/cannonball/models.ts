@@ -211,8 +211,8 @@ export function useModel(kind: ModelName): Model {
 }
 
 /** The display and garage share a GLB. Tint a private material so showroom changes never leak into traffic. */
-export function useBody(paint = 0) {
-  const model = useModel('player')
+export function useBody(paint = 0, reverse = false) {
+  const model = useModel(reverse ? 'dark-tumbler' : 'player')
   const material = useMemo(() => {
     const copy = model.material.clone()
     if (copy instanceof T.MeshStandardMaterial || copy instanceof T.MeshBasicMaterial) copy.color.set(paints[paint]?.color ?? '#ffffff')

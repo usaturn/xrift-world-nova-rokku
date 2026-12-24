@@ -27,6 +27,7 @@ import { BackSide, Color, FogExp2, PerspectiveCamera, Vector3, type Group } from
 import type { PlayProps } from '../harpo/Harpo'
 import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
+import { ChaseCars } from './ChaseCars'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
@@ -193,7 +194,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
       run.tick(dt, controls.current)
       // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
       const result = run.view.result
-      if (result?.reason === 'goal' && !arrivedGoal.current) {
+      if (result?.reason === 'goal' && !run.view.chase && !arrivedGoal.current) {
         arrivedGoal.current = true
         if (unlock('cannonball')) result.unlocked = secrets.cannonball.title
       }
@@ -384,7 +385,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
     }
     const next = run.paused
       ? '再開'
-      : { tether: 'テザー', jam: 'ジャミング', nitro: pcClick() ? 'ニトロは Shift' : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
+      : { tether: 'テザー', jam: view.chase ? 'EMP' : 'ジャミング', nitro: view.chase ? 'オーバーブースト' : pcClick() ? 'ニトロは Shift' : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 
@@ -393,6 +394,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
     <group>
       <group position={courseOrigin}>
         <CourseScene view={run.view} />
+        {run.view.chase && <ChaseCars chase={run.view.chase} />}
         <Traffic run={run} sync={trafficSync} />
         <Hazards run={run} />
         <Loot run={run} />

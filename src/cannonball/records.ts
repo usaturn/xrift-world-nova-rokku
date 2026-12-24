@@ -2,7 +2,7 @@ import { jobIds, type Job } from './jobs.ts'
 import type { Result, RunView } from './types'
 import { playerName } from '../harpo/scores.ts'
 
-export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA', 'ALL IN RTA'] as const
+export const divisions = ['ANY%', 'STANDARD', 'PERFECT', '1P RTA', 'NEURO RTA', 'NARUKAMI RTA', 'ALL IN RTA', 'REVERSE RTA'] as const
 export type Division = typeof divisions[number]
 export type Times = { total: number; gates: number[]; sectors: number[] }
 export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
@@ -19,7 +19,7 @@ export const military = { name: '軍用オリーブ', color: '#93a569' }
 paints.push(military)
 export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金'] as const
 export type Title = typeof titles[number]
-export const styles = { normal: '通常走行', duel: '決戦　鳴雷' }
+export const styles = { normal: '通常走行', duel: '決戦　鳴雷', reverse: '追う者　鳴雷' }
 export type Setup = {
   style: keyof typeof styles
   job?: Job
@@ -67,6 +67,7 @@ export function trial(profile: Profile, now: () => number) {
     finish(view: RunView, result: Result): Attempt {
       const total = elapsed()
       const sectors = [...gates, total].map((at, i) => at - (gates[i - 1] ?? 0))
+      if (view.chase) return { times: { total, gates, sectors }, previous: profile.best['REVERSE RTA'], divisions: ['REVERSE RTA'] }
       const qualified: Division[] = ['ANY%']
       if (!view.mode) qualified.push('STANDARD')
       if (!damaged && !view.damage) qualified.push('PERFECT')
@@ -104,7 +105,8 @@ export function readProfile(raw: unknown, gateCount: number): Profile {
   for (const key of divisions) {
     const time = data?.best?.[key]
     if (!time || !validTime(time.total) || !Array.isArray(time.gates) || !Array.isArray(time.sectors)) continue
-    if (time.gates.length !== gateCount || time.sectors.length !== gateCount + 1 || !time.sectors.every(validTime)) continue
+    const count = key === 'REVERSE RTA' ? 0 : gateCount
+    if (time.gates.length !== count || time.sectors.length !== count + 1 || !time.sectors.every(validTime)) continue
     if (!time.gates.every((v, i) => validTime(v) && v > (time.gates[i - 1] ?? 0) && v < time.total)) continue
     profile.best[key] = { total: time.total, gates: time.gates, sectors: time.sectors }
   }

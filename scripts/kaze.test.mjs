@@ -163,3 +163,34 @@ test('holding boost disqualifies a no-nitro finish and one settlement cannot unl
   assert.equal(finish(true, 'eco').jobs.length, 0)
   assert.equal(finish(false).jobs.length, 0)
 })
+test('reverse capture needs the escort, stops the RTA at capture and never awards an airport run', () => {
+  let time = 0
+  const options = {
+    now: () => time, profile: { ...freshProfile(), titles: ['雷鳴を超えし者'] }, setup: { style: 'reverse' },
+  }
+  const run = launch(options, 'invincible')
+  const { view } = run
+  assert.equal(view.mode, undefined)
+  let jammed = false
+  for (let i = 0; i < 1500 && !view.result; i++) {
+    const { ax5 } = view.chase
+    if (view.action === 'jam' && ax5.s - view.s < 20) {
+      run.action()
+      jammed = true
+    }
+    time += 50
+    const right = Math.sign(ax5.x - view.x) * Math.min(1, Math.abs(ax5.x - view.x))
+    tick(run, 1, { forward: ax5.s - view.s > 4 ? 1 : -1, right, nitro: ax5.s - view.s > 34, look: null })
+  }
+  assert.ok(jammed)
+  assert.equal(view.result.reason, 'goal')
+  assert.ok(view.s < course.length)
+  assert.equal(view.result.race.times.total, time)
+  const profile = settle(options.profile, view.result)
+  assert.equal(profile.best['ANY%'], undefined)
+  assert.ok(profile.best['REVERSE RTA'])
+  const lost = launch(options)
+  tick(lost, 1450, { ...input, forward: -1 })
+  assert.equal(lost.view.result.reason, 'timeup')
+  assert.equal(lost.view.result.race, undefined)
+})

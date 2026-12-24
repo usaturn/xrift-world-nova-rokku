@@ -117,8 +117,8 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const selected = choice ?? preview?.index ?? 0
   const game = games[selected]
   // The poster and START use the same mode. Changes to the stars only affect the next run.
-  const mode = (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
   const career = useCareer()
+  const mode = game.id === 'cannonball' && career.setup.style === 'reverse' ? undefined : (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
   const [lastDrive, setLastDrive] = useState<Result>()
   const [run, play] = useState<{ mode: StarMode; attempt?: number } | null>(null)
   const { scores, record } = useScores(game.id)

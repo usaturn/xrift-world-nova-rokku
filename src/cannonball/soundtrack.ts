@@ -24,7 +24,7 @@ const recording = (cue: Cue): Song => (cue === 'tunnel' ? 'midnight' : cue)
 
 /** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
 function advance(cue: RaceCue, view: RunView): RaceCue {
-  if (cue === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
+  if (view.chase || cue === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
   if (cue === 'midnight' || view.s >= exit) return 'midnight'
   if (cue === 'tunnel' || view.s >= entrance) return 'tunnel'
   if (cue === 'limits' || view.limits) return 'limits'

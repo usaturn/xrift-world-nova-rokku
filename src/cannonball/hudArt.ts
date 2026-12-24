@@ -1005,7 +1005,7 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const shots = nitroLook(view, t).shots
   // A tap requires a whole cell. Shift and B can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !shots))) return
-  const label = actionText[action] + (nitro && shots ? ' ×' + shots : '')
+  const label = view.chase ? (nitro ? 'オーバーブースト' : 'EMP') : actionText[action] + (nitro && shots ? ' ×' + shots : '')
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22
@@ -1478,6 +1478,8 @@ const keepRate: Record<Ending, number> = { goal: 1, timeup: 1, wrecked: 0.5, qui
 function ending(view: RunView, course: Course): [string, string, string] {
   const reason = (view.result?.reason ?? view.phase) as Ending
   if (view.result?.ending === 'escape') return ['KAZE', '雷より速い奴がいるとはな。今夜からお前が、カゼだ', gold]
+  if (view.chase && reason === 'goal') return ['AX5 確保', '任務完了', green]
+  if (view.chase && reason === 'timeup') return ['逃走を許した', '滑走路に到達', red]
   const e = endings[reason] ?? endings.quit
   if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${view.setup?.style === 'duel' ? '鳴雷' : darkTumbler}」`, e[2]]
   return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
@@ -2125,6 +2127,25 @@ export function boxFor(kind: Layout, cw: number, ch: number): Box {
   return { kind, w: (h * cw) / ch, h, top: 0 }
 }
 
+function pursuitPanel(c: Pen, B: Box, view: RunView, t: number) {
+  const chase = view.chase!
+  const vr = B.kind === 'dash' || B.kind === 'banner'
+  const w = Math.min(B.w * 0.91, 730)
+  const x = (B.w - w) / 2
+  const y = vr ? 12 : B.top + 35
+  const gap = chase.ax5.s - view.s
+  const step = B.kind === 'banner' ? 39 : 46
+  frame(c, x, y, w, step * 4, cyan, 10, '#011526e8')
+  const line = (s: string, n: number, color: string) => write(c, s, B.w / 2, y + step * n, step * 0.62, color, 'center', w - 30)
+  line('鳴雷   //   追う者　　　 AX5 ' + (gap > 0 ? '前方 ' : '後方 ') + Math.abs(Math.round(gap)) + ' m', 0.56, cyan)
+  line('目標 ' + (chase.ax5.x > view.x + 1 ? '右 ▶' : chase.ax5.x < view.x - 1 ? '◀ 左' : '正面') + '　' +
+    (chase.emp ? 'EMP 作動中' : chase.burning ? 'ニトロ噴射中' : '追跡中') + '　包囲 ' + Math.round(chase.capture * 100) + '%', 1.5, gold)
+  line('55 m以内でEMP　横か前を塞いで味方と包囲', 2.48, white)
+  line('ブースト ' + Math.round(view.nitro * 100) + '%　EMP ' + (chase.cooldown ? Math.ceil(chase.cooldown) + '秒' : 'READY') +
+    '　' + Math.round(view.speed * 3.6) + ' km/h', 3.4, green)
+  actionHint(c, B.w / 2, y + step * 4.85, view, vr ? 'dash' : B.kind, t, 25)
+}
+
 /** Paint one HUD layout into `c` (the whole canvas). `memo` keeps the counters and flashes between paints */
 export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, t: number, memo: Memo = fallback) {
   const { width: cw, height: ch } = c.canvas
@@ -2139,7 +2160,9 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   const paused = !!view.paused && !ended(view.phase)
   // Behind a cut's veil (added by kaze) its card takes the place of every layout; the pause goes on top of it.
   const cutting = !ended(view.phase) && cutFrozen(view.cut)
-  if (cutting) {
+  if (view.chase && view.phase === 'race' && !paused) {
+    pursuitPanel(c, B, view, t)
+  } else if (cutting) {
     if (layout !== 'banner' || !paused) paintCut(c, B, view, course, t)
   } else if (layout === 'dash') paintDash(c, B, view, course, memo, t)
   // The banner board hangs over the road: while paused it carries the pause alone.

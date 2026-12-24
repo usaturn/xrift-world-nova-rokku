@@ -453,6 +453,7 @@ export type RunStats = {
 }
 
 export interface RunView {
+  chase?: import('./reverse').Chase
   risk?: number
   blockedScan?: boolean
   setup?: import('./records').Setup

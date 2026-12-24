@@ -1,3 +1,4 @@
+import { newChase, canPulse, pursue } from './reverse'
 import { achieved, jobs, type Job } from './jobs'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
@@ -575,8 +576,10 @@ export function createRun(
   const random = options.random ?? Math.random
   const between = ([lo, hi]: [number, number]) => lo + random() * (hi - lo)
   const integer = ([lo, hi]: [number, number]) => lo + Math.floor(random() * (hi - lo + 1))
+  const chase = options.setup?.style === 'reverse' && options.profile?.titles.includes('雷鳴を超えし者') ? newChase() : undefined
+  if (chase) mode = undefined
   const duel = options.setup?.style === 'duel' && (options.profile?.high ?? 0) >= thresholds.S
-  const job = (options.profile?.high ?? 0) >= thresholds.A ? options.setup?.job : undefined
+  const job = !chase && (options.profile?.high ?? 0) >= thresholds.A ? options.setup?.job : undefined
   const completed = new Set<Job>()
   let usedNitro = false
   let holds = 0
@@ -587,7 +590,7 @@ export function createRun(
   const surge = nitroSurge(mode)
   const burnScale = nitroDuration(mode)
   const neuroScale = neuroMultiplier(mode)
-  const nitroTop = boostTop(mode)
+  const nitroTop = chase ? narukami.top : boostTop(mode)
   // 《突破》: nitro clears nearby traffic (breakout), and closed lanes do no harm (roadblock).
   const breakthrough = mode === 'breakthrough'
   const checkpoints = course.checkpoints
@@ -649,6 +652,7 @@ export function createRun(
   }))
   const view: RunView = {
     phase: 'boarding',
+    chase,
     setup: options.setup ?? baseSetup,
     countdown: tuning.countdown,
     elapsed: 0,
@@ -1573,11 +1577,11 @@ export function createRun(
           : Math.min(limit, view.speed + tuning.boostAccel * surge * dt)
     } else if (forward < -0.3) view.speed = Math.max(0, view.speed - tuning.brake * dt)
     else {
-      const vt = (forward > 0.3 ? tuning.full : tuning.cruise) * slow
+      const vt = (chase ? (forward > 0.3 ? tumbler.top : 68) : forward > 0.3 ? tuning.full : tuning.cruise) * slow
       if (view.speed > vt) view.speed = Math.max(vt, view.speed - tuning.overspeed * dt)
       else view.speed = Math.min(vt, view.speed + (4 + 12 * (1 - view.speed / vt)) * dt)
     }
-    view.maxSpeed = tuning.full * slow
+    view.maxSpeed = (chase ? tumbler.top : tuning.full) * slow
 
     // Lateral: steer toward a lateral speed; less authority at walking pace.
     const authority =
@@ -1968,6 +1972,7 @@ export function createRun(
     // The result screen: back to the arcade, once the run's last taps can no longer land here.
     if (run.ended >= tuning.skipAfter && view.phase !== 'quit') return 'skip'
     if (view.phase !== 'race' || cutFrozen(view.cut) || run.tumblerIntro !== null) return 'none'
+    if (chase) return canPulse(chase, view.s) ? 'jam' : 'nitro'
     if (tetherable()) return 'tether'
     // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
     if (jammable() && !(breakthrough && boxed())) return 'jam'
@@ -2028,6 +2033,12 @@ export function createRun(
     }
     if (kind === 'none') return
     if (kind === 'tether') return hook(tetherable()!)
+    if (chase && kind === 'jam') {
+      chase.emp = 3
+      chase.cooldown = 8
+      emit('jam')
+      return
+    }
     if (kind === 'jam') {
       const car = jammable()!
       view.nitro -= 0.25
@@ -3395,8 +3406,9 @@ export function createRun(
 
   function begin() {
     if (view.phase !== 'boarding') return
-    if (options.from !== undefined) {
-      const from = clamp(options.from, 0, course.length - 50)
+    const location = chase ? marks.base[0] : options.from
+    if (location !== undefined) {
+      const from = clamp(location, 0, course.length - 50)
       for (const car of cars) car.active = false
       view.s = from
       view.x = course.laneX(1)
@@ -3409,11 +3421,15 @@ export function createRun(
       nextCut = course.cuts.findIndex((c) => c.s > from)
       if (nextCut < 0) nextCut = course.cuts.length
       for (const event of events) if (event.end < from || (event.kind !== 'roadblock' && event.start < from)) event.state = 9
-      fill(from)
+      if (chase) {
+        view.nitro = 1
+        view.clock = (course.length - from) / 61
+        view.checkpoint = course.length
+      } else fill(from)
     }
     view.phase = 'countdown'
     view.countdown = tuning.countdown
-    chatter('countdown')
+    chatter(chase ? 'reverse' : 'countdown')
     if (job) popup('bonus', jobs[job][0], jobs[job][1])
     // A hidden mode (not invincible): the crew's lines wait in the queue behind the countdown's and go on the air
     // once the race is on.
@@ -3459,7 +3475,7 @@ export function createRun(
     const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
     const kept = Math.floor(held * rate)
     const reward = reason === 'goal' && army ? armyRewards[army] : undefined
-    const bonus = reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.3 ? 10 : 0) + (reward?.bonus ?? 0) : 0
+    const bonus = !chase && reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.3 ? 10 : 0) + (reward?.bonus ?? 0) : 0
     const earned = Math.max(0, Math.round(view.sent + kept + bonus))
     const grade = grades.find(([, min]) => earned >= min)![0]
     const higher = grades[grades.findIndex(([g]) => g === grade) - 1]
@@ -3495,6 +3511,11 @@ export function createRun(
       view.result.completed = job
     }
     if (reason === 'goal') {
+      if (chase) {
+        view.result.race = timer.finish(view, view.result)
+        emit('goal')
+        return
+      }
       if (duel && army) {
         view.result.duel = army
         const title = army === 'down' ? '神殺し' : army === 'escaped' ? '雷鳴を超えし者' : '生還者'
@@ -3795,6 +3816,7 @@ export function createRun(
       if (view.countdown <= 0) {
         view.phase = 'race'
         timer.go()
+        if (chase) view.speed = 68
         popup('section', view.section.name, view.section.caption)
         // A start inside a section (?cannonball=<section>) hears its line here: progress() only speaks on a change.
         const line = sectionLines[view.section.id]
@@ -3814,6 +3836,19 @@ export function createRun(
       if (view.result?.race && run.ended > 1 && Math.abs(controls.right) > 0.55) view.result.details = controls.right > 0
     }
     drive(dt, controls)
+    if (chase) {
+      if (view.phase === 'race') {
+        view.elapsed += dt
+        view.clock = Math.max(0, view.clock - dt)
+        view.section = course.sectionAt(view.s)
+        if (!view.boosting) view.nitro = Math.min(1, view.nitro + 0.075 * dt)
+        const captured = pursue(chase, view, dt)
+        if (chase.ax5.s >= course.length || view.s >= course.length || !view.clock) end('timeup')
+        else if (captured) end('goal')
+      }
+      view.action = hint()
+      return
+    }
     if (view.phase === 'race') {
       populate(dt)
       tankers()
@@ -3831,6 +3866,6 @@ export function createRun(
     view.action = hint()
   }
 
-  fill(garage.s)
+  if (!chase) fill(garage.s)
   return run
 }
