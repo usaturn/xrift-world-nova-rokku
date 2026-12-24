@@ -811,7 +811,7 @@ export function createRun(
   let wallBroken = false
   let honkClock = 0
   const lights = new Map<number, number>() // searchlight tower s -> run time of its last hit
-  const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth }))
+  const events = course.events.map((event) => ({ ...event, state: 0, lane: 0, width: course.laneWidth, hitByNarukami: false }))
   // The comms log: lines waiting for the air in order (the traffic's lines behind the others; stale ones are dropped,
   // and an event's ending drops its side's taunts), when each key last spoke, the line each key picked last, and when
   // the last line (and the last traffic line) went on the air.
@@ -2054,7 +2054,8 @@ export function createRun(
       view.nitro -= 0.25
       car.threat = car.tier === 2 ? car.threat / 2 : 0
       car.jammed = car.tier === 2 ? tumbler.jam : 3
-      if (car.jet) car.jet.phase = 'idle'
+      if (car.jet && car.jet.phase !== 'cooling') car.jet.phase = 'idle'
+      if (car.jet?.narukami) view.blockedScan = false
       popup('bonus', 'JAMMED', '追跡車の電子系を妨害', car.id)
       emit('jam')
       chatter(car.tier === 2 ? 'tumblerJammed' : 'reiJammed')
@@ -2207,11 +2208,11 @@ export function createRun(
     }
     if (car.cash > 0) return
     // Emptied.
-    if (car.role === 'jackpot') completed.add('convoy')
     if (car.role === 'gold') completed.add('gold')
     chain(1)
     gainNitro(0.05, '吸い切り')
     if (car.kind === 'armored') {
+      completed.add('convoy')
       view.stats.jackpots++
       const paid = payout(20)
       addHeat(1)
@@ -2355,12 +2356,19 @@ export function createRun(
     if (standing) {
       const openX = course.laneX(event.lane)
       // Pursuers through a closed lane hit the barricade, also the ones following the player through it.
-      for (const car of cars)
-        if (car.active && (car.role === 'pursuit' || car.role === 'limits') && car.s >= line - 1 && car.s - car.speed * 0.05 < line && Math.abs(car.x - openX) > event.width / 2)
-          if (car.role === 'limits') {
-            crush(car, 'BARRICADE')
-            chatter('limitsBarricade')
-          } else takedown(car)
+      for (const car of cars) {
+        if (!car.active || (car.role !== 'pursuit' && car.role !== 'limits')) continue
+        if (car.s < line - 1 || car.s - car.speed * 0.05 >= line || Math.abs(car.x - openX) <= event.width / 2) continue
+        // The collision window can span several frames. The same barrier only deals one hit.
+        if (car.jet?.narukami) {
+          if (event.hitByNarukami) continue
+          event.hitByNarukami = true
+        }
+        if (car.role === 'limits') {
+          crush(car, 'BARRICADE')
+          chatter('limitsBarricade')
+        } else takedown(car)
+      }
     }
     if (event.state === 1) {
       if (view.roadblock) view.roadblock.s = line
@@ -3538,8 +3546,8 @@ export function createRun(
         view.result.title = view.result.titles.join(' / ')
       }
       if (holds === checkpoints.length && holds > 0) {
-        ;(view.result.titles ??= []).push('一攫千金')
-        view.result.title = view.result.titles.join(' / ')
+        view.result.titles = [...(view.result.titles ?? []), '一攫千金']
+        view.result.title = [view.result.title, '一攫千金'].filter(Boolean).join(' / ')
       }
       if (traversed && options.from === undefined) view.result.ending = 'true'
       if (options.from === undefined) view.result.race = timer.finish(view, view.result)
@@ -3861,7 +3869,7 @@ export function createRun(
     }
     if (run.ended >= 0) {
       run.ended += dt
-      if (view.result?.race && run.ended > 1 && Math.abs(controls.right) > 0.55) view.result.details = controls.right > 0
+      if (!chase && view.result?.race && run.ended > 1 && Math.abs(controls.right) > 0.55) view.result.details = controls.right > 0
     }
     drive(dt, controls)
     if (chase) {

@@ -72,6 +72,7 @@ const paints = {
   gold: new T.Color('#ffd35a').multiplyScalar(1.5),
   tutorial: new T.Color('#fff0b8').multiplyScalar(1.25),
   escort: new T.Color(1, 1, 1),
+  narukami: new T.Color('#bfceff').multiplyScalar(1.35),
   armoredUnit: new T.Color('#8a9096'),
   limits: new T.Color(1, 1, 1),
   shinsei: new T.Color(1, 1, 1),
@@ -169,7 +170,7 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           : car.kind === 'police' && car.tier === 1
             ? paints.armoredUnit
             : paints[car.paint]
-        mesh.setColorAt(index, paint)
+        mesh.setColorAt(index, car.jet?.narukami ? paints.narukami : paint)
         // Lights: tail lights when seen from behind, headlights once the car is behind the player.
         const size = carSize[car.kind]
         const spot = lampSpot[car.kind]
@@ -199,12 +200,12 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
         } else if (fleet === 'dark-tumbler') {
           // The nozzle extends beyond the rear armor. Keep the tail lights on the hull.
           for (const side of sides) {
-            if (behind) addLamp(side * 0.56, 0.73, -2.29, 0.64, head)
+            if (behind) addLamp(side * 0.56, 0.73, -2.29, 0.64, car.jet?.narukami ? band : head)
             else addLamp(side * 0.48, 0.77, 1.79, 0.48, tint)
           }
           if (car.role === 'pursuit' && car.jet && (car.jet.phase === 'warning' || car.jet.phase === 'firing')) {
             const thrust = car.jet.phase === 'firing' ? 1.6 : 0.55
-            addLamp(0, 1.24, 2.48, (1.5 + 0.15 * Math.sin(t * 26)) * thrust, flame)
+            addLamp(0, 1.24, 2.48, (1.5 + 0.15 * Math.sin(t * 26)) * thrust, car.jet.narukami ? band : flame)
           }
         } else if (car.skin) {
           // Skins: the lamps where they sit on the GLB, and the roof lamps

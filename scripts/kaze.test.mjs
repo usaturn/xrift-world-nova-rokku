@@ -9,6 +9,7 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+const { carSize } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
 const tick = (run, n = 1, controls = input) => {
   for (let i = 0; i < n; i++) run.tick(0.05, controls)
@@ -165,6 +166,23 @@ test('holding boost disqualifies a no-nitro finish and one settlement cannot unl
   assert.equal(finish(true, 'eco').jobs.length, 0)
   assert.equal(finish(false).jobs.length, 0)
 })
+test('overboost cannot drive through the AX5 or escort, and tailgating alone is not a capture', () => {
+  const run = launch({ profile: { ...freshProfile(), titles: ['雷鳴を超えし者'] }, setup: { style: 'reverse' } })
+  const { view } = run
+  const { ax5, wing } = view.chase
+  const { player, police } = carSize
+  const clear = (a, b, size) => Math.abs(a.x - b.x) >= (size.width + police.width) / 2 - 1e-6 ||
+    Math.abs(a.s - b.s) >= (size.length + police.length) / 2 - 1e-6
+  Object.assign(view, { x: ax5.x, s: ax5.s - 8, speed: 102 })
+  Object.assign(wing, { x: ax5.x, s: view.s - 6, speed: 85 })
+  for (let i = 0; i < 40; i++) {
+    tick(run, 1, { ...input, nitro: true })
+    assert.ok(clear(view, ax5, player) && clear(wing, ax5, player) && clear(view, wing, police))
+    assert.ok(view.s < ax5.s)
+  }
+  assert.equal(view.result, undefined)
+})
+
 test('reverse capture needs the escort, stops the RTA at capture and never awards an airport run', () => {
   let time = 0
   const options = {
@@ -236,4 +254,16 @@ test('the gate opens only with both achievements, then the city and the road rej
   assert.ok(settle(profile, run.view.result).best['TRUE END RTA'])
   cross(normal, course.length)
   assert.equal(settle(profile, normal.view.result).best['TRUE END RTA'], undefined)
+})
+
+test('one impact against the same barricade cannot break both layers of Narukami armor', () => {
+  const { run, unit } = challenge()
+  const barrier = marks.base[1]
+  for (const car of run.cars) if (car !== unit) car.active = false
+  Object.assign(run.view, { s: barrier - 42, speed: 70 })
+  Object.assign(unit, { s: barrier - 1.6, x: 5.4, speed: 70 })
+  for (let i = 0; i < 6; i++) run.tick(1 / 60, input)
+  assert.ok(unit.s > barrier)
+  assert.ok(unit.active && unit.role === 'pursuit')
+  assert.ok(unit.speed < run.view.speed)
 })

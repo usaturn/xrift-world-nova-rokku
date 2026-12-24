@@ -77,8 +77,9 @@ function nameplate(duel: boolean, ending?: string, finale = false) {
   pen.fillStyle = '#ffffff'
   pen.strokeStyle = '#ffffff'
   pen.lineWidth = 3
-  pen.fillText(finale ? 'TRUE END' : ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
-  pen.strokeText(finale ? 'TRUE END' : ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER', 0, 162, 1080)
+  const heading = finale ? 'TRUE END' : ending ? 'KAZE' : duel ? 'NARUKAMI' : 'DARK TUMBLER'
+  pen.fillText(heading, 0, 162, 1080)
+  pen.strokeText(heading, 0, 162, 1080)
   pen.fillStyle = '#ffb52c'
   pen.font = 'bold 42px sans-serif'
   pen.fillText(ending ?? (duel ? '鳴雷' : darkTumbler), 4, 222, 1080)
@@ -269,7 +270,7 @@ function createShot(model: Model, duel: boolean) {
   screen.scale.set(3.2, 1.8, 1)
   const key = new T.DirectionalLight(0xd2eaff, 4)
   key.position.set(-3, 5, -2)
-  const rim = new T.DirectionalLight(0xffa143, 7)
+  const rim = new T.DirectionalLight(duel ? 0x8261ff : 0xffa143, 7)
   rim.position.set(2, 1.5, 2)
   const [body, ...wheels] = rollingCar(model)
   scene.add(road, body, ...wheels, key, rim, new T.HemisphereLight(0xc6ddff, 0x735745, 1.35))
@@ -288,9 +289,10 @@ function createShot(model: Model, duel: boolean) {
     glow(side * 0.56, 0.73, -2.3, 0xe2fcff, 1.8, 0.045)
     glow(side * 0.48, 0.77, 1.79, 0xff3300, 0.56)
   }
-  const flare = glow(0, 1.24, 2.5, 0xff630c, 2)
-  const jet = Array.from({ length: 12 }, (_, i) => glow(0, 1.24, 2.5, i < 4 ? 0xffedbc : 0xff640a, 1))
-  const exhaust = new T.PointLight(0xff630c, 0, 4)
+  const turbine = duel ? 0x21ccff : 0xff630c
+  const flare = glow(0, 1.24, 2.5, turbine, 2)
+  const jet = Array.from({ length: 12 }, (_, i) => glow(0, 1.24, 2.5, duel ? (i < 4 ? 0xeeffff : turbine) : (i < 4 ? 0xffedbc : 0xff640a), 1))
+  const exhaust = new T.PointLight(turbine, 0, 4)
   exhaust.position.set(0, 1.24, 2.95)
   scene.add(exhaust)
 
