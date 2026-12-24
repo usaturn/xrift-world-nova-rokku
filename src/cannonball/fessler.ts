@@ -38,7 +38,6 @@ export const waypoints = stops.map(([name, en, district], i) => {
   const index = path.reduce((best, p, j) => Math.hypot(p.x - x, p.z - z) < Math.hypot(path[best].x - x, path[best].z - z) ? j : best, 0)
   return { name, en, district, s: enter + (leave - enter) * index / last, x, z }
 })
-export const stageAt = (s: number) => waypoints.reduce((stage, next) => s + 65 >= next.s ? next : stage, waypoints[0])
 
 export function cityFrame(s: number, out: RoadFrame) {
   const u = (s - enter) / (leave - enter) * last
@@ -67,6 +66,11 @@ export function cityCourse(base: Course, active: () => boolean): Course {
   return {
     ...base,
     fessler: true,
+    mapDistance(s) {
+      if (!inCity(s)) return base.mapDistance(s)
+      const start = base.mapDistance(enter)
+      return start + fraction(s) * (base.mapDistance(leave) - start)
+    },
     events: [...base.events, { kind: 'roadblock' as const, start: 6100, end: 6580 }].sort((a, b) => a.start - b.start),
     sample: (s, out) => active() ? cityFrame(s, out) : base.sample(s, out),
     cuts: [...base.cuts.filter(c => !inCity(c.s)), ...transitions].sort((a, b) => a.s - b.s),

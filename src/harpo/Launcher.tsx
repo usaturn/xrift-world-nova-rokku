@@ -25,6 +25,8 @@ import { useBlips } from './blips'
 import { logoShader, logoUniforms, posterShader, posterUniforms, themePoster, type LogoUniforms, type PosterUniforms } from './posterFx'
 import { Bulbs, type Lamp } from './Bulbs'
 import { Hotspot } from './Hotspot'
+import { styles } from '../cannonball/records'
+import { jobs } from '../cannonball/jobs'
 import { TimeBoard } from './TimeBoard'
 import type { Career } from '../cannonball/useCareer'
 import { Stage } from './Stage'
@@ -138,6 +140,10 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
   const [page, setPage] = useState<number | null>(null)
   const guide = useMemo(() => layoutGuide(game.guide, portrait), [game, portrait])
   const shown = page === null ? null : Math.min(page, guide.pages.length - 1)
+  const { style, job } = career.setup
+  const drive = game.id === 'cannonball' && (style !== 'normal' || job)
+    ? styles[style] + (job ? '　依頼　' + jobs[job][0] : '')
+    : undefined
   const map = useMemo(() => {
     const canvas =
       shown === null
@@ -152,6 +158,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
             games,
             games.map((entry) => textures[urls.indexOf(baseUrl + entry.art)]?.image as Picture | undefined),
             index,
+            drive,
           )
         : paintGuide(game.title + '　' + game.subtitle, art.image, guide, shown, game.theme, {
             route: (c, box) => paintRouteCard(c, box, course, undefined, 0, portrait ? 22 : 20),
@@ -160,7 +167,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, mode, guide, shown, games, index, textures, urls, baseUrl])
+  }, [game, art, shopName, scores, bank, portrait, mode, guide, shown, games, index, textures, urls, baseUrl, drive])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])
@@ -347,91 +354,91 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
         </mesh>
         <Bulbs points={pillar} color={leds} size={ledSize} />
         {times ? <TimeBoard career={career} close={() => setTimes(false)} /> : <>
-        {shown === null && game.id === 'cannonball' && (
-          <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="走行設定・ランキング"
-            act={() => { career.refresh(); setTimes(true) }} />
-        )}
-        <group ref={poster}>
-          {shown === null ? (
-            <Interactable id="harpo-start" onInteract={begin} interactionText={game.title + ' を開始'}>
-              {surfaceMesh}
-            </Interactable>
-          ) : (
-            <Interactable
-              id="harpo-guide-page"
-              onInteract={() => turnPage(1)}
-              interactionText={shown < guide.pages.length - 1 ? '次のページ' : '遊び方を閉じる'}
-            >
-              {surfaceMesh}
-            </Interactable>
+          {shown === null && game.id === 'cannonball' && (
+            <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="走行設定・ランキング"
+              act={() => { career.refresh(); setTimes(true) }} />
           )}
-          <mesh ref={logoMesh} material={logoMaterial} position={plane.position} visible={shown === null} raycast={ignore}>
-            <planeGeometry args={plane.size} />
-          </mesh>
-        </group>
-        <mesh position-z={0.004} raycast={ignore}>
-          <planeGeometry args={[posterW, posterH]} />
-          <meshBasicMaterial ref={flash} color="#fff0ff" transparent opacity={0} depthWrite={false} fog={false} toneMapped={false} />
-        </mesh>
-        {shown === null ? (
-          <Hotspot
-            id="harpo-howto"
-            rect={howtoButton(portrait)}
-            label={game.title + ' の遊び方'}
-            act={() => {
-              setPage(0)
-              turn('open')
-            }}
-          />
-        ) : (
-          <group>
-            <Hotspot
-              id="harpo-guide-close"
-              rect={buttons.close}
-              label="遊び方を閉じる"
-              act={() => {
-                setPage(null)
-                turn('close')
-              }}
-            />
-            {shown > 0 && <Hotspot id="harpo-guide-prev" rect={buttons.prev} label="前のページ" act={() => turnPage(-1)} />}
-            <Hotspot
-              id="harpo-guide-next"
-              rect={buttons.next}
-              label={shown < guide.pages.length - 1 ? '次のページ' : '遊び方を閉じる'}
-              act={() => turnPage(1)}
-            />
-          </group>
-        )}
-        <group ref={cursor} visible={shown === null}>
-          {[0, 1, 2, 3].map((i) => (
-            <mesh
-              key={i}
-              raycast={ignore}
-              ref={(mesh) => {
-                bars.current[i] = mesh
-              }}
-            >
-              <planeGeometry args={[1, 1]} />
-              <meshBasicMaterial color={theme.accent2} fog={false} toneMapped={false} />
+          <group ref={poster}>
+            {shown === null ? (
+              <Interactable id="harpo-start" onInteract={begin} interactionText={game.title + ' を開始'}>
+                {surfaceMesh}
+              </Interactable>
+            ) : (
+              <Interactable
+                id="harpo-guide-page"
+                onInteract={() => turnPage(1)}
+                interactionText={shown < guide.pages.length - 1 ? '次のページ' : '遊び方を閉じる'}
+              >
+                {surfaceMesh}
+              </Interactable>
+            )}
+            <mesh ref={logoMesh} material={logoMaterial} position={plane.position} visible={shown === null} raycast={ignore}>
+              <planeGeometry args={plane.size} />
             </mesh>
-          ))}
-        </group>
-        {shown === null && games.length > 1 && (
-          <group>
-            <Hotspot id="harpo-prev-game" rect={selector.prev} label="前のゲーム" act={() => pick(index - 1)} />
-            <Hotspot id="harpo-next-game" rect={selector.next} label="次のゲーム" act={() => pick(index + 1)} />
-            {selector.tabs.map(({ index: i, rect }) => (
+          </group>
+          <mesh position-z={0.004} raycast={ignore}>
+            <planeGeometry args={[posterW, posterH]} />
+            <meshBasicMaterial ref={flash} color="#fff0ff" transparent opacity={0} depthWrite={false} fog={false} toneMapped={false} />
+          </mesh>
+          {shown === null ? (
+            <Hotspot
+              id="harpo-howto"
+              rect={howtoButton(portrait)}
+              label={game.title + ' の遊び方'}
+              act={() => {
+                setPage(0)
+                turn('open')
+              }}
+            />
+          ) : (
+            <group>
               <Hotspot
-                key={games[i].id}
-                id={'harpo-game-' + games[i].id}
-                rect={rect}
-                label={i === index ? games[i].title + '（選択中）' : games[i].title + ' に切り替え'}
-                act={() => pick(i)}
+                id="harpo-guide-close"
+                rect={buttons.close}
+                label="遊び方を閉じる"
+                act={() => {
+                  setPage(null)
+                  turn('close')
+                }}
               />
+              {shown > 0 && <Hotspot id="harpo-guide-prev" rect={buttons.prev} label="前のページ" act={() => turnPage(-1)} />}
+              <Hotspot
+                id="harpo-guide-next"
+                rect={buttons.next}
+                label={shown < guide.pages.length - 1 ? '次のページ' : '遊び方を閉じる'}
+                act={() => turnPage(1)}
+              />
+            </group>
+          )}
+          <group ref={cursor} visible={shown === null}>
+            {[0, 1, 2, 3].map((i) => (
+              <mesh
+                key={i}
+                raycast={ignore}
+                ref={(mesh) => {
+                  bars.current[i] = mesh
+                }}
+              >
+                <planeGeometry args={[1, 1]} />
+                <meshBasicMaterial color={theme.accent2} fog={false} toneMapped={false} />
+              </mesh>
             ))}
           </group>
-        )}
+          {shown === null && games.length > 1 && (
+            <group>
+              <Hotspot id="harpo-prev-game" rect={selector.prev} label="前のゲーム" act={() => pick(index - 1)} />
+              <Hotspot id="harpo-next-game" rect={selector.next} label="次のゲーム" act={() => pick(index + 1)} />
+              {selector.tabs.map(({ index: i, rect }) => (
+                <Hotspot
+                  key={games[i].id}
+                  id={'harpo-game-' + games[i].id}
+                  rect={rect}
+                  label={i === index ? games[i].title + '（選択中）' : games[i].title + ' に切り替え'}
+                  act={() => pick(i)}
+                />
+              ))}
+            </group>
+          )}
         </>}
       </group>
       <Stage paint={career.setup.paint} theme={theme} z={z} />

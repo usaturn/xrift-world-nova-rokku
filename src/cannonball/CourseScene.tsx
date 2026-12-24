@@ -6,6 +6,7 @@ import * as T from 'three'
 import { Beacons } from './Beacons'
 import { checkpoints, course, guideSigns } from './course'
 import { CourseSky, cameraLocal, type Tracker } from './CourseSky'
+import { enter, leave } from './fessler'
 import { Flights } from './Flights'
 import { Hideout, type SceneView } from './Hideout'
 import { Oncoming } from './Oncoming'
@@ -74,7 +75,7 @@ function makeMaterials(atlas: T.Texture, spot: T.Texture): Record<Kind, T.Materi
  * Mounted by core inside <group position={courseOrigin}>. `view` is the run (s, phase, countdown):
  * it opens the hideout shutter and drives the start lamps. Culling and the sky follow the camera.
  */
-export function CourseScene({ view }: { view?: SceneView }) {
+export function CourseScene({ view, fessler }: { view?: SceneView; fessler?: boolean }) {
   const built = useMemo(buildCourse, [])
   const { art, chunks } = built
   const spot = useMemo(spotTexture, [])
@@ -82,6 +83,7 @@ export function CourseScene({ view }: { view?: SceneView }) {
   const root = useRef<T.Group>(null)
   const groups = useRef<(T.Group | null)[]>([])
   const track = useMemo<Tracker>(() => ({ cam: new T.Vector3(), active: false }), [])
+  const sky = useMemo<Tracker>(() => ({ cam: track.cam, active: false }), [track])
   const outline = useMemo(() => course.outline.map(([x, z]) => new T.Vector2(x, z)), [])
 
   useEffect(
@@ -99,6 +101,7 @@ export function CourseScene({ view }: { view?: SceneView }) {
     let near = Infinity
     for (const p of outline) near = Math.min(near, Math.hypot(p.x - cam.x, p.y - cam.z))
     track.active = near < NEAR_COURSE
+    sky.active = track.active || !!(fessler && view && view.s >= enter - 10 && view.s < leave + 30)
     chunks.forEach(({ sphere }, i) => {
       const g = groups.current[i]
       if (g) g.visible = track.active && sphere.distanceToPoint(cam) < DRAW
@@ -115,7 +118,7 @@ export function CourseScene({ view }: { view?: SceneView }) {
 
   return (
     <group ref={root}>
-      <CourseSky track={track} />
+      <CourseSky track={sky} />
       {chunks.map(({ parts }, i) => (
         <group
           key={i}

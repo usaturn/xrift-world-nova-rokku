@@ -124,6 +124,7 @@ export function paintPoster(
   games: readonly Game[],
   arts: readonly (Picture | undefined)[],
   selected: number,
+  drive?: string,
 ) {
   const theme = game.theme
   const L = posterLayout(portrait)
@@ -203,7 +204,7 @@ export function paintPoster(
     text(c, '？遊び方', 0, -h * 0.1, h * (portrait ? 0.4 : 0.36), shop.amber, w - 26, true)
     text(c, 'ルール・操作', 0, h * 0.26, h * 0.2, shop.bulb, w - 26, true)
   })
-  text(c, modeLine(game, mode), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2, portrait ? 28 : 34, theme.text, L.line.w, true)
+  text(c, drive ?? modeLine(game, mode), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2, portrait ? 28 : 34, theme.text, L.line.w, true)
   board(c, rows, L.history, portrait ? 3 : 4, theme, game.id === 'cannonball')
   return c.canvas
 }

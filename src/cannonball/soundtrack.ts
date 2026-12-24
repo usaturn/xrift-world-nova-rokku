@@ -34,12 +34,12 @@ function advance(cue: RaceCue, view: RunView): RaceCue {
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
 function preload(view: RunView, cue: RaceCue): Song | undefined {
-  if (view.phase === 'boarding' || view.phase === 'countdown') return view.setup?.remix ? 'run' : 'ignition'
+  if (view.phase === 'boarding' || view.phase === 'countdown') return view.chase ? 'overdrive' : view.setup?.remix ? 'run' : 'ignition'
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
   if (cue === 'overdrive' || cue === 'tunnel') return
-  if (cue === 'midnight') return view.heat >= 4 ? 'overdrive' : undefined
+  if (cue === 'midnight') return view.setup?.style === 'duel' || view.heat >= 4 ? 'overdrive' : undefined
   if (view.s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
     if (view.s >= event.start - ahead && view.s < event.start) return event.kind

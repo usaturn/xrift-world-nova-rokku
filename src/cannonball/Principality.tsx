@@ -14,14 +14,48 @@ function point(s: number, offset: number, up: number): XYZ {
   return [f.x + Math.cos(f.yaw) * offset, up, f.z - Math.sin(f.yaw) * offset]
 }
 
+// The road and tower faces share the sign atlas. Keep the night lights stable across retries.
+function asphalt(c: CanvasRenderingContext2D) {
+  const pavement = c.createLinearGradient(0, 0, 1024, 0)
+  for (let x = 0; x <= 1024; x += 16) {
+    const glow = Math.exp(-Math.abs(Math.min(x, 1024 - x) - 67) / 58)
+    const tire = Math.cos(x / 16.3) ** 4
+    pavement.addColorStop(x / 1024, `rgb(${30 + 34 * glow - 5 * tire}, ${31 + 23 * glow - 6 * tire}, ${48 + 44 * glow - 8 * tire})`)
+  }
+  c.fillStyle = pavement
+  c.fillRect(0, 0, 1024, 256)
+  let seed = 3247
+  const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647
+  for (let i = 0; i < 24000; i++) {
+    c.fillStyle = i % 2 ? '#acc8ec16' : '#02021842'
+    c.fillRect(noise() * 1024, noise() * 256, 1 + noise() * 3, 1 + noise() * 2)
+  }
+}
+
+function windows(c: CanvasRenderingContext2D) {
+  c.fillStyle = '#161932'
+  c.fillRect(0, 0, 1024, 256)
+  for (let i = 0; i < 40; i++) {
+    for (let j = 0; j < 3; j++) {
+      const lit = Math.sin(i * 7 + j * 33) > 0.14
+      c.fillStyle = lit ? ['#6979ab', '#dfad85', '#5db4c6'][(i + j) % 3] : '#282443'
+      c.fillRect(5 + i * 25.5, 13 + j * 84, 19, 62)
+      c.fillStyle = '#16152a88'
+      c.fillRect(5 + i * 25.5, 32 + j * 84, 19, 3)
+    }
+  }
+}
+
 function buildCity() {
   const city = new Batch(), signs = new Batch()
-  const panels = [...waypoints, ...ads]
+  const street = waypoints.length + ads.length
+  const facade = street + 1
+  const tiles = facade + 1
   const canvas = document.createElement('canvas')
   canvas.width = 1024
-  canvas.height = panels.length * 256
+  canvas.height = tiles * 256
   const c = canvas.getContext('2d')!
-  panels.forEach((_, i) => {
+  for (let i = 0; i < tiles; i++) {
     c.save()
     c.translate(0, i * 256)
     const stop = waypoints[i]
@@ -38,30 +72,37 @@ function buildCity() {
       c.font = 'bold 52px sans-serif'
       c.fillStyle = ice
       c.fillText('↑   ' + stop.en + '   ↑', 512, 211, 940)
-    } else billboard(c, i - waypoints.length)
+    } else if (i === street) asphalt(c)
+    else if (i === facade) windows(c)
+    else billboard(c, i - waypoints.length)
     c.restore()
-  })
+  }
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
+  texture.anisotropy = 4
+  function region(tile: number, u = 0.002, v = 0.998) {
+    signs.region(u, 1 - (tile + 0.994) / tiles, v, 1 - (tile + 0.006) / tiles)
+  }
   function sign(s: number, x: number, y: number, width: number, tile: number) {
     signs.card(...point(s, x, y), width, width / 4, frame(s).yaw - Math.sign(x) * 0.42)
-    signs.region(0.002, 1 - (tile + 0.995) / panels.length, 0.998, 1 - (tile + 0.005) / panels.length)
+    region(tile)
   }
   const box = (s: number, x: number, y: number, w: number, h: number, d: number, color: string) =>
     city.box(...point(s, x, y), w, h, d, color, frame(s).yaw)
-  const sea = frame(6200)
-  city.box(sea.x, -5, sea.z, 2400, 1, 2400, '#0d2a44')
+  const white = new Color('#ffffff')
   for (let s = enter - 54; s < leave + 170; s += 3) {
     const strip = (x: number, y: number, x2: number, y2: number, tint: string) =>
       city.quad(point(s, x, y), point(s + 3, x, y), point(s + 3, x2, y2), point(s, x2, y2), new Color(tint))
-    strip(-9, 0, 9, 0, '#242537')
+    signs.quad(point(s, -9, 0), point(s, 9, 0), point(s + 3, 9, 0), point(s + 3, -9, 0), white)
+    region(street)
     if ((s - enter) % 12 === 0) {
       for (const x of [-3.6, 0, 3.6]) strip(x - 0.08, 0.018, x + 0.08, 0.018, '#cee1ff')
     }
     for (const side of [-1, 1]) {
       const x = side * 8.6
       strip(side * 7.3, 0.016, side * 7.5, 0.016, gold)
-      strip(x, 0, x, 0.92, '#373650')
+      strip(x, -1, x, 0.92, '#373650')
+      strip(x, 0.26, x, 0.33, '#9586bf')
       strip(x, 0.78, x, 0.89, s < 5900 ? gold : ice)
       if ((s - enter) % 30 === 0) {
         box(s, x, 3.3, 0.2, 6.6, 0.2, '#64627f')
@@ -82,8 +123,15 @@ function buildCity() {
       const color = platinum ? gold : s % 3 ? '#916ddc' : ice
       box(s, x, height / 2 - 2, 18, height + 4, 17, platinum ? '#262544' : '#15172e')
       box(s, x, height, 18.4, 0.65, 17.4, color)
-      for (let y = 4; y < height - 2; y += 3.5) {
-        if (Math.sin(y * s) > -0.6) box(s, x, y, 18.2, 0.42, 17.2, color)
+      for (let y = 5; y < height - 4; y += 8) {
+        const yaw = frame(s).yaw
+        const u = ((s + y) % 3) / 4
+        const [bx, by, bz] = point(s, x, y)
+        signs.card(bx + 8.53 * Math.sin(yaw), by, bz + 8.53 * Math.cos(yaw), 17.7, 7.8, yaw)
+        region(facade, u, u + 0.49)
+        signs.card(...point(s, x - side * 9.04, y), 16.8, 7.8, yaw - side * Math.PI / 2)
+        region(facade, 0.25, 0.74)
+        box(s, x, y + 3.84, 18.2, 0.22, 17.2, color)
       }
       box(s, x - side * 9.1, height / 2, 0.22, height, 0.22, ice)
     }
@@ -97,6 +145,10 @@ function buildCity() {
     box(s, 18, 18, 0.2, 12, 0.2, '#998ea3')
     box(s, 18, 12, 4, 3, 8, '#348594')
     box(s, 38, 35, 1, 1, 1, '#ff4358')
+    box(s, 35, -2, 39, 3, 18, '#39385a')
+    for (let i = 0; i < 4; i++) {
+      box(s + 5, 27 + 4 * i, 1, 3.9, 3, 6, ['#904362', '#386a91', '#dd8b31', '#295c83'][i])
+    }
   }
   // Stadium bowl, floodlit roof and ribs to the north of the final straight.
   const [cx, , cz] = point(6648, -69, 0)
@@ -128,7 +180,11 @@ export function Principality({ run }: { run: Run }) {
   const { geometry, boards, texture } = useMemo(buildCity, [])
   const doors = useRef<Group>(null)
   const group = useRef<Group>(null)
-  useEffect(() => () => texture.dispose(), [texture])
+  useEffect(() => () => {
+    geometry.dispose()
+    boards.dispose()
+    texture.dispose()
+  }, [geometry, boards, texture])
   useFrame(() => {
     const s = run.view.s
     if (group.current) group.current.visible = s > enter - 10 && s < leave + 30

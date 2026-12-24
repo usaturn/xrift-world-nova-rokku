@@ -1,4 +1,5 @@
 import { jobs } from './jobs'
+import { inCity } from './fessler'
 import { checkpoints } from './course'
 import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
@@ -550,7 +551,8 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   const sections = course.sections
   const index = sections.findIndex((s) => s.id === view.section.id)
   frame(c, x, y, w, 104, accent)
-  write(c, String(index + 1).padStart(2, '0') + '/' + String(sections.length).padStart(2, '0'), x + 16, y + 22, 15, accent)
+  const district = course.fessler && inCity(view.s)
+  write(c, district ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(sections.length).padStart(2, '0'), x + 16, y + 22, 15, accent)
   shine(c, view.section.name, x + 70, y + 22, 24, white, 'left', w - 90, 8)
   spaced(c, 3)
   write(c, view.section.caption, x + 70, y + 46, 12, accent, 'left', w - 90)
@@ -597,7 +599,8 @@ function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunV
   }
   const accent = accentOf(view)
   frame(c, x, y, w, h, accent)
-  pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
+  if (course.fessler && inCity(view.s)) pair(c, '公国図', 'FESSLER', x + 14, y + 15, accent, 'left', 13)
+  else pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
   chasers.length = 0
   for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
   const crop = follow ? followView(course, view.s, w - 10, h - 33, follow) : undefined
@@ -1193,7 +1196,7 @@ function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, co
   if (a < 0) return false
   const accent = accentOf(view)
   const index = course.sections.findIndex((s) => s.id === view.section.id)
-  const number = String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
+  const number = course.fessler && inCity(view.s) ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
   const rank = view.section.rank
   const cp = (course.checkpoints ?? [])[view.next ?? 0]
   const dak = cp ? 'DAK +' + cp.bonus + 's' : ''
@@ -1576,7 +1579,7 @@ function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
   const x = (B.w - w) / 2
   const y = B.kind === 'portrait' ? B.top : (B.h - h) / 2
   frame(c, x, y, w, h, cyan, 18, '#020c18f8')
-  const row = h / 14
+  const row = h / (times.sectors.length + 6.5)
   const mid = B.w / 2
   const { total } = times
   const pb = previous?.total
@@ -1591,8 +1594,8 @@ function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
     line([i === times.gates.length ? 'GOAL' : 'DAK ' + (i + 1), raceTime(ms), raceTime(best ?? ms), best ? delta(ms - best) : '初回'],
       4.4 + i, best && ms > best ? white : green)
   })
-  write(c, '◀ 左操作で精算へ', mid, y + row * 11.6, row * 0.5, amber, 'center')
-  backPrompt(c, mid, y + row * 13, B.kind, view, t, row * 0.55, w - 20)
+  write(c, '◀ 左操作で精算へ', mid, y + h - row * 2.1, row * 0.5, amber, 'center')
+  backPrompt(c, mid, y + h - row, B.kind, view, t, row * 0.55, w - 20)
 }
 
 function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
@@ -1616,10 +1619,16 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   // On phones held sideways XRift's VR and menu buttons take the top-right corner (from about 78% of the width).
   const pw = Math.min(w - 32, portrait ? 728 : 1060, B.kind === 'landscape' ? w * 0.56 - 16 : Infinity)
   // Portrait: keep the bottom 30% (joystick and buttons) clear.
-  const ph = portrait ? Math.min(h * 0.7 - B.top - 10, 1120) : Math.min(h - 60, 680)
+  const available = portrait ? Math.min(h * 0.7 - B.top - 10, 1120) : Math.min(h - 60, 680)
+  const ph = portrait ? Math.max(880, available) : available
   const x = (w - pw) / 2
   const y = portrait ? B.top + 10 : (h - ph) / 2
   c.save()
+  if (available < ph) {
+    c.translate(0, y)
+    c.scale(1, available / ph)
+    c.translate(0, -y)
+  }
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
   spaced(c, 4)
@@ -1930,7 +1939,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     const lx = (w - 320) / 2
     shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
-    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 270, 34, magenta, 'center')
+    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 248, 34, magenta, 'center')
+    if (r?.next) write(c, 'あと ' + r.next.need + ' C で ' + r.next.grade + '　' + rewards[r.next.grade], lx, 284, 20, white, 'center', w - 380)
     if (r?.unlocked) {
       shine(c, 'NEW TRACK UNLOCKED', lx, 318, 24, magenta, 'center', w - 380, 10)
       write(c, '♪ ' + r.unlocked + '  /  STREAM で聴ける', lx, 352, 20, white, 'center', w - 380)
@@ -2128,6 +2138,22 @@ export function boxFor(kind: Layout, cw: number, ch: number): Box {
   return { kind, w: (h * cw) / ch, h, top: 0 }
 }
 
+function pursuitReport(c: Pen, B: Box, view: RunView, course: Course, t: number) {
+  const [title, sub, color] = ending(view, course)
+  const race = view.result?.race
+  const w = Math.min(B.w * 0.9, 780)
+  const h = Math.min(B.h * 0.94, 400)
+  const mid = B.w / 2
+  const y = B.kind === 'portrait' ? B.top + 20 : (B.h - h) / 2
+  frame(c, mid - w / 2, y, w, h, color, 14, '#020c18f5')
+  write(c, '鳴雷   /   REVERSE RTA', mid, y + h * 0.12, h * 0.08, steel, 'center')
+  shine(c, title, mid, y + h * 0.33, h * 0.16, color, 'center', w - 32)
+  const pb = race?.previous?.total
+  const result = race ? raceTime(race.times.total) + (pb ? '　PB ' + delta(race.times.total - pb) + ' 秒' : '　NEW BEST') : sub
+  write(c, result, mid, y + h * 0.57, h * 0.09, white, 'center', w - 32)
+  backPrompt(c, mid, y + h * 0.82, B.kind, view, t, h * 0.078, w - 25)
+}
+
 function pursuitPanel(c: Pen, B: Box, view: RunView, t: number) {
   const chase = view.chase!
   const vr = B.kind === 'dash' || B.kind === 'banner'
@@ -2163,6 +2189,8 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   const cutting = !ended(view.phase) && cutFrozen(view.cut)
   if (view.chase && view.phase === 'race' && !paused) {
     pursuitPanel(c, B, view, t)
+  } else if (view.chase && ended(view.phase)) {
+    pursuitReport(c, B, view, course, t)
   } else if (cutting) {
     if (layout !== 'banner' || !paused) paintCut(c, B, view, course, t)
   } else if (layout === 'dash') paintDash(c, B, view, course, memo, t)

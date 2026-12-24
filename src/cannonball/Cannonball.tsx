@@ -395,7 +395,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
   return (
     <group>
       <group position={courseOrigin}>
-        <CourseScene view={run.view} />
+        <CourseScene view={run.view} fessler={course.fessler} />
         {course.fessler && <Principality run={run} />}
         {run.view.chase && <ChaseCars chase={run.view.chase} />}
         <Traffic run={run} sync={trafficSync} />

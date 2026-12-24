@@ -57,7 +57,7 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
         showOrders(true)
       }
     }, 436)
-    option('rank', '部門別ランキング', () => showRanking(true), 622)
+    option('rank', '部門別ランキング', () => showRanking(true), 612)
     option('back', '決定して店頭へ', close, 750)
   }
   const texture = useMemo(() => {
@@ -94,7 +94,10 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
       if (profile.high >= thresholds.A) {
         text(c, availableStyles(profile).includes('fessler') ? '公国正門　開通' : '公国正門　NEURO ＋ 全依頼達成', 800, 722, 25, mist, 580, true)
       }
-      text(c, profile.titles.join('　'), 800, 560, 24, ice, 580, true)
+      text(c, profile.titles.join('　'), 800, 540, 24, ice, 580, true)
+      if (profile.titles.includes('生還者')) {
+        text(c, '軍の追跡記録　鳴雷が空港まで追尾。AX5の確保に失敗。', 800, 582, 22, aqua, 580, true)
+      }
       text(c, '最高精算額   ' + profile.high + ' C', 800, 122, 30, rose, 580, true)
     }
     for (const { label, rect: { x, y, w, h } } of buttons) {

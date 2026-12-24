@@ -833,7 +833,7 @@ export function drawSigns(remaining: GuideSign[], dak: { s: number; bonus: numbe
 
   // Branch gantries (junction diagrams) and the exit signs on the gores
   const junction = {
-    gate: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '公国正門', 'FESSLAR MAIN GATE', '房総南国際空港・館山', 'BOSO-MINAMI AIRPORT  TATEYAMA')),
+    gate: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '公国正門', 'FESSLER MAIN GATE', '房総南国際空港・館山', 'BOSO-MINAMI AIRPORT  TATEYAMA')),
     plant: atlas.add(640, 256, (c, w, h) => junctionBoard(c, w, h, '水素プラント', 'HYDROGEN PLANT', '房総南国際空港', 'BOSO-MINAMI AIRPORT')),
   }
   const gore = {

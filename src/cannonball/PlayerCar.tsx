@@ -36,7 +36,7 @@ type Props = {
 }
 
 export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput, car, seated, children }: Props) {
-  const model = useBody(run.view.setup?.paint, !!run.view.chase)
+  const model = useBody(run.view.chase ? 0 : run.view.setup?.paint, !!run.view.chase)
   const gl = useThree((state) => state.gl)
   const body = useRef<T.Group>(null)
   const smoke = useRef<T.InstancedMesh>(null)
