@@ -14,6 +14,7 @@ const additive = { blending: T.AdditiveBlending, transparent: true, depthWrite: 
 
 export function BorderGuard({ run }: { run: Run }) {
   const body = useModel('fessler-guard')
+  const patrol = useRef<T.Group>(null)
   const pair = useRef<T.Group>(null)
   const streaks = useRef<T.InstancedMesh>(null)
   const lights = useRef<T.InstancedMesh>(null)
@@ -25,9 +26,9 @@ export function BorderGuard({ run }: { run: Run }) {
   }), [])
   useFrame(({ camera }) => {
     const units = pair.current, lines = streaks.current, halos = lights.current
-    if (!units || !lines || !halos) return
+    if (!patrol.current || !units || !lines || !halos) return
     const { guard, s } = run.view
-    units.visible = lines.visible = halos.visible = !!guard
+    patrol.current.visible = !!guard
     if (!guard) return
     const { charge, pulse, target } = guard
     const { frame, a, b, muzzle, aim, up, direction, center, scale, matrix, rotation, facing, color } = scratch
@@ -131,8 +132,8 @@ export function BorderGuard({ run }: { run: Run }) {
   })
 
   return (
-    <>
-      <group ref={pair} visible={false}>
+    <group ref={patrol} visible={false}>
+      <group ref={pair}>
         {sides.map(side => (
           <group key={side}>
             <mesh geometry={body.geometry} material={body.material} dispose={null} />
@@ -142,14 +143,14 @@ export function BorderGuard({ run }: { run: Run }) {
           </group>
         ))}
       </group>
-      <instancedMesh ref={streaks} args={[undefined, undefined, 80]} visible={false} frustumCulled={false}>
+      <instancedMesh ref={streaks} args={[undefined, undefined, 80]} frustumCulled={false}>
         <cylinderGeometry args={[1, 1, 1, 6, 1, true]} />
         <meshBasicMaterial {...additive} />
       </instancedMesh>
-      <instancedMesh ref={lights} args={[undefined, undefined, 10]} visible={false} frustumCulled={false}>
+      <instancedMesh ref={lights} args={[undefined, undefined, 10]} frustumCulled={false}>
         <planeGeometry />
         <meshBasicMaterial {...additive} map={glowTexture()} />
       </instancedMesh>
-    </>
+    </group>
   )
 }
