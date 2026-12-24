@@ -198,6 +198,36 @@ test('each Ghost Gate grants enough time to cruise to the next gate or the finis
   }
 })
 
+test('a full nitro tank powers sixteen separate boosts and refuses the next tap', async (t) => {
+  const vite = await worldServer()
+  t.after(() => vite.close())
+  const { createRun, refillNitro } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { nitroLook } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
+  const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
+  // Keep the tank free of gate rewards, slipstream and near misses between taps.
+  const road = { ...course, checkpoints: [], events: [], cuts: [], startClock: 120 }
+  const run = createRun(road, 0, undefined, () => {}, { random: () => 0.5 })
+  const { view } = run
+  function tick() {
+    for (const car of run.cars) car.active = false
+    run.tick(0.05, { forward: 1, right: 0, nitro: false, look: null })
+  }
+  run.begin()
+  for (let frame = 0; frame < 100 && view.phase === 'countdown'; frame++) tick()
+  refillNitro(view, 1, '満タン')
+  for (let i = 0; i < 16; i++) {
+    assert.equal(nitroLook(view, run.t).shots, 16 - i)
+    run.action()
+    assert.ok(view.boosting, `tap ${i + 1} did not ignite`)
+    for (let frame = 0; frame < 100 && view.boosting; frame++) tick()
+    assert.ok(!view.boosting)
+  }
+  assert.equal(view.phase, 'race')
+  assert.equal(view.nitro, 0)
+  run.action()
+  assert.ok(!view.boosting)
+})
+
 async function cabinet(t, search) {
   const { createElement: h, Children } = await import('react')
   const { createRoot, flushSync } = await import('@react-three/fiber')

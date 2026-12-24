@@ -508,6 +508,28 @@ test('city traffic is lighter and the city multiplier applies to tethers and ski
   }
 })
 
+test('the player can clip either edge of a roadblock opening but not drive through a closed lane', () => {
+  const { start, end } = course.events.find(event => event.kind === 'roadblock')
+  function attempt(heat, offset) {
+    const run = launch({ from: start - 10 })
+    const { view } = run
+    view.heat = heat
+    cross(run, start)
+    const { lane, width } = view.roadblock
+    cross(run, end, course.laneX(lane) + offset(width))
+    return view
+  }
+  for (const heat of [0, 5]) {
+    const blocked = attempt(heat, () => course.laneWidth)
+    assert.ok(blocked.damage > 0)
+    for (const side of [-1, 1]) {
+      const clear = attempt(heat, width => side * width * 0.4)
+      assert.equal(clear.damage, 0)
+      assert.ok(clear.speed > blocked.speed && clear.cash > blocked.cash)
+    }
+  }
+})
+
 test('one impact against the same barricade cannot break both layers of Narukami armor', () => {
   const { run, unit } = challenge()
   const barrier = marks.base[1]

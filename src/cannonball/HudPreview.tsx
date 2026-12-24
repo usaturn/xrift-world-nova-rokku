@@ -147,7 +147,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     x: playerX,
     speed: 0,
     maxSpeed: 86,
-    nitro: 0.5,
+    nitro: tuning.nitro.start,
     nitroGains: [],
     boosting: false,
     damage: 0.08,
@@ -225,7 +225,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       elapsed: 0,
       clock: 45,
       speed: 0,
-      nitro: 0.5,
+      nitro: tuning.nitro.start,
       boosting: false,
       damage: 0.08,
       cash: 0,
@@ -350,7 +350,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     view.stats.topSpeed = Math.max(view.stats.topSpeed, view.speed)
     if (view.boosting) view.nitro = Math.max(0, view.nitro - (dt * tuning.nitro.hold) / nitroDuration(mode))
     if (e > 2 && e < 4) refillNitro(view, dt * tuning.nitro.slipstream, 'スリップストリーム')
-    once('skim', 27, () => refillNitro(view, 0.05, 'かすめ取り'))
+    once('skim', 27, () => refillNitro(view, tuning.nitro.skim, 'かすめ取り'))
     travel += view.speed * dt
     view.clock = Math.max(0, view.clock - dt)
     view.heat = Math.min(5, e < 21 ? 0.3 + e * 0.05 : 1.3 + (e - 21) * 0.2)
@@ -396,7 +396,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       const cp = course.checkpoints[view.next]
       const bonus = cp?.bonus ?? 30
       view.clock += bonus
-      refillNitro(view, 0.1, 'ゲート通過')
+      refillNitro(view, tuning.nitro.gate, 'ゲート通過')
       view.sent = view.cash
       view.next = Math.min(course.checkpoints.length, view.next + 1)
       view.checkpoint = course.checkpoints[view.next]?.s ?? course.length
@@ -472,7 +472,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     once('fortressIn', 30, () => say('ナビ', 'フォートレス帯。ここから先は圏外だ'))
     once('takedown', 38, () => {
       view.stats.takedowns++
-      refillNitro(view, 0.25, '追手撃破')
+      refillNitro(view, tuning.nitro.takedown, '追手撃破')
       chain()
       popup('takedown', 'TAKEDOWN', '追跡車を排除')
     })
