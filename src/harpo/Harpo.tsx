@@ -4,6 +4,7 @@ import { shopCenter, type Point } from '../layout'
 import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
 import { useCareer } from '../cannonball/useCareer'
+import type { PreviewStyle } from '../cannonball/run'
 import type { Profile, Setup } from '../cannonball/records'
 import type { Result } from '../cannonball/types'
 import { useScores } from './useScores'
@@ -24,6 +25,7 @@ export type PlayProps = {
   mode: StarMode
   stock?: number
   setup?: Setup
+  previewStyle?: PreviewStyle
   profile?: Profile
   report?: (result: Result, retry: boolean) => void
   finish: (earned: number, stock?: number) => void
@@ -95,13 +97,15 @@ const games: Game[] = [
 ]
 
 /** A preview URL selects Cannonball once and keeps its requested mode for every retry. */
-function cannonballPreview(): { index: number; mode: StarMode } | undefined {
+function cannonballPreview(): { index: number; mode: StarMode; previewStyle?: PreviewStyle } | undefined {
   if (!import.meta.env.DEV) return
   const query = new URLSearchParams(window.location.search)
   if (!query.has('cannonball')) return
   const mode = query.get('mode')
+  const at = query.get('cannonball')
   return {
     index: games.findIndex((game) => game.id === 'cannonball'),
+    previewStyle: at === 'reverse' || at === 'fessler' ? at : undefined,
     mode: mode === 'invincible' || isCannonballMode(mode) ? mode : undefined,
   }
 }
@@ -124,14 +128,15 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const career = useCareer()
   const mode = game.id === 'cannonball' && career.setup.style === 'reverse' ? undefined : (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
   const [lastDrive, setLastDrive] = useState<Result>()
-  const [run, play] = useState<{ mode: StarMode; attempt?: number } | null>(null)
+  const [run, play] = useState<{ mode: StarMode; attempt?: number; previewStyle?: PreviewStyle } | null>(null)
+  const previewStyle = choice === undefined ? preview?.previewStyle : undefined
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
   }
   function start() {
     if (game.start) move(game.start)
-    play({ mode })
+    play({ mode, previewStyle })
   }
   // Development: window.harpoStart() starts the selected game (pick it with window.harpo.pick first);
   // window.harpoMove(destination) teleports to a point given in Rokku's own coordinates.
@@ -141,23 +146,27 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   useEffect(() => {
     // A manual selection cancels the delayed start, even if the player switches back.
     if (!preview || choice !== undefined) return
-    const timer = setTimeout(() => play((current) => current ?? { mode: preview.mode }), 1500)
+    const timer = setTimeout(() => play((current) => current ?? { mode: preview.mode, previewStyle: preview.previewStyle }), 1500)
     return () => clearTimeout(timer)
   }, [preview, choice])
   function report(result: Result, retry: boolean) {
-    setLastDrive(result)
-    career.record(result)
-    if (!retry || !run) return finish(result.earned)
-    setBank((value) => value + result.earned)
-    record(result.earned, run.mode === 'invincible')
-    play({ ...run, attempt: (run.attempt ?? 0) + 1 })
+    if (!run?.previewStyle) {
+      setLastDrive(result)
+      career.record(result)
+    }
+    finish(result.earned, undefined, retry)
   }
-  function finish(earned: number, remaining?: number) {
-    if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
-    setBank((value) => value + earned)
+  function finish(earned: number, remaining?: number, retry = false) {
+    // Direct route previews are isolated from the wallet, shared scores and driver progress.
+    if (!run?.previewStyle) {
+      if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
+      setBank((value) => value + earned)
+      record(earned, run?.mode === 'invincible')
+    }
+    if (retry && run) return play({ ...run, attempt: (run.attempt ?? 0) + 1 })
+    if (run?.previewStyle) select(selected)
     move(lobby)
     play(null)
-    record(earned, run?.mode === 'invincible')
   }
   return {
     lastDrive,
@@ -169,7 +178,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
       <group>
         <Marquee theme={game.theme} playing={!!run && !game.away} z={harpoZ} />
         {run ? (
-          <game.Play key={run.attempt ?? 0} setup={career.setup} profile={career.profile} report={report} mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
+          <game.Play key={run.attempt ?? 0} setup={career.setup} profile={career.profile} previewStyle={run.previewStyle} report={report} mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
         ) : (
           <Launcher
             career={career}

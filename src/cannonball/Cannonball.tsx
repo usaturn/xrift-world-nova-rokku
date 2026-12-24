@@ -39,7 +39,7 @@ import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
-import { complete, createRun, type Controls, type Cue } from './run'
+import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
 import { devShift } from './secondaryInput'
 import { Traffic } from './Traffic'
 import { TumblerIntro } from './TumblerIntro'
@@ -59,7 +59,7 @@ const inputStale = 250
 const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
 /** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice */
-function devOptions() {
+function devOptions(previewStyle?: PreviewStyle) {
   if (!import.meta.env.DEV) return {}
   const query = new URLSearchParams(window.location.search)
   const at = query.get('cannonball')
@@ -82,10 +82,12 @@ function devOptions() {
           t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296
         }
+  // Approach the gate via the last DAK before the city. The chase starts at the base as usual.
+  if (previewStyle) return { previewStyle, from: previewStyle === 'fessler' ? 4700 : undefined, random }
   return { from: previewTumbler ? marks.base[1] + 5 : from, random, previewTumbler }
 }
 
-export function Cannonball({ bank, sound, mode, finish, profile, setup, report }: PlayProps) {
+export function Cannonball({ bank, sound, mode, finish, profile, setup, previewStyle, report }: PlayProps) {
   const camera = useThree((state) => state.camera)
   const scene = useThree((state) => state.scene)
   const gl = useThree((state) => state.gl)
@@ -98,7 +100,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
   useEffect(() => {
     cue.current = audio.cue
   }, [audio.cue])
-  const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions() }))
+  const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions(previewStyle) }))
   const course = run.course
   // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
   // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
@@ -197,7 +199,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
       run.tick(dt, controls.current)
       // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
       const result = run.view.result
-      if (result?.reason === 'goal' && !run.view.chase && !arrivedGoal.current) {
+      if (result?.reason === 'goal' && !previewStyle && !run.view.chase && !arrivedGoal.current) {
         arrivedGoal.current = true
         if (unlock('cannonball')) result.unlocked = secrets.cannonball.title
       }
@@ -206,7 +208,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, report }
       audio.update(run)
       if (run.done()) end(run.view.result?.earned ?? 0, controls.current.forward > 0.55)
     },
-    [run, audio, end],
+    [run, audio, end, previewStyle],
   )
 
   // Development: advance the run from the browser console (slow software renderers barely tick).
