@@ -139,6 +139,133 @@ test('a gang and a patrol joining the chase on the same frame both get their int
   }
 })
 
+test('a full-speed lane change settles in the next lane before the next steering input', () => {
+  const run = launch({ from: 1800 })
+  run.view.speed = 70
+  tick(run, 8, { ...input, right: 1 })
+  tick(run, 4)
+  assert.ok(Math.abs(run.view.x - course.laneX(2)) < 0.01)
+  assert.equal(run.car.lat, 0)
+})
+
+// Isolate police from unrelated traffic collisions on the straight after the base.
+function highway(heat, { mode, ...options } = {}) {
+  const run = launch({ from: marks.base[1] + 250, ...options }, mode)
+  const { view, cars } = run
+  Object.assign(view, { heat, speed: 70 })
+  const pursuing = () => cars.filter(c => c.active && c.kind === 'police' && c.role === 'pursuit')
+  function advance(seconds) {
+    for (let i = 0; i < Math.round(seconds / 0.05); i++) {
+      for (const c of cars) if (c.role === 'traffic') c.active = false
+      tick(run)
+      if (run.intro) watchIntros(run)
+    }
+    assert.equal(view.phase, 'race')
+  }
+  function patrol(distance) {
+    const car = cars.find(c => !c.active && !c.withdrawing)
+    Object.assign(car, carSize.police, {
+      active: true, kind: 'police', role: 'patrol', tier: 0, speed: 30,
+      desired: 30, x: course.laneX(3), goal: 3, s: view.s + distance, cash: 0,
+    })
+    return car
+  }
+  return { run, view, pursuing, advance, patrol }
+}
+
+test('patrols and dispatched cars share the same opening, interval and HEAT limit', () => {
+  const { view, pursuing, advance, patrol } = highway(3.8)
+  advance(3.95)
+  const car = patrol(45)
+  advance(0.2)
+  assert.equal(car.role, 'pursuit')
+  assert.equal(pursuing().length, 1)
+  car.s = view.s + 120
+  advance(2.3)
+  assert.equal(pursuing().length, 2)
+  view.heat = 2.8
+  advance(0.1)
+  assert.equal(pursuing().length, 1)
+  assert.ok(!view.drone)
+})
+
+test('at the HEAT limit a base patrol lets the player pass and is not replenished', () => {
+  // Every eligible patrol spawn succeeds, so a second one would join on the next free stretch.
+  const { run, view, pursuing, advance } = highway(2.95, { random: () => 0.001 })
+  const patrols = () => run.cars.filter(c => c.active && c.role === 'patrol')
+  advance(3)
+  assert.equal(patrols().length, 1)
+  advance(6)
+  assert.ok(view.heat >= 2.5 && patrols().some(c => Math.abs(c.s - view.s) < 60))
+  assert.equal(pursuing().length, 1)
+  advance(4)
+  assert.equal(patrols().length, 0)
+  assert.equal(pursuing().length, 1)
+})
+
+test('losing one pursuer delays its replacement and leaves only one armored interceptor', () => {
+  const { view, pursuing, advance } = highway(5)
+  for (let i = 0; i < 120 && pursuing().length < 3; i++) advance(0.1)
+  const unit = pursuing().find(c => c.tier === 1)
+  assert.ok(unit)
+  pursuing().find(c => c !== unit).s = view.s - 210
+  advance(3.9)
+  assert.equal(pursuing().length, 2)
+  advance(0.3)
+  assert.equal(pursuing().length, 3)
+  assert.ok(unit.active && unit.tier === 1)
+  assert.ok(pursuing().filter(c => c !== unit).every(c => c.s < view.s))
+})
+
+test('taking down the last Hound holds off patrol conversions and reinforcements for six driving seconds', () => {
+  const { run, view, pursuing, advance, patrol } = highway(5, { mode: 'breakthrough' })
+  advance(4.1)
+  const [cop] = pursuing()
+  cop.s = view.s - 8
+  run.action()
+  assert.equal(cop.role, 'down')
+  const car = patrol(40)
+  advance(0.2)
+  assert.equal(car.role, 'patrol')
+  run.togglePause()
+  tick(run, 140)
+  run.togglePause()
+  advance(5.7)
+  assert.equal(pursuing().length, 0)
+  assert.ok(view.drone)
+  advance(0.3)
+  assert.equal(pursuing().length, 1)
+})
+
+test('hooking the convoy provokes both escorts and emptying it matches the take at a steady multiplier', () => {
+  const start = course.events.find(e => e.kind === 'convoy').start
+  const run = launch({ from: start - 1 })
+  const { view, cars } = run
+  view.speed = 26
+  tick(run)
+  const truck = cars.find(c => c.active && c.role === 'jackpot')
+  const guards = cars.filter(c => c.active && c.role === 'escort' && c.ward === truck.id)
+  assert.equal(guards.length, 2)
+  Object.assign(view, { target: truck.id, heat: 5, combo: 10, comboTime: 4, x: truck.x + 2.55 })
+  truck.s = view.s + 1
+  run.action()
+  assert.ok(guards.every(c => c.role === 'pursuit'))
+  for (let i = 0; i < 100 && view.tether; i++) {
+    // Hold NEURO through the ram, without extra rewards from unrelated crashes.
+    for (const car of cars) if (car !== truck && !guards.includes(car)) car.active = false
+    truck.x = course.laneX(truck.lane)
+    truck.s = view.s + 1
+    view.x = truck.x + 2.55
+    run.car.lat = 0
+    view.speed = truck.speed
+    tick(run)
+    if (truck.cash > 0) assert.equal(view.cash, Math.floor((truck.full - truck.cash) * view.multiplier))
+  }
+  assert.equal(truck.cash, 0)
+  assert.equal(view.stats.jackpots, 1)
+  assert.equal(view.cash, 2 * truck.full * view.multiplier)
+})
+
 test('escaping the Dark Tumbler unlocks the duel even when leaving before the airport', () => {
   const setup = { style: 'duel' }
   const locked = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 500 }), setup })

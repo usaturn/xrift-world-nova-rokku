@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { actionButton, amber, blink, boxFor, canvasSize, cyan, escortColor, gold, green, hash, isTransport, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
+import { actionButton, amber, blink, boxFor, canvasSize, cyan, escortColor, gold, green, hash, isTransport, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, policeColor, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
@@ -223,7 +223,8 @@ function bracketColor(car: Car) {
   if (isTransport(car) && car.cash > 0) return amber
   if (car.crew) return riderColor(car)
   if (car.gang) return car.gang === 'head' ? gild : acid
-  if (car.kind === 'police' || car.role === 'rival') return red
+  if (car.kind === 'police') return policeColor(car)
+  if (car.role === 'rival') return red
   if (car.role === 'tutorial' || car.role === 'gold') return gold
   return car.scan >= 1 && car.cash > 0 ? gold : cyan
 }
@@ -488,7 +489,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       u.lock.value = locked ? 1 : 0
       u.ready.value = ready ? 1 : 0
       u.time.value = t + i * 0.37
-      u.police.value = police || (escort && car.role === 'pursuit') ? 1 : 0
+      u.police.value = (police || escort) && car.role === 'pursuit' ? 1 : 0
       u.flash.value = car.hit < 0.5 ? 1 - car.hit / 0.5 : 0
       u.alpha.value = fade
       ;(u.color.value as Color).set(escort ?? bracketColor(car))
@@ -524,12 +525,12 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         car.full,
         car.copperMultiplier,
         note,
-        police ? Math.floor(car.threat * 8) + (blink(t, 2 + car.threat * 3) ? 'a' : 'b') : '',
+        police && car.role === 'pursuit' ? Math.floor(car.threat * 8) + (blink(t, 2 + car.threat * 3) ? 'a' : 'b') : '',
         car.blink ? car.blink + (blink(t, 3) ? 'a' : 'b') : '',
         popup ? popup.id + ':' + Math.floor(popup.age * 10) : '',
       ].join('|')
-      // The escort label must turn red in the same frame as the brackets.
-      if (key !== board.key && (escort || t - board.paintedAt >= 0.1)) {
+      // Patrol and escort labels must turn red in the same frame as their brackets.
+      if (key !== board.key && (police || escort || t - board.paintedAt >= 0.1)) {
         board.key = key
         board.paintedAt = t
         if (car.crew) paintCrewTag(board.pen, car, popup, t, note, ready, view.x)

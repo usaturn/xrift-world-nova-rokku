@@ -617,7 +617,7 @@ function mapPanel(c: Pen, x: number, y: number, w: number, h: number, view: RunV
   if (course.fessler && inCity(view.s)) pair(c, '公国図', 'FESSLER', x + 14, y + 15, accent, 'left', 13)
   else pair(c, '広域図', 'ROUTE MAP', x + 14, y + 15, accent, 'left', 13)
   chasers.length = 0
-  for (const car of view.cars) if (car.active && car.kind === 'police' && car.role !== 'down') chasers.push(car.s)
+  for (const car of view.cars) if (car.active && car.kind === 'police' && car.role === 'pursuit') chasers.push(car.s)
   const crop = follow ? followView(course, view.s, w - 10, h - 33, follow) : undefined
   drawRouteMap(c, x + 5, y + 28, w - 10, h - 33, course, { s: view.s, next: view.next, chasers }, t, { labels, size, view: crop })
 }
@@ -661,8 +661,8 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
       py = sy(ds)
     const police = car.kind === 'police' && car.role !== 'down'
     if (police) {
-      if (!blink(t, 4)) continue
-      c.fillStyle = red
+      if (car.role !== 'patrol' && !blink(t, 4)) continue
+      c.fillStyle = policeColor(car)
       c.fillRect(px - 4, py - 5, 8, 10)
     } else if (car.locked) {
       c.fillStyle = magenta
@@ -1360,7 +1360,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
     if (car.active && ((car.gang && car.role === 'limits') || (car.crew && car.role === 'shinsei')) && ds <= -4) nearest[k] = Math.max(nearest[k], ds)
   }
   for (const car of view.cars) {
-    if (!car.active || car.role === 'down') continue
+    if (!car.active || car.role === 'down' || car.role === 'patrol') continue
     const ds = car.s - view.s
     if (ds > -4 || ds < -90) continue
     // LIMITS (added by limits): the gang's toxic yellow-green, gold for the head, blinking like police.
@@ -2330,6 +2330,10 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
 export const tagW = 256,
   tagH = 128
 
+export function policeColor(car: Car) {
+  return car.role === 'patrol' ? blue : red
+}
+
 /** Both the floating label and the brackets change color when the escort gives chase. */
 export function escortColor(car: Car) {
   if (car.paint !== 'escort') return
@@ -2375,13 +2379,15 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
   const rival = car.role === 'rival'
   const escort = escortColor(car)
   const accent =
-    escort ?? (police ? red : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan)
+    escort ?? (police ? policeColor(car) : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan)
   const top = 52
   if (!transport) frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
   if (transport) {
     transportTag(c, car, accent)
   } else if (escort) {
     write(c, '紅蓮 ESCORT', tagW / 2, top + 33, 34, escort, 'center', tagW - 40)
+  } else if (car.role === 'patrol') {
+    write(c, 'BH 巡回中', tagW / 2, top + 33, 32, accent, 'center', tagW - 40)
   } else if (police) {
     const on = blink(t, 2 + car.threat * 3)
     write(c, car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
