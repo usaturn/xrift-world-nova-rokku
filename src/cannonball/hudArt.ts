@@ -1,4 +1,4 @@
-import { delta, formatTime as raceTime, type Attempt } from './records'
+import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
 //   the AR layer (nav, comms, route map, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
@@ -1709,7 +1709,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   // run.ts works out the next rank; the HUD preview has no result and asks the same table
   const above = grades.filter(([, min]) => min > earned).pop()
   const next = r?.next ?? (above ? { grade: above[0], need: above[1] - earned } : undefined)
-  if (next) write(c, 'あと ' + next.need + ' C で ' + next.grade, gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
+  if (next) write(c, 'あと ' + next.need + ' C で ' + next.grade + '　' + rewards[next.grade], gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
   c.restore()
   // No countdown: the result stays until the player leaves it. Quitting mid-run hands back at once.
   if (reason !== 'quit') {

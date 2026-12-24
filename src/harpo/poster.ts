@@ -48,7 +48,7 @@ function board(c: Pen, rows: Score[], r: Rect, count: number, theme: Theme, kaze
   const step = r.h / (count + 1)
   rimmed(c, r, theme.ink + 'e6', theme.accent + '99', 2, 8)
   plate(c, r.x, r.y, r.w, 3, theme.accent2)
-  text(c, kaze ? '部門別ランキング ▶' : 'プレイ履歴', r.x + 16, r.y + step / 2, step * 0.48, theme.accent2, r.w * 0.55)
+  text(c, kaze ? '走行設定・順位 ▶' : 'プレイ履歴', r.x + 16, r.y + step / 2, step * 0.48, theme.accent2, r.w * 0.55)
   text(c, '獲得点数', r.x + r.w - 70, r.y + step / 2, step * 0.38, theme.accent2, 120, true)
   if (!rows.length) {
     text(c, 'まだ記録がありません', r.x + r.w / 2, r.y + step * 1.6, step * 0.46, theme.text, r.w - 40, true)

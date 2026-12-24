@@ -348,7 +348,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
         <Bulbs points={pillar} color={leds} size={ledSize} />
         {times ? <TimeBoard career={career} close={() => setTimes(false)} /> : <>
         {shown === null && game.id === 'cannonball' && (
-          <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="部門別ランキング"
+          <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="走行設定・ランキング"
             act={() => { career.refresh(); setTimes(true) }} />
         )}
         <group ref={poster}>
@@ -434,7 +434,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
         )}
         </>}
       </group>
-      <Stage theme={theme} z={z} />
+      <Stage paint={career.setup.paint} theme={theme} z={z} />
     </group>
   )
 }

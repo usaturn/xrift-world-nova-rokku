@@ -34,7 +34,7 @@ function advance(cue: RaceCue, view: RunView): RaceCue {
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
 function preload(view: RunView, cue: RaceCue): Song | undefined {
-  if (view.phase === 'boarding' || view.phase === 'countdown') return 'ignition'
+  if (view.phase === 'boarding' || view.phase === 'countdown') return view.setup?.remix ? 'run' : 'ignition'
   if (view.phase !== 'race') return
   const ahead = 800
   if (view.s >= length - ahead) return 'dawn'
@@ -138,7 +138,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
       const cue = advance(raceCue, view)
       if (cue === 'tunnel' && raceCue !== cue) tunnelEnteredAt = view.elapsed
       raceCue = cue
-      target = cue
+      target = view.setup?.remix && cue === 'ignition' ? 'run' : cue
       if (cue !== 'tunnel' && failed.has(cue)) target = cue === 'midnight' || cue === 'overdrive' ? 'final' : 'run'
     } else if (view.phase === 'goal' && !failed.has('dawn')) {
       target = 'dawn'

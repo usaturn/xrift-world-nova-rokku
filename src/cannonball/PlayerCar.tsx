@@ -11,7 +11,7 @@ import * as T from 'three'
 import { Seat, type SeatControlInput, type SeatOccupant } from '@xrift/world-components'
 import { course } from './course'
 import { Cockpit } from './Cockpit'
-import { glowTexture, useModel } from './models'
+import { glowTexture, useBody } from './models'
 import { boostSpeed, type Run } from './run'
 import { cabinOrder } from './CutVeil'
 import { carSize, cockpit, cutFrozen, roadPoint, type RoadFrame } from './types'
@@ -37,7 +37,7 @@ type Props = {
 }
 
 export function PlayerCar({ run, sync, seatId, onEnter, onLeave, onControlInput, car, seated, children }: Props) {
-  const model = useModel('player')
+  const model = useBody(run.view.setup?.paint)
   const gl = useThree((state) => state.gl)
   const body = useRef<T.Group>(null)
   const smoke = useRef<T.InstancedMesh>(null)

@@ -83,7 +83,7 @@ function devOptions() {
   return { from: previewTumbler ? marks.base[1] + 5 : from, random, previewTumbler }
 }
 
-export function Cannonball({ bank, sound, mode, finish, profile, report }: PlayProps) {
+export function Cannonball({ bank, sound, mode, finish, profile, setup, report }: PlayProps) {
   const camera = useThree((state) => state.camera)
   const scene = useThree((state) => state.scene)
   const gl = useThree((state) => state.gl)
@@ -96,7 +96,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, report }: PlayP
   useEffect(() => {
     cue.current = audio.cue
   }, [audio.cue])
-  const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { profile, ...devOptions() }))
+  const [run] = useState(() => createRun(course, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions() }))
   // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
   // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
   // as a PNG data URL, so the cockpit can be checked in any direction without a headset.

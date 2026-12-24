@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import type { Career } from '../cannonball/useCareer'
-import { divisions, formatTime } from '../cannonball/records'
+import { thresholds, paints, divisions, formatTime } from '../cannonball/records'
 import { aqua, ice, ink, mist, plate, rose, surface, text } from '../stream/art'
 import { metre, posterSize, type Rect } from './howto'
 import { Hotspot } from './Hotspot'
@@ -9,13 +9,28 @@ import { Hotspot } from './Hotspot'
 type Button = { id: string; label: string; rect: Rect; act: () => void }
 
 export function TimeBoard({ career, close }: { career: Career; close: () => void }) {
+  const [ranking, showRanking] = useState(false)
+  const { setup, configure, profile } = career
   const [index, select] = useState(0)
   const category = divisions[index]
-  const buttons: Button[] = [
+  const buttons: Button[] = ranking ? [
     { id: 'prev', label: '◀', rect: { x: 500, y: 135, w: 94, h: 88 }, act: () => select((index + divisions.length - 1) % divisions.length) },
     { id: 'next', label: '▶', rect: { x: 1006, y: 135, w: 94, h: 88 }, act: () => select((index + 1) % divisions.length) },
-    { id: 'close', label: '店頭に戻る', rect: { x: 510, y: 747, w: 580, h: 89 }, act: close },
-  ]
+    { id: 'close', label: '店頭に戻る', rect: { x: 510, y: 747, w: 580, h: 89 }, act: () => showRanking(false) },
+  ] : []
+  function option(id: string, label: string, act: () => void, y: number) {
+    buttons.push({ id, label, rect: { x: 510, y, w: 580, h: 75 }, act })
+  }
+  if (!ranking) {
+    option('paint', profile.high < thresholds.C ? 'C で解放　ボディカラー' : '塗装　' + paints[setup.paint].name + '  ▶', () => {
+      if (profile.high >= thresholds.C) configure({ ...setup, paint: (setup.paint + 1) % paints.length })
+    }, 250)
+    option('music', profile.high < thresholds.B ? 'B で解放　走行BGM' : '♪  ' + (setup.remix ? '真夜中弾丸行' : 'IGNITION') + '  ▶', () => {
+      if (profile.high >= thresholds.B) configure({ ...setup, remix: !setup.remix })
+    }, 343)
+    option('rank', '部門別ランキング', () => showRanking(true), 622)
+    option('back', '決定して店頭へ', close, 750)
+  }
   const texture = useMemo(() => {
     const c = surface(posterSize.width, posterSize.height)
     plate(c, 0, 0, 1600, 880, ink)
@@ -23,6 +38,7 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
       plate(c, 40 + 30 * i, 0, 10, 880, '#103344')
       plate(c, 1220 + 30 * i, 0, 10, 880, '#321431')
     }
+    if (ranking) {
     text(c, 'KAZE   /   TIME ATTACK', 800, 78, 48, aqua, 580, true)
     text(c, category, 800, 178, 48, ice, 380, true)
     const best = career.profile.best[category]
@@ -37,6 +53,10 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
       if (r) text(c, formatTime(r.ms), 887, y, 32, ice, 182)
     }
     text(c, career.status, 800, 685, 26, mist, 580, true)
+    } else {
+      text(c, 'KAZE   /   GARAGE', 800, 65, 46, ice, 580, true)
+      text(c, '最高精算額   ' + profile.high + ' C', 800, 122, 30, rose, 580, true)
+    }
     for (const { label, rect: { x, y, w, h } } of buttons) {
       plate(c, x, y, w, h, aqua, 8)
       text(c, label, x + w / 2, y + h / 2, 36, ink, w - 12, true)
@@ -44,7 +64,7 @@ export function TimeBoard({ career, close }: { career: Career; close: () => void
     const map = new CanvasTexture(c.canvas)
     map.colorSpace = SRGBColorSpace
     return map
-  }, [category, career.board, career.profile, career.status])
+  }, [category, career.board, profile, setup, ranking, career.status])
   useEffect(() => () => texture.dispose(), [texture])
   return <group position-z={0.04}>
     <mesh>

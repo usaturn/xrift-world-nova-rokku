@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useUsers, useWorldStorage } from '@xrift/world-components'
-import { divisions, freshProfile, leaders, readProfile, settle, type Entry } from './records'
+import { baseSetup, divisions, freshProfile, leaders, readProfile, settle, type Entry } from './records'
 import { course } from './course'
 import type { Result } from './types'
 
@@ -19,6 +19,7 @@ export function useCareer() {
   const { player, shared } = useWorldStorage()
   const id = localUser?.id ?? 'guest'
   const signed = localUser?.isGuest === false
+  const [setup, configure] = useState(baseSetup)
   const [profile, setProfile] = useState(freshProfile)
   const [board, setBoard] = useState<Entry[]>([])
   const [status, setStatus] = useState('読み込み中')
@@ -26,6 +27,7 @@ export function useCareer() {
 
   useEffect(() => {
     let active = true
+    configure(baseSetup)
     setProfile(freshProfile())
     setStatus(signed ? '読み込み中' : 'ゲスト・入場中のみ')
     if (signed) {
@@ -63,7 +65,7 @@ export function useCareer() {
       await shared.set(bucket, leaders([...rows, ...entries], divisions))
     }).catch(() => setStatus('保存失敗・入場中のみ'))
   }
-  return { profile, board, record, status, refresh }
+  return { setup, configure, profile, board, record, status, refresh }
 }
 
 export type Career = ReturnType<typeof useCareer>

@@ -2,7 +2,7 @@
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
-import { trial, freshProfile, type Profile } from './records'
+import { trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
 import { armyRewards, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
@@ -85,6 +85,7 @@ export type Cue =
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
 
 export type RunOptions = {
+  setup?: Setup
   profile?: Profile
   now?: () => number
   random?: () => number
@@ -383,14 +384,7 @@ const civBits = new Map<ChatKey, number>(
   (Object.keys(chats) as ChatKey[]).filter((key) => chats[key].who.side === 'civilian').map((key, i) => [key, i]),
 )
 
-export const grades: [Grade, number][] = [
-  ['NEURO', 450],
-  ['S', 300],
-  ['A', 180],
-  ['B', 90],
-  ['C', 30],
-  ['D', 0],
-]
+export const grades = Object.entries(thresholds) as [Grade, number][]
 
 function mixHex(a: string, b: string, t: number) {
   const pa = parseInt(a.slice(1), 16),
@@ -646,6 +640,7 @@ export function createRun(
   }))
   const view: RunView = {
     phase: 'boarding',
+    setup: options.setup ?? baseSetup,
     countdown: tuning.countdown,
     elapsed: 0,
     clock: course.startClock,

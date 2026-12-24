@@ -4,7 +4,7 @@ import { shopCenter, type Point } from '../layout'
 import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
 import { useCareer } from '../cannonball/useCareer'
-import type { Profile } from '../cannonball/records'
+import type { Profile, Setup } from '../cannonball/records'
 import type { Result } from '../cannonball/types'
 import { useScores } from './useScores'
 import { DeadSignal } from './DeadSignal'
@@ -23,6 +23,7 @@ export type PlayProps = {
   sound: boolean
   mode: StarMode
   stock?: number
+  setup?: Setup
   profile?: Profile
   report?: (result: Result, retry: boolean) => void
   finish: (earned: number, stock?: number) => void
@@ -160,7 +161,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
       <group>
         <Marquee theme={game.theme} playing={!!run && !game.away} z={harpoZ} />
         {run ? (
-          <game.Play key={run.attempt ?? 0} profile={career.profile} report={report} mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
+          <game.Play key={run.attempt ?? 0} setup={career.setup} profile={career.profile} report={report} mode={run.mode} sound={sound} bank={bank} stock={stock[game.id]} finish={finish} />
         ) : (
           <Launcher
             career={career}

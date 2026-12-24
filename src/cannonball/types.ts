@@ -449,6 +449,7 @@ export type RunStats = {
 }
 
 export interface RunView {
+  setup?: import('./records').Setup
   phase: Phase
   /** Title of the playing BGM, absent when the drive is silent. */
   musicTitle?: string
