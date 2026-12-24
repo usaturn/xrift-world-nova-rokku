@@ -26,7 +26,7 @@ export function Wanted() {
     })
   }, [])
   useEffect(() => () => { notice.dispose(); tag.dispose() }, [notice, tag])
-  return <>
+  return <group>
     <mesh position={[5.16, 1.55, shopCenter(5) - 2.5]} rotation-y={-Math.PI / 2}>
       <planeGeometry args={[0.37, 1.04]} />
       <meshBasicMaterial map={notice} toneMapped={false} />
@@ -35,5 +35,5 @@ export function Wanted() {
       <planeGeometry args={[1.17, 0.59]} />
       <meshBasicMaterial map={tag} transparent depthWrite={false} toneMapped={false} />
     </mesh>
-  </>
+  </group>
 }

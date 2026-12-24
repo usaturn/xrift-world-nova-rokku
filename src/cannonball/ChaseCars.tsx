@@ -25,7 +25,7 @@ export function ChaseCars({ chase }: { chase: Chase }) {
     if (exhaust.current) exhaust.current.visible = chase.burning
     if (pulse.current) pulse.current.visible = chase.emp > 0
   })
-  return <>
+  return <group>
     <group ref={ax5}>
       <mesh geometry={target.geometry} material={target.material} dispose={null} />
       <mesh position={[0, 2.6, 0]}>
@@ -48,5 +48,5 @@ export function ChaseCars({ chase }: { chase: Chase }) {
     <group ref={wing}>
       <mesh geometry={ally.geometry} material={ally.material} dispose={null} />
     </group>
-  </>
+  </group>
 }

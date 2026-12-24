@@ -353,7 +353,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
           <meshBasicMaterial vertexColors toneMapped={false} />
         </mesh>
         <Bulbs points={pillar} color={leds} size={ledSize} />
-        {times ? <TimeBoard career={career} close={() => setTimes(false)} /> : <>
+        {times ? <TimeBoard career={career} close={() => setTimes(false)} /> : <group>
           {shown === null && game.id === 'cannonball' && (
             <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="走行設定・ランキング"
               act={() => { career.refresh(); setTimes(true) }} />
@@ -439,7 +439,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
               ))}
             </group>
           )}
-        </>}
+        </group>}
       </group>
       <Stage paint={career.setup.paint} theme={theme} z={z} />
     </group>
