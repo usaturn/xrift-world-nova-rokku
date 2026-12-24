@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { course as defaultCourse } from './course'
-import { actionButton, blink, boxFor, canvasSize, cyan, gold, green, hash, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
+import { actionButton, blink, boxFor, canvasSize, cyan, escortColor, gold, green, hash, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
@@ -201,21 +201,29 @@ function hide<T extends Mesh | Points>(object: T, order: number) {
   return object
 }
 
-const pursuer = (car: Car) => car.kind === 'police' && car.role !== 'down'
-/** LIMITS members get a board from behind as well, like pursuers */
-const gangster = (car: Car) => (!!car.gang && car.role === 'limits') || (!!car.crew && car.role === 'shinsei')
+/** Keep nearby hazards marked even from behind or when there is no cash to take. */
+const persistent = (car: Car) =>
+  car.kind === 'police' || car.paint === 'escort' || (!!car.gang && car.role === 'limits') || (!!car.crew && car.role === 'shinsei')
 const special = (car: Car) => car.kind === 'armored' || car.role === 'jackpot' || car.role === 'gold' || car.role === 'rival'
 /** Height of the car's wheels above the road: tankers climb the plant link road over it (drawn so by Traffic.tsx) */
 const liftOf = (car: Car) => (car as Vehicle).lift ?? 0
 
-/** Smaller = shown first: locked, pursuers, transports / gold / rivals, high value, then nearest */
+/** Smaller = shown first: locked, nearby hazards, transports / gold / rivals, high value, then nearest */
 function priority(car: Car, view: RunView) {
   const near = Math.abs(car.s - view.s) / 1000
   if (car.locked || car.id === view.target) return near
-  if (pursuer(car) || gangster(car)) return 1 + near
+  if (persistent(car)) return 1 + near
   if (special(car)) return 2 + near
   if (car.scan >= 1 && car.cash >= 6) return 3 + near
   return 4 + near
+}
+
+function bracketColor(car: Car) {
+  if (car.crew) return riderColor(car)
+  if (car.gang) return car.gang === 'head' ? gild : acid
+  if (car.kind === 'police' || car.role === 'rival') return red
+  if (car.role === 'tutorial' || car.role === 'gold') return gold
+  return car.scan >= 1 && car.cash > 0 ? gold : cyan
 }
 
 export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement {
@@ -426,9 +434,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         if (!car.active || car.role === 'down') continue
         const ds = car.s - view.s
         const locked = car.locked || car.id === view.target
-        if (!(locked ? ds >= -12 : pursuer(car) || gangster(car) ? ds >= -60 : ds >= 8) || ds > 180) continue
+        const keep = persistent(car)
+        if (ds < (locked ? -12 : keep ? -60 : 8) || ds > 180) continue
         // Scanned cars that turn out empty show EMPTY for 0.8 s, then drop out.
-        if (car.scan >= 1 && car.cash <= 0 && !pursuer(car) && !gangster(car) && !locked) {
+        if (car.scan >= 1 && car.cash <= 0 && !keep && !locked) {
           const since = empty.get(car.id) ?? t
           empty.set(car.id, since)
           if (t - since > 0.8) continue
@@ -462,6 +471,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       const p = roadPoint(course, car.s, car.x, liftOf(car), frame, point)
       const dist = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z)
       const police = car.kind === 'police'
+      const escort = escortColor(car)
       const fade = layer * Math.min(1, Math.max(0, (dist - 3) / 4))
       const m = board.bracket
       const u = m.material.uniforms
@@ -471,19 +481,18 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       m.scale.set(body.width * 1.8, body.height * 1.8, 1)
       u.box.value[0] = body.width
       u.box.value[1] = body.height
-      u.scan.value = police ? 1 : car.scan
+      u.scan.value = police || escort ? 1 : car.scan
       u.lock.value = locked ? 1 : 0
       u.ready.value = ready ? 1 : 0
       u.time.value = t + i * 0.37
-      u.police.value = police ? 1 : 0
+      u.police.value = police || (escort && car.role === 'pursuit') ? 1 : 0
       u.flash.value = car.hit < 0.5 ? 1 - car.hit / 0.5 : 0
       u.alpha.value = fade
-      ;(u.color.value as Color).set(
-        car.crew ? riderColor(car) : car.gang ? (car.gang === 'head' ? gild : acid) : police || car.role === 'rival' ? red : car.role === 'tutorial' || car.role === 'gold' ? gold : car.scan >= 1 && car.cash > 0 ? gold : cyan,
-      )
+      ;(u.color.value as Color).set(escort ?? bracketColor(car))
 
       // Width keeps the board at a similar size on screen; it floats 1.6 m above the roof.
-      const lw = Math.min(6.5, Math.max(1.2, dist * 0.06)) * tall
+      const width = escort ? Math.min(4.8, Math.max(1.45, dist * 0.16)) : Math.min(6.5, Math.max(1.2, dist * 0.06))
+      const lw = width * tall
       const lh = (lw * tagH) / tagW
       const l = board.label
       l.visible = fade > 0.01 && dist > 2
@@ -499,9 +508,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         car.gang ? Math.floor(pressure * 8) + (pressure > 0.6 && blink(t, 3 + pressure * 5) ? 'p' : 'q') + Math.floor(t / 2.2) : '',
         car.crew ? (car.charge ?? 0) + ':' + (car.hits ?? 0) + (car.charge && blink(t, 8) ? 'c' : 'd') + Math.floor(t / 2.4) + (car.x < view.x ? 'l' : 'r') : '',
         car.kind,
+        car.paint,
         car.role,
         car.tier,
-        Math.floor(car.scan * 8),
+        escort ? '' : Math.floor(car.scan * 8),
         car.scan >= 1 || police || special(car) ? car.cash : -1,
         car.full,
         note,
@@ -509,7 +519,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         car.blink ? car.blink + (blink(t, 3) ? 'a' : 'b') : '',
         popup ? popup.id + ':' + Math.floor(popup.age * 10) : '',
       ].join('|')
-      if (key !== board.key && t - board.paintedAt >= 0.1) {
+      // The escort label must turn red in the same frame as the brackets.
+      if (key !== board.key && (escort || t - board.paintedAt >= 0.1)) {
         board.key = key
         board.paintedAt = t
         if (car.crew) paintCrewTag(board.pen, car, popup, t, note, ready, view.x)

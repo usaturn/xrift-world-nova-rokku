@@ -113,6 +113,7 @@ function rng(seed: number) {
 const blankCar = (id: number): Car => ({
   id,
   kind: 'sedan',
+  paint: 'plain',
   s: 0,
   x: 0,
   speed: 0,
