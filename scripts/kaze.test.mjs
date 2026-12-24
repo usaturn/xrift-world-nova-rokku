@@ -12,6 +12,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
@@ -326,16 +327,21 @@ test('hooking the convoy provokes both escorts and emptying it matches the take 
   assert.equal(view.cash, 2 * truck.full * view.multiplier)
 })
 
+function pursuit(random = () => 0.4) {
+  const drive = launch({ from: marks.base[1] + 5, previewTumbler: true, random })
+  for (let i = 0; i < 300 && !drive.cars.some(c => c.active && c.jet); i++) tick(drive)
+  const unit = drive.cars.find(c => c.active && c.jet)
+  assert.ok(unit && !unit.jet.narukami)
+  watchIntros(drive)
+  return { run: drive, unit }
+}
+
 test('escaping the Dark Tumbler unlocks the duel even when leaving before the airport', () => {
   const setup = { style: 'duel' }
   const locked = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 500 }), setup })
   assert.equal(locked.view.setup.style, 'normal')
 
-  const drive = launch({ from: marks.base[1] + 5, previewTumbler: true })
-  for (let i = 0; i < 300 && !drive.cars.some(c => c.active && c.jet); i++) tick(drive)
-  const unit = drive.cars.find(c => c.active && c.jet)
-  assert.ok(unit && !unit.jet.narukami)
-  watchIntros(drive)
+  const { run: drive, unit } = pursuit()
   const { target } = pursuitGap(drive.view)
   const progress = () => gapProgress(pursuitGap(drive.view))
   unit.s = drive.view.s + 12
@@ -362,6 +368,87 @@ function challenge(mode) {
   watchIntros(run)
   return { run, unit }
 }
+
+test('only an active Tumbler pursuit trades truck spawns for twice as many transports', () => {
+  // Sweep equal slices of the traffic roll and count actual spawns, including the first wave after escape.
+  let roll = 0.4
+  const { run, unit } = pursuit(() => roll)
+  function sample() {
+    const counts = { truck: 0, armored: 0 }
+    const samples = 100
+    for (let i = 0; i < samples; i++) {
+      roll = (i + 0.5) / samples
+      for (const car of run.cars) if (car.role !== 'pursuit') car.active = false
+      for (let frame = 0; frame < 6; frame++) {
+        run.view.s = marks.base[1] + 400
+        run.view.speed = 60
+        if (unit.active) unit.s = run.view.s - 110
+        tick(run)
+        const car = run.cars.find(c => c.active && c.role === 'traffic')
+        if (!car) continue
+        if (car.kind in counts) counts[car.kind]++
+        break
+      }
+    }
+    return counts
+  }
+  const during = sample()
+  unit.s = run.view.s - tumbler.escape
+  tick(run)
+  assert.ok(!unit.active)
+  const after = sample()
+  assert.ok(after.armored > 0)
+  assert.equal(during.armored, after.armored * 2)
+  assert.equal(during.truck + during.armored, after.truck + after.armored)
+})
+
+test('a new heavy impact restarts the HUD countdown and the jet waits for both cooldowns', () => {
+  const { run, unit } = pursuit()
+  const lead = () => {
+    for (const car of run.cars) if (car !== unit) car.active = false
+    unit.s = run.view.s - 110
+  }
+  const advance = () => {
+    lead()
+    tick(run)
+  }
+  const hit = (kind) => {
+    lead()
+    Object.assign(unit, { s: run.view.s - 50, speed: 80 })
+    const car = run.cars.find(c => !c.active && !c.withdrawing)
+    Object.assign(car, carSize[kind], { active: true, kind, role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
+    tick(run)
+    assert.equal(car.role, 'down')
+    assert.equal(unit.jet.phase, 'idle')
+  }
+  const remaining = () => pursuitGap(run.view).jetLock
+  for (let i = 0; i < 50 && unit.jet.phase !== 'firing'; i++) advance()
+  assert.equal(unit.jet.phase, 'firing')
+  const first = run.t
+  hit('truck')
+  const initial = remaining()
+  assert.ok(initial > 0)
+  for (let i = 0; i < 200 && run.t - first < tumbler.interval / 2; i++) advance()
+  assert.ok(remaining() > 0 && remaining() < initial)
+  const beforePause = remaining()
+  run.togglePause()
+  tick(run, 20)
+  run.togglePause()
+  assert.equal(remaining(), beforePause)
+  hit('armored')
+  assert.equal(remaining(), initial)
+  const impact = run.t
+  const nextBurst = () => {
+    for (let i = 0; i < 400 && unit.jet.phase !== 'firing'; i++) advance()
+    assert.equal(unit.jet.phase, 'firing')
+    assert.ok(!remaining())
+    return run.t
+  }
+  const second = nextBurst()
+  assert.ok(Math.abs(second - impact - tumbler.impactLock) < 0.11)
+  hit('truck')
+  assert.ok(Math.abs(nextBurst() - second - tumbler.interval) < 0.11)
+})
 
 test('the gap stays anchored through a pass and a change of digit count even with the radio off', () => {
   const { run, unit } = challenge()

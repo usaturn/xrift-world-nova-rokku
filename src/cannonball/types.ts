@@ -256,6 +256,8 @@ export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | '
 export type Jet = {
   phase: 'idle' | 'warning' | 'firing' | 'cooling'
   ignition: number
+  /** Seconds of driving left in the Dark Tumbler's post-impact jet lockout. */
+  impactLock: number
   narukami?: boolean
   /** Continuous seconds the player has held the required lead over Narukami. */
   separated: number

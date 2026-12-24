@@ -319,6 +319,7 @@ type EncounterGap = {
   offset: number
   target: number
   objective: string
+  jetLock?: number
   hold?: { elapsed: number; seconds: number }
 }
 
@@ -341,7 +342,7 @@ export function pursuitGap(view: RunView): EncounterGap | null {
       hold: { elapsed: front.jet.separated, seconds: narukami.seconds },
     }
   }
-  return { name, offset, target, objective: `${target} m 引き離す` }
+  return { name, offset, target, objective: `${target} m 引き離す`, jetLock: front.jet?.impactLock }
 }
 
 /** A patrol can pursue at the same time as either gang. Their victory signs outlive the chase. */
@@ -365,12 +366,13 @@ export function encounterGaps(view: RunView): EncounterGap[] {
   return gaps
 }
 
+// Never count down to zero while the race still requires another tick.
+const remainingSeconds = (seconds: number) => Math.max(1, Math.ceil(seconds * 10 - 1e-8)) / 10
+
 /** Follow the actual race timer, including resets and changes of the front rider. */
 export function gapProgress({ offset, target, hold }: EncounterGap) {
   if (hold && hold.elapsed > 0) {
-    // Never count down to zero while the race still requires another tick.
-    const tenths = Math.max(1, Math.ceil((hold.seconds - hold.elapsed) * 10 - 1e-8))
-    return { fill: clamp01(hold.elapsed / hold.seconds), seconds: tenths / 10 }
+    return { fill: clamp01(hold.elapsed / hold.seconds), seconds: remainingSeconds(hold.seconds - hold.elapsed) }
   }
   // An opponent still ahead must first be caught, then overtaken by the full target.
   return { fill: clamp01(-offset / target), metres: Math.max(1, Math.ceil(target + offset)) }
@@ -398,7 +400,13 @@ function gapStrip(c: Pen, cx: number, y: number, width: number, gaps: EncounterG
     c.fillStyle = color + '80'
     c.fillRect(divider, y + 10, 2, 46)
     const labelX = (x + divider) / 2
-    write(c, gap.name, labelX, compact ? y + 20 : cy, compact ? 21 : 27, white, 'center', divider - x - 24)
+    // The solo pursuit has room for a second line under the name. Narrow group cards use it for direction.
+    const stacked = compact || !!gap.jetLock
+    write(c, gap.name, labelX, stacked ? y + 20 : cy, stacked ? 21 : 27, white, 'center', divider - x - 24)
+    if (gap.jetLock && !compact) {
+      const seconds = remainingSeconds(gap.jetLock)
+      shine(c, `JET停止 ${seconds.toFixed(1)} 秒`, labelX, y + 47, 22, green, 'center', divider - x - 24, 6)
+    }
     const dx = compact ? labelX : divider + w * 0.12
     const dy = compact ? y + 49 : cy
     write(c, arrow, dx - 30, dy, 22, color, 'center')
