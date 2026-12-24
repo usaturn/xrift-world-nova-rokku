@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openCareer } from '../src/cannonball/careerStorage.ts'
-import { freshProfile, settle } from '../src/cannonball/records.ts'
+import { jobIds } from '../src/cannonball/jobs.ts'
+import { baseSetup, freshProfile, selectJob, selectStyle, settle, thresholds } from '../src/cannonball/records.ts'
 
 function memory(value) {
   return {
@@ -71,4 +72,37 @@ test('guest progress is usable locally without reading or writing another player
   assert.equal(local.high, finish.earned)
   assert.equal(player.value, old)
   assert.equal(shared.value, undefined)
+})
+
+test('previewing locked drives and jobs keeps the current selection intact', () => {
+  const rookie = freshProfile()
+  assert.equal(selectJob(rookie, baseSetup, 'eco'), baseSetup)
+  const qualified = settle(rookie, { earned: thresholds.A })
+  const order = selectJob(qualified, baseSetup, 'eco')
+  assert.ok(order.job)
+  assert.equal(selectJob(qualified, order, 'army'), order)
+  assert.equal(selectStyle(qualified, order, 'duel'), order)
+  const veteran = settle(qualified, { earned: thresholds.NEURO })
+  assert.equal(selectStyle(veteran, order, 'reverse'), order)
+  assert.equal(selectStyle(veteran, order, 'fessler'), order)
+})
+
+test('switching drives keeps compatible orders and accepting one from pursuit selects the right car', () => {
+  const profile = { ...freshProfile(), high: thresholds.NEURO, jobs: jobIds, titles: ['雷鳴を超えし者'] }
+  const setup = { ...baseSetup, paint: 1, remix: true }
+  const order = selectJob(profile, setup, 'eco')
+  const duel = selectStyle(profile, order, 'duel')
+  const city = selectStyle(profile, duel, 'fessler')
+  assert.equal(city.job, order.job)
+  assert.deepEqual(selectStyle(profile, city, 'normal'), order)
+  const pursuit = selectStyle(profile, city, 'reverse')
+  assert.equal(pursuit.job, undefined)
+  assert.deepEqual(selectJob(profile, pursuit, order.job), order)
+  assert.equal(selectJob(profile, pursuit), pursuit)
+  const army = selectJob(profile, pursuit, 'army')
+  assert.equal(army.style, duel.style)
+  assert.ok(army.job)
+  assert.deepEqual(selectStyle(profile, army, 'duel'), army)
+  assert.deepEqual(selectStyle(profile, army, 'normal'), { ...setup, job: undefined })
+  assert.deepEqual(selectJob(profile, army), { ...duel, job: undefined })
 })

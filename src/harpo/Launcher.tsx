@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { Interactable, LAYERS, useXRift } from '@xrift/world-components'
 import { CanvasTexture, Color, Euler, Raycaster, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Group, type Mesh, type MeshBasicMaterial, type Object3D } from 'three'
@@ -9,15 +9,15 @@ import { paintRouteCard } from '../cannonball/routeCard'
 import { paintPoster } from './poster'
 import {
   guideButtons,
-  howtoButton,
   layoutGuide,
-  logoBox,
+  menuPages,
+  menuTitles,
   metre,
   paintGuide,
   posterSize,
   posterLayout,
   selectorLayout,
-  startButton,
+  type MenuPage,
   type Picture,
   type Rect,
 } from './howto'
@@ -25,8 +25,6 @@ import { useBlips } from './blips'
 import { logoShader, logoUniforms, posterShader, posterUniforms, themePoster, type LogoUniforms, type PosterUniforms } from './posterFx'
 import { Bulbs, type Lamp } from './Bulbs'
 import { Hotspot } from './Hotspot'
-import { styles } from '../cannonball/records'
-import { jobs } from '../cannonball/jobs'
 import { TimeBoard } from './TimeBoard'
 import type { Career } from '../cannonball/useCareer'
 import { Stage } from './Stage'
@@ -135,15 +133,13 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
   useMemo(() => {
     for (const texture of textures) texture.colorSpace = SRGBColorSpace
   }, [textures])
+  const [menu, setMenu] = useState<MenuPage | null>(null)
+  const layout = useMemo(() => posterLayout(portrait, game.id === 'cannonball'), [portrait, game.id])
   // null: the poster with START. A number: the how-to page on show.
-  const [times, setTimes] = useState(false)
   const [page, setPage] = useState<number | null>(null)
   const guide = useMemo(() => layoutGuide(game.guide, portrait), [game, portrait])
   const shown = page === null ? null : Math.min(page, guide.pages.length - 1)
-  const { style, job } = career.setup
-  const drive = game.id === 'cannonball' && (style !== 'normal' || job)
-    ? styles[style] + (job ? '　依頼　' + jobs[job][0] : '')
-    : undefined
+  const { setup, profile } = career
   const map = useMemo(() => {
     const canvas =
       shown === null
@@ -158,7 +154,8 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
             games,
             games.map((entry) => textures[urls.indexOf(baseUrl + entry.art)]?.image as Picture | undefined),
             index,
-            drive,
+            setup,
+            profile.high,
           )
         : paintGuide(game.title + '　' + game.subtitle, art.image, guide, shown, game.theme, {
             route: (c, box) => paintRouteCard(c, box, course, undefined, 0, portrait ? 22 : 20),
@@ -167,7 +164,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, mode, guide, shown, games, index, textures, urls, baseUrl, drive])
+  }, [game, art, shopName, scores, bank, portrait, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile.high])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])
@@ -193,10 +190,10 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
     fx.map.value = map
     logoFx.map.value = logo
     // START only blinks on the poster, and the sky's planes only fly over the art.
-    themePoster(fx, theme, shown === null ? startButton(portrait) : { x: -99, y: -99, w: 1, h: 1 }, portrait || shown !== null)
-  }, [fx, logoFx, map, logo, theme, portrait, shown])
+    themePoster(fx, theme, shown === null ? layout.start : { x: -99, y: -99, w: 1, h: 1 }, portrait || shown !== null)
+  }, [fx, logoFx, map, logo, theme, portrait, shown, layout])
   const logoAspect = (logo.image as Picture | undefined)?.width ? (logo.image as Picture).width / (logo.image as Picture).height : 1200 / 520
-  const plane = logoPlane(logoBox(portrait), logoAspect)
+  const plane = logoPlane(layout.logo, logoAspect)
 
   const buttons = guideButtons(portrait)
   // Switching a game or a page squeezes the poster open from its centre line and flashes it.
@@ -208,16 +205,21 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
   const bars = useRef<(Mesh | null)[]>([])
   const glide = useRef<Rect | null>(null)
   const accent2 = useMemo(() => new Color(theme.accent2), [theme])
-  function turn(kind: 'switch' | 'page' | 'open' | 'close') {
+  const turn = useCallback((kind: 'switch' | 'page' | 'open' | 'close') => {
     swap.current = clockNow()
     blip(kind)
-  }
+  }, [blip])
+  const closeMenu = useCallback(() => {
+    setMenu(null)
+    turn('close')
+  }, [turn])
   function pick(next: number) {
     const target = ((next % games.length) + games.length) % games.length
     if (target === index) {
       blip('page')
       return
     }
+    setMenu(null)
     choose(target)
     setPage((current) => (current === null ? null : 0))
     turn('switch')
@@ -249,8 +251,9 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
   useEffect(() => {
     if (!import.meta.env.DEV) return
     const targets: Record<string, Rect | undefined> = {
-      start: startButton(portrait),
-      howto: howtoButton(portrait),
+      ...layout.menu,
+      start: layout.start,
+      howto: layout.howto,
       prev: selector.prev,
       next: selector.next,
       close: buttons.close,
@@ -291,7 +294,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
         return [node?.userData.id, +h.distance.toFixed(2)]
       })
     }
-    Object.assign(window, { harpo: { pick, guide: setPage, ndc, look, hit, page: shown, game: game.id } })
+    Object.assign(window, { harpo: { pick, guide: setPage, ndc, look, hit, menu, page: shown, game: game.id } })
   })
   useFrame((_, delta) => {
     const t = clockNow()
@@ -353,13 +356,29 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
           <meshBasicMaterial vertexColors toneMapped={false} />
         </mesh>
         <Bulbs points={pillar} color={leds} size={ledSize} />
-        {times ? <TimeBoard career={career} close={() => setTimes(false)} /> : <group>
-          {shown === null && game.id === 'cannonball' && (
-            <Hotspot id="kaze-times" rect={posterLayout(portrait).history} label="走行設定・ランキング"
-              act={() => { career.refresh(); setTimes(true) }} />
+        {menu ? (
+          <TimeBoard page={menu} portrait={portrait} career={career} close={closeMenu} />
+        ) : <group>
+          {shown === null && layout.menu && (
+            <group>
+              <Hotspot id="harpo-start" rect={layout.start} label={game.title + ' を開始'} act={begin} />
+              {menuPages.map((key) => (
+                <Hotspot
+                  key={key}
+                  id={'kaze-' + key}
+                  rect={layout.menu[key]}
+                  label={menuTitles[key] + 'を開く'}
+                  act={() => {
+                    if (key === 'ranking') career.refresh()
+                    setMenu(key)
+                    blip('open')
+                  }}
+                />
+              ))}
+            </group>
           )}
           <group ref={poster}>
-            {shown === null ? (
+            {shown === null && layout.menu ? surfaceMesh : shown === null ? (
               <Interactable id="harpo-start" onInteract={begin} interactionText={game.title + ' を開始'}>
                 {surfaceMesh}
               </Interactable>
@@ -383,7 +402,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
           {shown === null ? (
             <Hotspot
               id="harpo-howto"
-              rect={howtoButton(portrait)}
+              rect={layout.howto}
               label={game.title + ' の遊び方'}
               act={() => {
                 setPage(0)

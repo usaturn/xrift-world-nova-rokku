@@ -43,6 +43,21 @@ export function availableStyles(profile: Profile) {
   return choices
 }
 
+export function selectStyle(profile: Profile, setup: Setup, style: Setup['style']): Setup {
+  if (style === setup.style || !availableStyles(profile).includes(style)) return setup
+  const job = style === 'reverse' || (setup.job === 'army' && style !== 'duel') ? undefined : setup.job
+  return { ...setup, style, job }
+}
+
+export function selectJob(profile: Profile, setup: Setup, job?: Job): Setup {
+  if (job === setup.job) return setup
+  if (!job) return { ...setup, job: undefined }
+  if (profile.high < thresholds.A) return setup
+  const style = job === 'army' ? 'duel' : setup.style === 'reverse' ? 'normal' : setup.style
+  if (!availableStyles(profile).includes(style)) return setup
+  return { ...setup, style, job }
+}
+
 export type Attempt = {
   times: Times
   previous?: Times

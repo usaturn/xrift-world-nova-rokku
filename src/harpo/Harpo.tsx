@@ -84,7 +84,7 @@ const games: Game[] = [
       stops: course.sections.map((section) => section.name),
     },
     subtitle: gameName.subtitle,
-    instructions: 'かすめて奪え / 並んで TAP でテザー / ゲートで送金 / P 一時停止 / Space 中断',
+    instructions: 'ボタンに照準を合わせて選択　／　START で出発',
     guide: cannonballGuide,
     // Decided with the owner: only Jennifer Rockwell's stars, and nothing else lit.
     guard: { artist: 'ジェニファー・ロックウェル', only: true },
@@ -113,7 +113,11 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   // A new run restores the last remaining special charges for the selected game.
   const [stock, setStock] = useState<Record<string, number>>({})
   const [preview] = useState(cannonballPreview)
-  const [choice, select] = useState<number>()
+  const [choice, select] = useState<number | undefined>(() => {
+    if (import.meta.env.DEV && !preview && new URLSearchParams(window.location.search).get('harpo') === 'kaze') {
+      return games.findIndex((entry) => entry.id === 'cannonball')
+    }
+  })
   const selected = choice ?? preview?.index ?? 0
   const game = games[selected]
   // The poster and START use the same mode. Changes to the stars only affect the next run.
