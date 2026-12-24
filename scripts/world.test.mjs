@@ -257,10 +257,57 @@ async function cabinet(t, search) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   root.render(h(sdk.TeleportProvider, { value: { teleport() {} } }, tree))
   return {
+    vite,
     get controls() { return controls },
     act: fn => flushSync(() => fn(controls)),
   }
 }
+
+test('the star mode stays on the storefront after a finish, even with no matching stars', async (t) => {
+  const shop = await cabinet(t, '?harpo=kaze')
+  const { paintPoster } = await shop.vite.ssrLoadModule('/src/harpo/poster.ts')
+  const { posterLayout } = await shop.vite.ssrLoadModule('/src/harpo/howto.ts')
+  const { cannonballModeInfo } = await shop.vite.ssrLoadModule('/src/stars.ts')
+  shop.act(c => c.start())
+  const race = { divisions: ['ANY%'], times: { total: 9000, gates: [], sectors: [9000] } }
+  shop.act(c => c.report({ earned: 100, race }, false))
+  const { games, index, career, scores, bank } = shop.controls
+  const game = games[index]
+  const art = createCanvas(1, 1)
+  const previous = globalThis.document
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  for (const portrait of [false, true]) {
+    const layout = posterLayout(portrait, career.profile.played)
+    assert.ok(layout.menu)
+    const { band } = layout
+    for (const r of [layout.strip, layout.start, ...Object.values(layout.menu)]) {
+      assert.ok(r.x + r.w <= band.x || band.x + band.w <= r.x || r.y + r.h <= band.y || band.y + band.h <= r.y)
+    }
+    function labels(mode) {
+      const canvas = createCanvas(1, 1)
+      globalThis.document = { createElement: () => canvas }
+      const pen = canvas.getContext('2d')
+      const lines = []
+      pen.fillText = (label, x, y) => {
+        const point = pen.getTransform().transformPoint({ x, y })
+        if (point.x >= band.x && point.x < band.x + band.w && point.y >= band.y && point.y < band.y + band.h)
+          lines.push(label)
+      }
+      paintPoster(game, art, undefined, scores, bank, portrait, layout, mode, games, [], index, career.setup, career.profile)
+      return lines
+    }
+    const [mode, info] = Object.entries(cannonballModeInfo)[0]
+    const active = labels(mode)
+    const idle = labels(undefined)
+    assert.ok(active.includes(info.name))
+    assert.ok(idle.some(label => active.includes(label)))
+    assert.ok(idle.some(label => !active.includes(label)))
+    assert.ok(!idle.includes(info.name))
+  }
+})
 
 test('Cannonball keeps the requested preview mode when restarting from the cabinet', async (t) => {
   const shop = await cabinet(t, '?cannonball=tumbler&mode=invincible')

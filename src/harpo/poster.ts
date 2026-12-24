@@ -19,8 +19,8 @@ function modeLine(game: Game, mode: StarMode) {
   return specialHint(mode) + ' が発動'
 }
 
-/** The band's mode name and colour, once the lit stars match a mode */
-function modeTitle(mode: Exclude<StarMode, undefined>) {
+function modeTitle(mode: StarMode) {
+  if (!mode) return { title: '未発動', color: '#c5b9da' }
   if (mode === 'invincible') return { title: '∞ 無敵モード', color: '#ffa5e2' }
   if (isCannonballMode(mode)) return { title: cannonballModeInfo[mode].name, color: cannonballModeInfo[mode].color }
   return { title: specialTitles[mode], color: mode === 'finisher' ? '#ffd76e' : '#ffa5e2' }
@@ -208,8 +208,7 @@ export function paintPoster(
     } else text(c, 'HARPO DRIVE', L.shop.x, L.shop.y + L.shop.h / 2, L.shop.h * 0.75, shop.bulb, L.shop.w)
   }
   paintSelector(c, games, arts, selected, portrait, theme.accent2)
-  // A hidden mode replaces the route strip on KAZE's portrait poster.
-  if (!L.menu || !portrait || !mode) strip(c, game, L.strip, theme, portrait)
+  strip(c, game, L.strip, theme, portrait)
   if (L.menu) {
     const order = setup.job ? jobs[setup.job][0] : profile.high < thresholds.A ? 'Aランクで受注' : '依頼を選ぶ'
     choice(c, L.menu.modes, 'modes', styles[setup.style], portrait)
@@ -234,27 +233,27 @@ export function paintPoster(
     for (const key of ['modes', 'orders', 'garage', 'collection'] as const) {
       if (![...unread].some(mark => mark.startsWith(key + '/'))) continue
       const r = L.menu[key]
-      const x = r.x + r.w - 86
-      plate(c, x, r.y - 9, 74, 27, '#ffdf61', 6)
-      text(c, 'NEW', x + 37, r.y + 5, 21, '#241029', 68, true)
+      // On narrow choices the title reaches the right edge. Put NEW above the icon instead.
+      const x = portrait && (key === 'modes' || key === 'orders') ? r.x + 40 : r.x + r.w - 49
+      plate(c, x - 35, r.y - 9, 70, 24, '#ffdf61', 6)
+      text(c, 'NEW', x, r.y + 3, 20, '#241029', 64, true)
     }
   }
 
-  // The star band shows only once the lit stars match a hidden mode: a slanted tag, then the mode's name.
-  // Without a mode it stays empty, so the poster gives no hint of which stars count.
-  if (mode) {
-    const { title, color } = modeTitle(mode)
-    const band = L.band
-    const tagW = portrait ? 200 : 250
-    slant(c, { x: band.x, y: band.y, w: tagW, h: band.h }, (w, h) => {
-      plate(c, -w / 2, -h / 2, w, h, theme.band)
-      text(c, '隠しモード', 0, 0, h * 0.46, '#ffffff', w - 20, true)
-    }, -0.1)
-    const space = band.w - tagW - 16
-    const sx = band.x + tagW + 16
-    rimmed(c, { x: sx, y: band.y, w: space, h: band.h }, theme.ink + 'ee', theme.band, 2, 6)
-    text(c, title, sx + space / 2, band.y + band.h / 2, band.h * (mode === 'invincible' ? 0.55 : 0.5), color, space - 16, true)
-  }
+  // Keep the status visible without revealing which stars activate a mode.
+  const { title, color } = modeTitle(mode)
+  const band = L.band
+  // In portrait the reticle rests over this row when returning to the shop.
+  const gap = portrait ? 56 : 16
+  const tagW = portrait ? (band.w - gap) / 2 : 300
+  slant(c, { ...band, w: tagW }, (w, h) => {
+    plate(c, -w / 2, -h / 2, w, h, theme.band)
+    text(c, '星の隠しモード', 0, 0, Math.min(h * 0.6, 40), '#ffffff', w - 16, true)
+  }, -0.1)
+  const space = band.w - tagW - gap
+  const sx = band.x + tagW + gap
+  rimmed(c, { x: sx, y: band.y, w: space, h: band.h }, theme.ink + 'ee', theme.band, 2, 6)
+  text(c, title, sx + space / 2, band.y + band.h / 2, Math.min(band.h * 0.7, 46), color, space - 16, true)
 
   const { copper, silver, gold: g, platinum } = coins(bank)
   const wallet = 'C ' + copper + '    S ' + silver + '    G ' + g + '    P ' + platinum
