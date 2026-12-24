@@ -307,6 +307,28 @@ export function distance(m: number) {
   return m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.round(m) + 'm'
 }
 
+/** Positive offsets are ahead of the player. Never round up to an escape distance. */
+export function relativeDistance(offset: number) {
+  const metres = Math.floor(Math.abs(offset))
+  if (!metres) return '並走 0 m'
+  return (offset > 0 ? '前方 ' : '後方 ') + metres + ' m'
+}
+
+function pursuerName(car: Car) {
+  if (car.paint === 'escort') return '紅蓮の護衛'
+  return car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0]
+}
+
+/** The front car is the last one to clear. Only the race rules decide when it stops pursuing. */
+export function pursuitGap(view: RunView) {
+  if (view.phase !== 'race') return null
+  let front: Car | undefined
+  for (const car of view.cars) {
+    if (car.active && car.role === 'pursuit' && (!front || car.s > front.s)) front = car
+  }
+  return front ? { name: pursuerName(front), offset: front.s - view.s } : null
+}
+
 const accentOf = (view: RunView) => view.section.look?.accent ?? cyan
 
 function lineGlow(c: Pen, x0: number, x1: number, y: number, color: string, h = 2) {
@@ -585,17 +607,35 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
   shine(c, gate.label, x + w - 16, y + 77, 20, gate.color, 'right', w - 150, 6)
 }
 
-function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size = 52) {
+function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size: number, layout: Layout) {
   const low = view.clock < 10 && view.phase === 'race'
-  pair(c, '残り時間', 'TIME', cx, y, low ? red : tone, 'center', 14)
-  shine(c, formatTime(view.clock), cx, y + size * 0.72, size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
+  // The clock header stays visible through radio blackouts and jet warnings on every dashboard.
+  const gap = pursuitGap(view)
+  if (gap) {
+    const wide = layout === 'pc' || layout === 'landscape'
+    const half = wide ? 154 : 128
+    // Leave the upper right corner to the platform's buttons on phones held sideways.
+    if (layout === 'landscape') y += 12
+    const color = gap.offset < 0 ? cyan : amber
+    frame(c, cx - half, y - 20, half * 2, 30, color, 6, '#020f1fee')
+    write(c, gap.name, cx - half + 12, y - 5, wide ? 21 : 17, white, 'left', wide ? 162 : 132)
+    shine(c, relativeDistance(gap.offset), cx + half - 12, y - 5, wide ? 24 : 20, color, 'right', wide ? 116 : 96, 6)
+  } else pair(c, '残り時間', 'TIME', cx, y, low ? red : tone, 'center', 14)
+  shine(c, formatTime(view.clock), cx, y + size * 0.72 + (gap ? 4 : 0), size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
   let extend: Popup | undefined
   for (const p of view.popups) if (p.kind === 'checkpoint' && p.age < 2.5) extend = p
   if (extend) {
     c.save()
     c.globalAlpha *= 1 - clamp01((extend.age - 2) / 0.5)
-    if (extend.sub) shine(c, extend.sub, cx, y + size * 1.5 + 23, 19, white, 'center', 236, 6)
-    shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, y + size * 1.5, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', 236, 14, true)
+    const row = y + size * 1.5
+    if (gap && extend.sub && (layout === 'landscape' || layout === 'dash')) {
+      // Keep the split and time bonus on one line above the wallet.
+      shine(c, extend.text, cx - 140, row, 18, green, 'left', 106, 6)
+      shine(c, extend.sub, cx + 140, row, 17, white, 'right', 166, 6)
+    } else {
+      if (extend.sub) shine(c, extend.sub, cx, row + 23, 19, white, 'center', 236, 6)
+      shine(c, extend.text.replace(/\s*s$/, '').replace(/\s*EXTEND$/, '') + ' EXTEND', cx, row, 22 * (1 + 0.4 * (1 - ease(extend.age / 0.2))), green, 'center', 236, 14, true)
+    }
     c.restore()
   }
 }
@@ -1354,13 +1394,14 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
   // LIMITS (added by limits): only the nearest member on each side, so a pack does not stack its labels.
   const nearest = [-Infinity, -Infinity]
   for (const car of view.cars) {
+    if ((car.job ?? 0) < 0) continue
     const ds = car.s - view.s
     const k = car.x < view.x - 0.3 ? 0 : 1
     // 新星狂走會 (added by shinsei) groups the same way.
     if (car.active && ((car.gang && car.role === 'limits') || (car.crew && car.role === 'shinsei')) && ds <= -4) nearest[k] = Math.max(nearest[k], ds)
   }
   for (const car of view.cars) {
-    if (!car.active || car.role === 'down' || car.role === 'patrol') continue
+    if (!car.active || car.role === 'down' || car.role === 'patrol' || (car.job ?? 0) < 0) continue
     const ds = car.s - view.s
     if (ds > -4 || ds < -90) continue
     // LIMITS (added by limits): the gang's toxic yellow-green, gold for the head, blinking like police.
@@ -1388,7 +1429,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.fill()
     }
     const label = crew ? '狂走會' : gang ? 'LIMITS' : car.jet?.narukami ? '鳴雷' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
-    write(c, label + ' ' + Math.round(-ds) + 'm', x, y, 13, color, 'center')
+    write(c, label + ' ' + Math.floor(-ds) + 'm', x, y, 13, color, 'center')
     c.restore()
   }
 }
@@ -1884,7 +1925,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const radioH = atGate(view) ? 42 : compact ? 130 : 162
     const coinSize = compact ? 21 : 28
     ar(() => wallet(c, 16, y, w - 304, view, memo, t, coinSize))
-    clock(c, w - 144, y + 15, view, t, tone, compact ? 38 : 46)
+    clock(c, w - 144, y + 15, view, t, tone, compact ? 38 : 46, kind)
     y += coinSize * 2.4 + 56
     ar(() => comms(c, 16, y, w - 32, radioH, view, t))
     y += radioH + 10
@@ -1971,7 +2012,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     if (phone) mapPanel(c, 24 + 200 + 12, phoneRadarY, 236, phoneRadarH, view, course, t, 'all', 12)
     else mapPanel(c, 24, topY + 116, 330, mapH, view, course, t, 'all', 14)
   })
-  clock(c, right + colW / 2, rightY + 8, view, t, tone, phone ? 44 : 52)
+  clock(c, right + colW / 2, rightY + 8, view, t, tone, phone ? 44 : 52, kind)
   // Warnings and the countdown fit between the radio and the road.
   const upperTop = radioY + radioH + 10
   const upperBottom = h * 0.37
@@ -2077,7 +2118,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     c.restore()
   }
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
-  clock(c, w - 170, 28, view, t, tone, 44)
+  clock(c, w - 170, 28, view, t, tone, 44, B.kind)
   speedCluster(c, w / 2, 330, 150, view, t, tone)
   modePanel(c, w / 2 - 170, 338, 340, 46, view, t, 21)
   ar(() => {
@@ -2390,7 +2431,7 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     write(c, 'BH 巡回中', tagW / 2, top + 33, 32, accent, 'center', tagW - 40)
   } else if (police) {
     const on = blink(t, 2 + car.threat * 3)
-    write(c, car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0], 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
+    write(c, pursuerName(car), 20, top + 18, 17, on ? white : red, 'left', tagW - 40)
     write(c, 'THREAT', 20, top + 46, 13, red)
     cells(c, 80, top + 38, tagW - 110, 14, car.threat, 8, on ? red : '#ff3156aa', '#ff315622')
   } else if (!scanned) {

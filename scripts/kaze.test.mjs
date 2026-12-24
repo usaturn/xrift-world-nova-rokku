@@ -11,6 +11,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
@@ -139,6 +140,43 @@ test('a gang and a patrol joining the chase on the same frame both get their int
   }
 })
 
+function encounter(kind) {
+  const { start } = course.events.find(event => event.kind === kind)
+  const run = launch({ from: start - 2 })
+  run.view.speed = 60
+  tick(run)
+  watchIntros(run)
+  return run
+}
+
+test('the LIMITS gap follows the front rider until the last rider drops out', () => {
+  const run = encounter('limits')
+  const pack = run.cars.filter(c => c.active && c.role === 'limits').sort((a, b) => b.s - a.s)
+  const { view } = run
+  assert.equal(view.limits.frontOffset, pack[0].s - view.s)
+  pack[0].job = -1
+  tick(run)
+  assert.equal(view.limits.frontOffset, pack[1].s - view.s)
+  for (const car of pack) car.job = -1
+  tick(run)
+  assert.equal(view.limits.frontOffset, null)
+})
+
+test('the wall gap stops tracking Hans when he leaves the formation to attack', () => {
+  const run = encounter('shinsei')
+  const { view, cars } = run
+  const hans = cars.find(c => c.active && c.crew === 'hans')
+  const wall = cars.filter(c => c.active && c.crew === 'wall')
+  assert.equal(view.shinsei.distance, hans.s - view.s)
+  hans.s = view.s + 11
+  wall.forEach((car, i) => { car.s = view.s - 7 - i })
+  tick(run)
+  assert.ok(hans.s > view.s)
+  assert.equal(view.shinsei.distance, wall[0].s - view.s)
+  tick(run, 10)
+  assert.equal(view.shinsei.phase, 'breach')
+})
+
 test('a full-speed lane change settles in the next lane before the next steering input', () => {
   const run = launch({ from: 1800 })
   run.view.speed = 70
@@ -177,15 +215,22 @@ test('patrols and dispatched cars share the same opening, interval and HEAT limi
   const { view, pursuing, advance, patrol } = highway(3.8)
   advance(3.95)
   const car = patrol(45)
+  assert.equal(pursuitGap(view), null)
   advance(0.2)
   assert.equal(car.role, 'pursuit')
+  assert.equal(pursuitGap(view).offset, car.s - view.s)
   assert.equal(pursuing().length, 1)
   car.s = view.s + 120
   advance(2.3)
   assert.equal(pursuing().length, 2)
+  const second = pursuing().find(c => c !== car)
+  assert.equal(pursuitGap(view).offset, car.s - view.s)
+  second.s = car.s + 10
+  assert.equal(pursuitGap(view).offset, second.s - view.s)
   view.heat = 2.8
   advance(0.1)
   assert.equal(pursuing().length, 1)
+  assert.equal(pursuitGap(view).offset, pursuing()[0].s - view.s)
   assert.ok(!view.drone)
 })
 
@@ -276,9 +321,11 @@ test('escaping the Dark Tumbler unlocks the duel even when leaving before the ai
   const unit = drive.cars.find(c => c.active && c.jet)
   assert.ok(unit && !unit.jet.narukami)
   watchIntros(drive)
+  assert.equal(pursuitGap(drive.view).offset, unit.s - drive.view.s)
   unit.s = drive.view.s - 310
   tick(drive)
   assert.ok(!unit.active)
+  assert.equal(pursuitGap(drive.view), null)
   drive.quit()
   const profile = settle(freshProfile(), drive.view.result)
   const next = launch({ from: marks.base[0], profile, setup })
@@ -305,8 +352,10 @@ test('Narukami requires a continuous lead and the airport before awarding the es
   lead(20, 1)
   lead(60, 25)
   assert.ok(unit.active)
+  assert.equal(pursuitGap(run.view).offset, unit.s - run.view.s)
   lead(60, 16)
   assert.ok(!unit.active)
+  assert.equal(pursuitGap(run.view), null)
   assert.equal(run.view.result, undefined)
   cross(run, course.length)
   assert.equal(run.view.result.duel, 'escaped')
@@ -333,8 +382,10 @@ test('the first heavy impact breaks only the armor, the next one defeats Narukam
   }
   hit()
   assert.equal(unit.role, 'pursuit')
+  assert.ok(pursuitGap(run.view))
   hit()
   assert.equal(unit.role, 'down')
+  assert.equal(pursuitGap(run.view), null)
   cross(run, course.length)
   assert.equal(run.view.result.duel, 'down')
   assert.equal(run.view.result.ending, undefined)

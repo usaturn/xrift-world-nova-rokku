@@ -3127,11 +3127,17 @@ export function createRun(
       return
     }
     let left = 0
-    for (const car of p.members) if (riding(car)) left++
-    const shown = (view.limits ??= { phase: p.phase, pressure: 0, left: 0, count: 0, head: false, age: 0, amount: 0 })
+    let front = -Infinity
+    for (const car of p.members) {
+      if (!riding(car)) continue
+      left++
+      front = Math.max(front, car.s)
+    }
+    const shown = (view.limits ??= { phase: p.phase, pressure: 0, left: 0, count: 0, frontOffset: null, head: false, age: 0, amount: 0 })
     shown.phase = p.phase
     shown.pressure = p.pressure
     shown.left = left
+    shown.frontOffset = left ? front - view.s : null
     shown.count = p.members.length
     shown.head = !!p.head
     shown.age = p.age
@@ -3628,11 +3634,15 @@ export function createRun(
     }
     // Mirror for the HUD.
     let shownLeft = 0,
-      shownAhead = 0
+      shownAhead = 0,
+      front = -Infinity
     for (const car of c.members)
       if (car.active && car.role === 'shinsei' && car.job >= 0) {
         shownLeft++
-        if (inWall(car) && car.s - view.s > -crewTune.breach) shownAhead++
+        if (inWall(car) && car.s - view.s > -crewTune.breach) {
+          shownAhead++
+          front = Math.max(front, car.s)
+        }
       }
     const hansState: CrewView['hans'] = !c.hans
       ? null
@@ -3659,7 +3669,7 @@ export function createRun(
       boss: null,
     })
     shown.phase = c.phase
-    shown.distance = Number.isFinite(wall) ? Math.max(0, Math.round(wall)) : 0
+    shown.distance = shownAhead ? front - view.s : 0
     shown.left = shownLeft
     shown.count = c.members.length
     shown.downs = c.downs

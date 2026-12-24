@@ -564,10 +564,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // multiplier. Phones held sideways: a strip right of the speedometer, under the rear warnings and left of
     // the platform's buttons. Upright phones: the strip over the wheel.
     const gang = racing || view.limits ? view.limits : null
-    const signOn = !!gang && !!signText(gang)
+    const headline = gang && signText(gang)?.[0]
     // 新星狂走會 (added by shinsei): its sign takes the same place (the two never ride at once).
     const crew = racing || view.shinsei ? view.shinsei : null
-    const crewOn = !!crew && !!crewText(crew)
+    const crewHeadline = crew && crewText(crew)?.[0]
     const screen = parts.screen
     if (screen.width !== size.width || screen.height !== size.height) {
       const [cw, ch] = canvasSize(Math.max(1, size.width), Math.max(1, size.height))
@@ -620,11 +620,11 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // the platform's buttons. Upright phones: the strip over the wheel.
     const sign = pc ? parts.card : parts.banner
     ;(pc ? parts.banner : parts.card).mesh.visible = false
-    sign.mesh.visible = signOn
-    if (gang && signOn) {
+    sign.mesh.visible = !!headline
+    if (gang && headline) {
       place(sign)
       const p = gang.pressure
-      const key = [gang.phase, gang.age < 0.5 ? Math.floor(gang.age * 30) : 'o', gang.age < 2.6 && blink(t, 4), blink(t, 3), gang.left, Math.floor(p * 50), p > 0.65 && blink(t, 3 + p * 6)].join('|')
+      const key = [headline, gang.age < 0.5 ? Math.floor(gang.age * 30) : 'o', gang.age < 2.6 && blink(t, 4), blink(t, 3), gang.left, Math.floor(p * 50), p > 0.65 && blink(t, 3 + p * 6)].join('|')
       if (key !== sign.key && t - sign.at >= 0.033) {
         sign.key = key
         sign.at = t
@@ -636,8 +636,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // 新星狂走會 sign: on a phone the strip sits where the LIMITS strip does.
     const crewSign = pc ? parts.crewCard : parts.crewBanner
     ;(pc ? parts.crewBanner : parts.crewCard).mesh.visible = false
-    crewSign.mesh.visible = crewOn
-    if (crew && crewOn) {
+    crewSign.mesh.visible = !!crewHeadline
+    if (crew && crewHeadline) {
       place(crewSign)
       const p = crew.harm
       const key = [
@@ -645,7 +645,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         crew.age < 0.5 ? Math.floor(crew.age * 30) : 'o',
         crew.age < 2.6 && blink(t, 4),
         blink(t, 3),
-        crew.distance >> 2,
+        crewHeadline,
         crew.ahead,
         crew.hans,
         crew.queen,

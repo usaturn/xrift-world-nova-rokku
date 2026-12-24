@@ -291,6 +291,8 @@ export type Car = {
   skimmed: boolean
   /** Added by limits: the car rides with the street gang LIMITS ('head' = the leader with the gold eye) */
   gang?: 'member' | 'head'
+  /** LIMITS and 新星狂走會: negative once the rider has dropped out, even while still on the road. */
+  job?: number
   /**
    * Added by shinsei: rides with the biker union 新星狂走會 on an ordinary car or bike dressed up as a 族車.
    * 'wall' rolls across the lanes ahead, 'raider' rams from the side (特攻), 'hans' is “狂戦士”ハンス・ヴィッカーズ
@@ -315,6 +317,8 @@ export type GangView = {
   /** Members still on the player, and how many came */
   left: number
   count: number
+  /** Foremost member still chasing, in metres from the player (+ ahead), or null once all have left */
+  frontOffset: number | null
   /** The head (gold eye) rides with this pack */
   head: boolean
   /** Seconds since the phase began */
@@ -331,8 +335,9 @@ export type CrewView = {
    * enough and left, 'gone' they got bored and left
    */
   phase: 'approach' | 'rolling' | 'breach' | 'smashed' | 'wrecked' | 'gone'
-  /** Meters to the wall (approach), riders still on the road and how many came, riders the player took down */
+  /** Metres to the front of the wall (+ ahead, − behind) until the last wall rider is cleared. */
   distance: number
+  /** Riders still on the road and how many came, riders the player took down */
   left: number
   count: number
   downs: number
