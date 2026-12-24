@@ -3,6 +3,7 @@
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { marks } from './course'
+import { armyRewards, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
@@ -55,6 +56,7 @@ export type Cue =
   | 'nitro'
   | 'heat'
   | 'warning'
+  | 'jet'
   | 'takedown'
   | 'tick'
   | 'goal'
@@ -85,6 +87,8 @@ export type RunOptions = {
   random?: () => number
   /** Development: start the race at this distance instead of the garage, with 45 s on the clock */
   from?: number
+  /** Development preview starting just after a successful military checkpoint. */
+  previewTumbler?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +304,7 @@ export const kinds: Record<CarKind, KindSpec> = {
 const tiers = [
   { top: 76, threat: 0.45, name: 'BLACK HOUND', sub: '追跡車接近' },
   { top: 64, threat: 0.6, name: '機装対策課', sub: '重装甲車 前方' },
-  { top: 84, threat: 0.9, name: darkTumbler, sub: 'BH撤退　N◎VA軍が単独追跡' },
+  { top: tumbler.top, threat: 0.9, name: darkTumbler, sub: 'BH撤退　N◎VA軍が単独追跡' },
 ]
 /** Pursuers allowed at each wanted level */
 const pursuitCap = [0, 1, 2, 2, 3, 3]
@@ -313,7 +317,7 @@ type Zone = {
   pace: number
   mix: Record<Traffic, number>
   patrol: number
-  /** Army ground (the Tateyama base, the airport garrison): military trucks, Dark Tumbler at HEAT 5, HEAT never below 1, 0.8 HEAT for a roadblock */
+  /** Army ground: military trucks, HEAT never below 1, 0.8 HEAT for a roadblock */
   army: boolean
   /** Later half of the route: the combo window is tuning.combo.late */
   late: boolean
@@ -476,6 +480,8 @@ export type Vehicle = Car & {
   spin: number
   react: number
   jammed: number
+  /** Lateral speed imparted by the Tumbler when it knocks traffic aside. */
+  knockback?: number
   /** Seconds left to pull over. Already inactive for collisions, arrests, radar and sirens. */
   withdrawing: number
   /** Armored transports: seconds to the next ram while tethered */
@@ -713,7 +719,10 @@ export function createRun(
   let maxHeat = 0
   let lastLevel = 0
   let pursuitClock = 4
-  let armyDeployed = false
+  let army: keyof typeof armyRewards | null = null
+  let armyPending = !!options.previewTumbler
+  let neuroAtPortal = 0
+  const plantCut = course.cuts.find((cut) => cut.at === marks.plantJunction)
   let spawnClock = 0
   let lockAge = 0
   let lastTetherable = -Infinity
@@ -827,7 +836,7 @@ export function createRun(
    */
   function chatter(key: ChatKey, car?: Vehicle): string | null {
     const chat: Chat = chats[key]
-    if (armyDeployed && chat.who.side === 'hound') return null
+    if (army && chat.who.side === 'hound') return null
     const last = spoken.get(key)
     if (last !== undefined && (chat.once || run.t - last < (chat.cool ?? 0))) return null
     let who = chat.who.name
@@ -1023,6 +1032,8 @@ export function createRun(
     car.spin = 0
     car.react = 0
     car.jammed = 0
+    car.jet = undefined
+    car.knockback = undefined
     car.ram = 2
     car.base = car.speed
     car.paint = kind === 'truck' && zone(s).army && random() < 0.6 ? 'military' : 'plain'
@@ -1213,6 +1224,24 @@ export function createRun(
 
   function steerPolice(car: Vehicle, dt: number) {
     const dx = car.s - view.s
+    if (car.jet) {
+      if (run.tumblerIntro !== null) return
+      const phase = car.jet.phase
+      car.react = Math.max(0, car.react - dt)
+      if (car.react <= 0 && car.jammed <= 0) updateJet(car.jet, run.t, -dx)
+      if (phase !== 'warning' && car.jet.phase === 'warning') emit('jet')
+      const goal = tumblerTarget(car, view, run.car.lat, (car.width + player.width) / 2)
+      // After a heavy impact the driver can still brake and steer, but can't accelerate yet.
+      if (car.react <= 0 || goal.speed < car.speed) {
+        const acceleration = goal.speed < car.speed ? 20 : car.jet.phase === 'firing' ? 26 : 9
+        car.speed = approach(car.speed, Math.max(-6, goal.speed), acceleration * dt)
+      }
+      const steer = dx > 6 ? 3.5 : 6
+      car.lat = approach(car.lat, clamp((goal.x - car.x) * 2.5, -steer, steer), 20 * dt)
+      car.x = clamp(car.x + car.lat * dt, -course.edge, course.edge)
+      car.jammed = Math.max(0, car.jammed - dt)
+      return
+    }
     const tier = tiers[car.tier]
     const top = tier.top - (car.jammed > 0 ? 15 : 0)
     car.jammed = Math.max(0, car.jammed - dt)
@@ -1302,16 +1331,18 @@ export function createRun(
   }
 
   /** Hand over only once the army car actually has a free spawn point and a slot in the pool. */
-  function handOverPursuit(tumbler: Vehicle) {
+  function handOverPursuit(unit: Vehicle) {
     hush('hound')
     chatter('reiWithdraw')
-    armyDeployed = true
+    armyPending = false
+    army = 'chasing'
+    unit.jet = { phase: 'idle', ignition: -Infinity }
     run.tumblerIntro = 0
     chatter('tumblerLaunch')
     view.drone = null
     view.bust = 0
     for (const car of cars) {
-      if (!car.active || car === tumbler || (car.role !== 'pursuit' && car.role !== 'patrol')) continue
+      if (!car.active || car === unit || (car.role !== 'pursuit' && car.role !== 'patrol')) continue
       car.active = false
       car.threat = 0
       car.blink = car.x < 0 ? -1 : 1
@@ -1329,15 +1360,16 @@ export function createRun(
     pursuers.forEach((car, slot) => (car.slot = slot))
     let escaped = false
     for (const car of cars) {
-      if (!car.active || car.role !== 'pursuit' || car.s - view.s > -200) continue
+      if (!car.active || car.role !== 'pursuit' || view.s - car.s < (car.tier === 2 ? tumbler.escape : 200)) continue
       car.active = false
-      if (car.slot < cap || car.kind !== 'police') {
+      if (car.tier === 2 || car.slot < cap || car.kind !== 'police') {
         popup('bonus', 'ESCAPED', '追跡を振り切った')
         emit('checkpoint')
         escaped = true
       }
     }
-    if (escaped && armyDeployed) {
+    if (escaped && army === 'chasing') {
+      army = 'escaped'
       hush('army')
       chatter('tumblerGone')
     } else if (escaped) {
@@ -1345,15 +1377,18 @@ export function createRun(
       if (!cars.some((car) => car.active && car.role === 'pursuit')) chatter('houndGone')
     }
     // Neither agency sends reinforcements after the handover, even at maximum HEAT.
-    if (armyDeployed) return
+    if (army) return
     const section = view.section.id
     const chasing = pursuers.filter((car) => car.active && car.slot < cap).length
-    const tier = chasing === 2 ? (level >= 5 && zones[section].army ? 2 : level >= 4 ? 1 : 0) : 0
     const rear = view.s - 110
-    // Do not launch straight into the army's own barricade after the player has passed it.
-    const waitForClearance = tier === 2 && view.roadblock && view.s >= view.roadblock.s && rear <= view.roadblock.s + 5
-    if (chasing < cap && pursuitClock <= 0 && section !== 'kisara' && !waitForClearance) {
-      const lane = laneOf(view.x)
+    // The military clearance is earned at the gate, independent of police spawn slots or later HEAT.
+    const dispatch = armyPending && !view.cut && view.s > (plantCut?.s ?? marks.base[1]) && rear > marks.base[1] + 5
+    const tier = dispatch ? 2 : chasing === 2 && level >= 4 ? 1 : 0
+    if (dispatch || (!armyPending && chasing < cap && pursuitClock <= 0 && section !== 'kisara')) {
+      let lane = laneOf(view.x)
+      if (dispatch) {
+        for (let i = 0; i < course.lanes && !free(rear, course.laneX(lane), 20); i++) lane = (lane + 1) % course.lanes
+      }
       const car =
         tier === 1
           ? spawn('police', view.s + 260, integer([0, course.lanes - 1]), 'pursuit', 30)
@@ -1423,7 +1458,10 @@ export function createRun(
     car.spin = 2
     car.threat = 0
     car.locked = false
-    if (car.tier === 2) hush('army')
+    if (car.tier === 2) {
+      army = 'down'
+      hush('army')
+    }
     // Only a crash the player can see counts as their takedown.
     if (view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
     const paid = payout(6)
@@ -1721,7 +1759,7 @@ export function createRun(
       }
     }
     if (!racing) return
-    // Pursuers and escorts that ram other cars are taken down.
+    // The army's armor knocks traffic aside. A jam opens a window to lure it into a heavy vehicle.
     for (const cop of cars) {
       if (!cop.active || (cop.role !== 'pursuit' && cop.role !== 'escort')) continue
       for (const other of cars) {
@@ -1730,6 +1768,25 @@ export function createRun(
         if (dx <= 0 || dx >= (other.length + cop.length) / 2) continue
         if (Math.abs(other.x - cop.x) >= (other.width + cop.width) / 2 - 0.2) continue
         if (cop.speed - other.speed > 6) {
+          if (cop.jet) {
+            if (other.kind === 'truck' || other.kind === 'armored') {
+              if (cop.jammed > 0) {
+                takedown(cop)
+                break
+              }
+              const impact = tumbler.impact[other.kind]
+              cop.jet.phase = 'idle'
+              cop.speed = Math.min(cop.speed, impact.speed)
+              cop.react = Math.max(cop.react, impact.recovery)
+            }
+            if (view.tether?.car === other.id) release()
+            other.role = 'down'
+            other.spin = 1.5
+            other.knockback = other.x < cop.x ? -8 : 8
+            other.locked = false
+            if (Math.abs(cop.s - view.s) < 80) emit('bump')
+            continue
+          }
           other.speed = Math.max(0, other.speed - 6)
           takedown(cop)
           if (cop.kind === 'police' && cop.tier !== 2 && Math.abs(other.s - view.s) < 150) chatter('civCop', other)
@@ -1939,7 +1996,8 @@ export function createRun(
       const car = jammable()!
       view.nitro -= 0.25
       car.threat = car.tier === 2 ? car.threat / 2 : 0
-      car.jammed = 3
+      car.jammed = car.tier === 2 ? tumbler.jam : 3
+      if (car.jet) car.jet.phase = 'idle'
       popup('bonus', 'JAMMED', '追跡車の電子系を妨害', car.id)
       emit('jam')
       chatter(car.tier === 2 ? 'tumblerJammed' : 'reiJammed')
@@ -2006,7 +2064,7 @@ export function createRun(
       car.ram = 2
       if (mode === 'oracle') modeFlash('輸送車を一気に吸う')
       for (const guard of cars)
-        if (!armyDeployed && guard.active && guard.role === 'escort' && guard.ward === car.id) {
+        if (!army && guard.active && guard.role === 'escort' && guard.ward === car.id) {
           chatter('civEscort', guard)
           guard.role = 'pursuit'
           guard.rank = spawned++
@@ -2252,6 +2310,10 @@ export function createRun(
         const heat = zone(line).army ? 0.8 : 0.5
         const clear = Math.abs(view.x - openX) <= event.width / 2 - player.width / 2 + 0.3
         if (clear) {
+          if (line === marks.base[1] && view.heat >= 5 && view.stats.neuro - neuroAtPortal >= tumbler.neuro) {
+            armyPending = true
+            chatter('armyClearance')
+          }
           const paid = payout(10)
           chain(3)
           popup('jackpot', '検問突破!', `+${paid} C`)
@@ -3298,6 +3360,7 @@ export function createRun(
       view.s = from
       view.x = course.laneX(1)
       view.clock = 45
+      if (options.previewTumbler) view.heat = 5
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
       view.section = course.sectionAt(from)
@@ -3352,13 +3415,15 @@ export function createRun(
     const held = view.cash - view.sent
     const rate = reason === 'goal' || reason === 'timeup' ? 1 : reason === 'busted' ? 0 : 0.5
     const kept = Math.floor(held * rate)
-    const bonus = reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.3 ? 10 : 0) : 0
+    const reward = reason === 'goal' && army ? armyRewards[army] : undefined
+    const bonus = reason === 'goal' ? 20 + Math.floor(view.clock) + (view.damage < 0.3 ? 10 : 0) + (reward?.bonus ?? 0) : 0
     const earned = Math.max(0, Math.round(view.sent + kept + bonus))
     const grade = grades.find(([, min]) => earned >= min)![0]
     const higher = grades[grades.findIndex(([g]) => g === grade) - 1]
     let title: string | undefined
     if (earned > 0) {
-      if (headDown) title = 'LIMITS BREAKER'
+      if (reward) title = reward.title
+      else if (headDown) title = 'LIMITS BREAKER'
       // Added by shinsei: took down ハンス or キャサリン, or the whole union: 鬼道真也 will remember the car.
       else if (oniMarked) title = 'MARKED BY ONI'
       else if (view.stats.takedowns >= 3 || maxHeat >= 5) title = 'HOUND BAITER'
@@ -3371,7 +3436,8 @@ export function createRun(
       earned,
       penalty: held - kept,
       reason,
-      capturedBy: reason === 'busted' ? (armyDeployed ? 'army' : 'hound') : undefined,
+      capturedBy: reason === 'busted' ? (army ? 'army' : 'hound') : undefined,
+      armyBonus: reward?.bonus,
       distance: Math.round(clamp(view.s, 0, course.length)),
       snatches: view.stats.skims + tetherTook,
       best: bestCombo,
@@ -3392,7 +3458,7 @@ export function createRun(
     }
     if (reason === 'busted') {
       popup('warning', 'BUSTED', '確保')
-      if (armyDeployed) chatter('tumblerCapture')
+      if (army) chatter('tumblerCapture')
       else {
         chatter('reiBusted')
         chatter('busted')
@@ -3420,6 +3486,16 @@ export function createRun(
       view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
+    // Count through the last frame inside the tunnel, including starts partway through it.
+    if (view.s <= marks.undersea[1]) neuroAtPortal = view.stats.neuro
+    else if (view.s < marks.base[1]) {
+      const neuro = view.stats.neuro - neuroAtPortal
+      if (neuro >= 1) chatter('armyRadio')
+      if (neuro >= tumbler.neuro && level === 5) {
+        chatter('reiStandBy')
+        chatter('armyRumour')
+      }
+    }
     if (level > lastLevel) {
       popup('warning', `HEAT ${level}`, heatNames[level])
       emit('heat', level)
@@ -3576,6 +3652,10 @@ export function createRun(
       if (!car.active) continue
       car.hit += dt
       if (car.role === 'down') {
+        if (car.knockback) {
+          car.x = clamp(car.x + car.knockback * dt, -course.edge, course.edge)
+          car.knockback = approach(car.knockback, 0, 9 * dt)
+        }
         car.spin -= dt
         car.yaw += dt * 9
         car.speed = Math.max(0, car.speed - 18 * dt)
@@ -3600,11 +3680,12 @@ export function createRun(
       }
       const dx = car.s - view.s
       const gang = car.role === 'limits' || car.role === 'shinsei'
-      const behind = car.role === 'pursuit' || (gang && car.job >= 0) ? 200 : tuning.despawnBehind
+      const behind = gang && car.job >= 0 ? 200 : tuning.despawnBehind
       // Tankers for the plant start beyond the usual spawn distance. The show tanker stays wherever it was put: it
       // goes about 16 s ahead of its moment, which is well past 900 m at full speed or under nitro.
       const ahead = gang && car.job === -2 ? 220 : car === show ? Infinity : car.exit ? 900 : tuning.spawnAhead[1] + 80
-      if (dx < -behind || dx > ahead || car.s > course.length + 40) {
+      // police() handles pursuit distance on the next tick so an escape and its reward cannot be lost here.
+      if ((car.role !== 'pursuit' && dx < -behind) || dx > ahead || car.s > course.length + 40) {
         car.active = false
         car.locked = false
       }

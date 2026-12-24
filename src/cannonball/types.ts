@@ -15,7 +15,7 @@ export const courseOrigin: Point = [6000, 0, 0]
 export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
 export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
 export const darkTumbler = 'ダークタンブラー'
-export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', darkTumbler]
+export const heatNames = ['クリア', 'マーク', '追跡', '包囲網', '機装', '最重要手配']
 
 // ---------------------------------------------------------------------------
 // Constants that the rules (core) and the overlays (hud) must agree on
@@ -247,6 +247,8 @@ export function roadPoint(course: Course, s: number, x: number, up: number, fram
 /** 'shinsei' (added by shinsei): a rider of the biker union 新星狂走會 */
 export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down' | 'limits' | 'shinsei'
 
+export type Jet = { phase: 'idle' | 'warning' | 'firing'; ignition: number }
+
 export type Car = {
   id: number
   kind: CarKind
@@ -269,6 +271,7 @@ export type Car = {
   role: CarRole
   /** Police: 0 Black Hound highway patrol, 1 armored unit, 2 N◎VA army Dark Tumbler. 0 for other cars */
   tier: number
+  jet?: Jet
   /** Lane change signalled ahead: -1 left, 1 right, 0 none */
   blink: number
   /** Copper on board when the car appeared, for the tag's remaining bar */
@@ -413,8 +416,10 @@ export type Result = {
   snatches: number
   /** Highest combo */
   best: number
-  /** Goal bonus (20 + seconds left + clean run), already in earned */
+  /** Goal bonus (20 + seconds left + clean run + army bonus), already in earned */
   bonus: number
+  /** Highest army reward, already included in bonus */
+  armyBonus?: number
   /** Banked at DAK gates, and held copper kept */
   sent: number
   held: number

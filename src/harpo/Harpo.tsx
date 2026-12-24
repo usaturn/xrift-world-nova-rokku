@@ -88,15 +88,17 @@ const games: Game[] = [
   },
 ]
 
-// Development: ?cannonball opens the arcade with Cannonball selected and starts it after 1.5 s.
-const autoStart = () => import.meta.env.DEV && new URLSearchParams(window.location.search).has('cannonball')
-/** Development: &mode=<id> starts that run in one of CANNONBALL's hidden modes (breakthrough, escape, judgment,
- *  oracle) or invincible, without lighting the stars */
-function devMode(): StarMode {
-  const mode = new URLSearchParams(window.location.search).get('mode')
-  return mode === 'invincible' || isCannonballMode(mode) ? mode : undefined
+/** A preview URL selects Cannonball once and keeps its requested mode for every retry. */
+function cannonballPreview(): { index: number; mode: StarMode } | undefined {
+  if (!import.meta.env.DEV) return
+  const query = new URLSearchParams(window.location.search)
+  if (!query.has('cannonball')) return
+  const mode = query.get('mode')
+  return {
+    index: games.findIndex((game) => game.id === 'cannonball'),
+    mode: mode === 'invincible' || isCannonballMode(mode) ? mode : undefined,
+  }
 }
-const firstGame = () => (autoStart() ? Math.max(0, games.findIndex((game) => game.id === 'cannonball')) : 0)
 
 // Game selection, wallet and placement belong to the arcade, outside individual runs.
 export function useHarpo(sound: boolean, position: Point, scale: number, lit: ReadonlySet<number>) {
@@ -104,10 +106,12 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const [bank, setBank] = useState(0)
   // A new run restores the last remaining special charges for the selected game.
   const [stock, setStock] = useState<Record<string, number>>({})
-  const [selected, select] = useState(firstGame)
+  const [preview] = useState(cannonballPreview)
+  const [choice, select] = useState<number>()
+  const selected = choice ?? preview?.index ?? 0
   const game = games[selected]
-  // Only the stars at the start count. A change during play applies to the next run.
-  const mode = starMode(lit, game.guard, game.modes)
+  // The poster and START use the same mode. Changes to the stars only affect the next run.
+  const mode = (preview?.index === selected ? preview.mode : undefined) ?? starMode(lit, game.guard, game.modes)
   const [run, play] = useState<{ mode: StarMode } | null>(null)
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
@@ -123,10 +127,11 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
     if (import.meta.env.DEV) Object.assign(window, { harpoStart: start, harpoMove: move })
   })
   useEffect(() => {
-    if (!autoStart()) return
-    const timer = setTimeout(() => play((current) => current ?? { mode: devMode() }), 1500)
+    // A manual selection cancels the delayed start, even if the player switches back.
+    if (!preview || choice !== undefined) return
+    const timer = setTimeout(() => play((current) => current ?? { mode: preview.mode }), 1500)
     return () => clearTimeout(timer)
-  }, [])
+  }, [preview, choice])
   function finish(earned: number, remaining?: number) {
     if (remaining !== undefined) setStock((prev) => ({ ...prev, [game.id]: remaining }))
     setBank((value) => value + earned)

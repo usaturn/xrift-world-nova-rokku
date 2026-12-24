@@ -1093,9 +1093,11 @@ function crosshair(c: Pen, cx: number, cy: number, view: RunView) {
 
 type Warning = [string, string, number]
 
-/** The roadblock first, then warning popups newest first, then heavy damage */
+/** Live jet and roadblock warnings first, then popups newest first, then heavy damage */
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
+  const jet = view.cars.find((car) => car.active && car.role === 'pursuit' && car.jet)?.jet
+  if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
@@ -1604,7 +1606,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const rows: [string, string, string, string][] = [
     ['送金済み', 'SENT', Math.round(sent * count) + ' C', green],
     ['手持ち', 'HELD ×' + Math.round(rate * 100) + '%', (kept + penalty) + ' → ' + Math.round(kept * count) + ' C', rate < 1 ? amber : white],
-    ['ボーナス', 'GOAL 20 / TIME / CLEAN 10', '+' + Math.round(bonus * count) + ' C', gold],
+    ['ボーナス', r?.armyBonus ? `軍追跡 +${r.armyBonus} C 込み` : 'GOAL 20 / TIME / CLEAN 10', '+' + Math.round(bonus * count) + ' C', gold],
   ]
   let ry = y + (r?.unlocked ? 236 : 200)
   rows.forEach(([jp, en, value, tint], i) => {
