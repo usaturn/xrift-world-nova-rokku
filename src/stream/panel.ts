@@ -78,6 +78,11 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, c = sur
   const active = current === null ? null : tracks[current]
   const playing = status === 'playing' || status === 'loading'
   const track = tracks[selected]
+  // Use the same label for the painted title and the interaction prompt.
+  const titleFor = (index: number) => {
+    const song = tracks[index]
+    return song.lockedTitle && deck.lock(index) ? song.lockedTitle : song.title
+  }
   const steel = c.createLinearGradient(0, 0, 0, height)
   steel.addColorStop(0, '#39465b')
   steel.addColorStop(0.15, '#131e31')
@@ -195,7 +200,8 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, c = sur
       return
     }
     const hint = deck.lock(id)
-    key('track-' + id, item.title + ' の紹介', 66, y, 452, h, () => deck.select(id), '', picked ? aqua : '')
+    const name = titleFor(id)
+    key('track-' + id, name + ' の紹介', 66, y, 452, h, () => deck.select(id), '', picked ? aqua : '')
     sleeve(c, 80, y + (h - size) / 2, size, item.id)
     if (hint) {
       plate(c, 80, y + (h - size) / 2, size, size, '#050b14c8')
@@ -208,11 +214,11 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, c = sur
     }
     const left = 96 + size
     // In the artist's own list the second line can carry a version or subtitle.
-    const split = browsingList ? -1 : item.title.search(/ (?:- |\()/)
-    const title = split < 0 ? item.title : item.title.slice(0, split)
-    const detail = split < 0 ? item.artist : item.title.slice(split + 1)
+    const split = browsingList ? -1 : name.search(/ (?:- |\()/)
+    const title = split < 0 ? name : name.slice(0, split)
+    const detail = split < 0 ? item.artist : name.slice(split + 1)
     if (hint) {
-      // Locked: the title stays readable, dimmed, with the unlock condition under it.
+      // The dimmed label may hide the title. Show the unlock condition under it.
       // A version subtitle keeps its own line, so the live take stays apart from the studio one.
       const versioned = split >= 0
       text(c, title, left, y + h * (versioned ? 0.26 : 0.36), 31, picked ? ink : mist, 500 - left)
@@ -318,7 +324,7 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, c = sur
     }
     text(c, track.artist, 691, 288, 28, rose, 472)
     if (track.credit) text(c, track.credit.year + '年', 1185, 288, 27, '#ffdb92', 180)
-    text(c, track.title, 689, 337, 43, hint ? mist : aqua, 670)
+    text(c, titleFor(selected), 689, 337, 43, hint ? mist : aqua, 670)
     plate(c, 577, 373, 782, 2, '#36506a')
     if (hint) {
       // The story stays hidden with the recording.
@@ -361,7 +367,7 @@ export function drawPanel(tracks: Track[], deck: Deck, enabled: boolean, c = sur
       status
     ]
     text(c, cue, 82, 749, 34, status === 'error' ? rose : aqua, 193)
-    text(c, display.title, 288, 749, 44, ice, 640)
+    text(c, titleFor(current ?? selected), 288, 749, 44, ice, 640)
     text(c, display.artist, 975, 749, 33, mist, 378)
   } else {
     const fresh = tracks.findIndex((_, i) => deck.isNew(i))

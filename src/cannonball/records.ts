@@ -9,12 +9,13 @@ export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
 export const rewards = {
   C: 'AX5 塗装', B: '走行BGM', A: '特別依頼', S: '街頭DAKで報道', NEURO: '隠しコース条件', D: '',
 }
+export const militaryPaint = { name: '軍用オリーブ', color: '#93a569' }
 export const paints = [
   { name: 'オリジナル', color: '#ffffff' },
   { name: 'アイスブルー', color: '#59caff' },
   { name: 'ローズ', color: '#ff639b' },
   { name: 'サンセット', color: '#ffaa46' },
-  { name: '軍用オリーブ', color: '#93a569' },
+  militaryPaint,
 ]
 export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金'] as const
 export type Title = typeof titles[number]
@@ -30,12 +31,16 @@ export const baseSetup: Setup = { paint: 0, remix: false, style: 'normal' }
 export type Profile = {
   played: boolean
   escapedTumbler: boolean
+  trueEnding: boolean
   jobs: Job[]
   titles: Title[]
   high: number
   best: Partial<Record<Division, Times>>
 }
-export const freshProfile = (): Profile => ({ played: false, escapedTumbler: false, best: {}, high: 0, titles: [], jobs: [] })
+export const freshProfile = (): Profile => ({
+  played: false, escapedTumbler: false, trueEnding: false,
+  best: {}, high: 0, titles: [], jobs: [],
+})
 
 export function availableStyles(profile: Profile) {
   const choices: Setup['style'][] = ['normal']
@@ -51,10 +56,14 @@ export function selectStyle(profile: Profile, setup: Setup, style: Setup['style'
   return { ...setup, style, job }
 }
 
+export function canAcceptJob(profile: Profile, job: Job) {
+  return profile.high >= thresholds.A && (job !== 'army' || profile.escapedTumbler)
+}
+
 export function selectJob(profile: Profile, setup: Setup, job?: Job): Setup {
   if (job === setup.job) return setup
   if (!job) return { ...setup, job: undefined }
-  if (profile.high < thresholds.A) return setup
+  if (!canAcceptJob(profile, job)) return setup
   const style = job === 'army' ? 'duel' : setup.style === 'reverse' ? 'normal' : setup.style
   if (!availableStyles(profile).includes(style)) return setup
   return { ...setup, style, job }
@@ -122,6 +131,7 @@ export function mergeProfiles(a: Profile, b: Profile): Profile {
   return {
     played: a.played || b.played,
     escapedTumbler: a.escapedTumbler || b.escapedTumbler,
+    trueEnding: a.trueEnding || b.trueEnding,
     best, titles, jobs, high: Math.max(a.high, b.high),
   }
 }
@@ -130,6 +140,7 @@ export function settle(profile: Profile, result: Result): Profile {
   const earned = freshProfile()
   earned.played = true
   earned.escapedTumbler = result.escapedTumbler === true
+  earned.trueEnding = result.ending === 'true'
   earned.high = result.earned
   if (result.completed) earned.jobs.push(result.completed)
   if (result.titles) earned.titles = result.titles
@@ -153,11 +164,14 @@ export function readProfile(raw: unknown, gateCount: number): Profile {
     if (!time.gates.every((v, i) => validTime(v) && v > (time.gates[i - 1] ?? 0) && v < time.total)) continue
     profile.best[key] = { total: time.total, gates: time.gates, sectors: time.sectors }
   }
+  // A validated division record also identifies the ending on saves predating the flag.
+  profile.trueEnding = data?.trueEnding === true || !!profile.best['TRUE END RTA']
   // Older clients saved only at settlement. Even a run with no earnings or awards left a complete profile.
   const zeroRun = data?.high === 0 && Array.isArray(data.jobs) && data.jobs.length === 0 &&
     Array.isArray(data.titles) && data.titles.length === 0 && data.best !== null &&
     typeof data.best === 'object' && !Array.isArray(data.best) && Object.keys(data.best).length === 0
-  const progress = profile.escapedTumbler || profile.high > 0 || profile.jobs.length > 0 || profile.titles.length > 0 || Object.keys(profile.best).length > 0
+  const progress = profile.escapedTumbler || profile.trueEnding || profile.high > 0 ||
+    profile.jobs.length > 0 || profile.titles.length > 0 || Object.keys(profile.best).length > 0
   profile.played = data?.played === true || (data?.played === undefined && (progress || zeroRun))
   return profile
 }

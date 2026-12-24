@@ -229,7 +229,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   })
   const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
   useEffect(() => {
-    if (profile.high >= thresholds.B) unlock('midnight')
+    if (profile.high >= thresholds.B) unlock('ignition')
   }, [profile.high])
   const beep = () => setChime((i) => i + 1)
   const material = { toneMapped: false, vertexColors: true, side: T.DoubleSide }

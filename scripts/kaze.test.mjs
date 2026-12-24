@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'vite'
-import { jobIds } from '../src/cannonball/jobs.ts'
+import { collection } from '../src/cannonball/collection.ts'
+import { jobIds, jobs } from '../src/cannonball/jobs.ts'
+import { openings } from '../src/cannonball/openings.ts'
 import { waypoints, enter, leave, cityFrame } from '../src/cannonball/fessler.ts'
-import { freshProfile, leaders, settle, trial, readProfile } from '../src/cannonball/records.ts'
+import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob, thresholds } from '../src/cannonball/records.ts'
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
@@ -28,6 +30,28 @@ function cross(run, at, x = -2) {
     if (run.view.s >= at && !run.view.cut) break
   }
 }
+
+test('the collection reveals usable rewards even when skipping ranks or bringing stale settings', () => {
+  const names = profile => collection(profile).slots.flatMap(({ reward }) => reward ? [reward.name] : [])
+  const drive = profile => launch({ profile, setup: { ...baseSetup, remix: true } }).view.setup
+  const low = settle(freshProfile(), { earned: thresholds.B - 1 })
+  assert.deepEqual(names(low), [])
+  assert.ok(!drive(low).remix)
+  const music = settle(low, { earned: thresholds.B })
+  assert.ok(drive(music).remix)
+  assert.deepEqual(names(music), [openings.ignition.shortTitle])
+
+  const ranked = settle(low, { earned: thresholds.A })
+  const duel = settle(ranked, { earned: 0, escapedTumbler: true })
+  for (const profile of [ranked, duel]) {
+    const available = jobIds.filter(id => selectJob(profile, baseSetup, id).job === id)
+    assert.deepEqual(names(profile), [...names(music), ...available.map(id => jobs[id][0])])
+  }
+  const cleared = settle(duel, { earned: 0, completed: 'army' })
+  assert.deepEqual(names(cleared), names(duel))
+  const status = profile => collection(profile).slots.find(s => s.reward?.name === jobs.army[0]).reward.kind
+  assert.notEqual(status(duel), status(cleared))
+})
 
 test('the stopwatch includes pauses and cuts but excludes countdown, deadline extensions and the result', () => {
   let time = 13200
@@ -127,7 +151,12 @@ test('Narukami requires a continuous lead and the airport before awarding the es
   cross(run, course.length)
   assert.equal(run.view.result.duel, 'escaped')
   assert.ok(run.view.result.ending)
-  assert.ok(settle(freshProfile(), run.view.result).titles.includes('KAZE'))
+  const escaped = settle(freshProfile(), run.view.result)
+  assert.ok(escaped.titles.includes('KAZE'))
+  // A single escape grants its ending alongside the titles, once each.
+  const saved = settle(escaped, run.view.result)
+  const rankOnly = settle(freshProfile(), { earned: saved.high })
+  assert.equal(collection(saved).count - collection(rankOnly).count, saved.titles.length + 1)
   const quit = challenge()
   quit.run.quit()
   assert.equal(quit.run.view.result.duel, undefined)

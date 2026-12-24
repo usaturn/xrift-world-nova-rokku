@@ -3,6 +3,7 @@ import type { Lyric } from './lyrics.ts'
 export type Track = {
   id: string
   title: string
+  lockedTitle?: string
   artist: string
   bio: string
   story: string

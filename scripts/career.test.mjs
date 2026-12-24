@@ -128,7 +128,7 @@ test('a first zero-copper settlement unlocks the menu for this player across vis
 
 test('legacy settlements include complete zero-copper saves but exclude empty and corrupt records', () => {
   function legacy(result) {
-    const { played, escapedTumbler, ...old } = settle(freshProfile(), result)
+    const { played, escapedTumbler, trueEnding, ...old } = settle(freshProfile(), result)
     return old
   }
   const zero = legacy({ earned: 0 })
@@ -161,4 +161,19 @@ test('prior ranks and Narukami achievements keep their own rewards without unloc
   assert.deepEqual(other.jobs, old.jobs)
   const corrupt = readProfile({ ...old, escapedTumbler: 'true' }, 1)
   assert.equal(selectStyle(corrupt, baseSetup, 'duel'), baseSetup)
+})
+
+test('the principality finale survives later drives independently of the Narukami ending and the time board', () => {
+  const escape = settle(freshProfile(), { ...race(9200, 3600), ending: 'escape' })
+  assert.equal(escape.trueEnding, false)
+  const finale = settle(escape, { earned: 120, ending: 'true' })
+  const later = settle(finale, race(9500, 3200))
+  assert.ok(readProfile(structuredClone(later), 1).trueEnding)
+})
+
+test('legacy finale progress migrates only from valid true-ending splits', () => {
+  const { times } = race(9600, 3800).race
+  const old = { best: { 'TRUE END RTA': times } }
+  assert.ok(readProfile(old, 1).trueEnding)
+  assert.equal(readProfile(old, 2).trueEnding, false)
 })

@@ -158,7 +158,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
             games.map((entry) => textures[urls.indexOf(baseUrl + entry.art)]?.image as Picture | undefined),
             index,
             setup,
-            profile.high,
+            profile,
           )
         : paintGuide(game.title + '　' + game.subtitle, art.image, guide, shown, game.theme, {
             route: (c, box) => paintRouteCard(c, box, course, undefined, 0, portrait ? 22 : 20),
@@ -167,7 +167,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile.high])
+  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])

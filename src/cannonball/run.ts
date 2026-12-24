@@ -5,7 +5,7 @@ import { achieved, jobs, type Job } from './jobs'
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { cityCourse, inCity, enter, leave } from './fessler'
-import { availableStyles, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
+import { availableStyles, canAcceptJob, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
 import { armyRewards, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
@@ -589,7 +589,8 @@ export function createRun(
   if (chase) mode = undefined
   const duel = selected === 'duel'
   const requestedJob = options.setup?.job
-  const job = !chase && profile.high >= thresholds.A && (requestedJob !== 'army' || duel) ? requestedJob : undefined
+  const job = !chase && requestedJob && canAcceptJob(profile, requestedJob) && (requestedJob !== 'army' || duel)
+    ? requestedJob : undefined
   const completed = new Set<Job>()
   let usedNitro = false
   let holds = 0
@@ -663,7 +664,10 @@ export function createRun(
   const view: RunView = {
     phase: 'boarding',
     chase,
-    setup: { ...(options.setup ?? baseSetup), style: selected, job },
+    setup: {
+      ...(options.setup ?? baseSetup), style: selected, job,
+      remix: profile.high >= thresholds.B && !!options.setup?.remix,
+    },
     countdown: tuning.countdown,
     elapsed: 0,
     clock: course.startClock,

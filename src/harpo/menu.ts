@@ -1,6 +1,8 @@
+import { collection } from '../cannonball/collection'
+import { openings } from '../cannonball/openings'
 import { jobs, jobIds, type Job } from '../cannonball/jobs'
 import {
-  availableStyles, divisions, formatTime, paints, selectJob, selectStyle, styles, thresholds, type Setup,
+  availableStyles, canAcceptJob, divisions, formatTime, paints, selectJob, selectStyle, styles, thresholds, type Setup,
 } from '../cannonball/records'
 import { tumbler } from '../cannonball/tumbler'
 import { darkTumbler } from '../cannonball/types'
@@ -40,7 +42,7 @@ export function paintMenu(menu: Menu) {
   const c = surface(posterSize.width, posterSize.height)
   const w = portrait ? 600 : 1020
   const x = (posterSize.width - w) / 2
-  const accent = page === 'orders' ? pink : aqua
+  const accent = page === 'collection' ? gold : page === 'orders' ? pink : aqua
   const bg = c.createLinearGradient(0, 0, 1600, 880)
   bg.addColorStop(0, '#13334d')
   bg.addColorStop(0.52, '#090f23')
@@ -96,12 +98,57 @@ export function paintMenu(menu: Menu) {
       text(c, tag, right + width / 2, rect.y + 60, 30, current ? ink : color, width - 18, true)
       if (enabled) buttons.push({ id: style, label: styles[style] + 'を選ぶ', rect, act: () => apply(next) })
     })
+  } else if (page === 'collection') {
+    const { slots, count } = collection(profile)
+    const { index, select } = menu
+    const selected = slots[index - 1]
+    const hint = selected ? 'No.' + index + '　' + selected.hint : '番号を選ぶと解放条件を表示'
+    text(c, hint, x, 149, portrait ? 27 : 32, selected ? gold : ice, w - 164)
+    text(c, count + ' / ' + slots.length, x + w - 74, 149, 35, gold, 140, true)
+    plate(c, x, 182, w, 7, '#344057', 4)
+    if (count) plate(c, x, 182, w * count / slots.length, 7, gold, 4)
+    const half = (w - 16) / 2
+    const step = 550 / Math.ceil(slots.length / 2)
+    slots.forEach(({ reward }, i) => {
+      const no = i + 1
+      const active = index === no
+      const left = x + (i % 2) * (half + 16)
+      const top = 201 + Math.floor(i / 2) * step
+      const rect = { x: left, y: top, w: half, h: step - 6 }
+      const mid = top + rect.h / 2
+      const number = String(no).padStart(2, '0')
+      const tag = active ? gold : reward ? aqua : mist
+      const lead = portrait ? 49 : 72
+      plate(c, left, top, half, rect.h, active ? '#493348' : reward ? '#12374b' : '#19263e', 8)
+      plate(c, left, top, lead, rect.h, active || reward ? tag : '#283852', 8)
+      text(c, number, left + lead / 2, mid, 25, active || reward ? ink : mist, lead - 12, true)
+      if (reward) {
+        const badge = portrait ? 62 : 94
+        text(c, reward.kind, left + lead + badge / 2, mid, portrait ? 21 : 24,
+          reward.kind === '達成' ? gold : aqua, badge - 10, true)
+        text(c, reward.name, left + lead + badge, mid, portrait ? 26 : 29, ice, half - lead - badge - 10)
+      } else {
+        const lock = left + lead + (portrait ? 31 : 47)
+        c.strokeStyle = tag
+        c.lineWidth = 3
+        c.beginPath()
+        c.arc(lock, mid - 3, 7, Math.PI, 2 * Math.PI)
+        c.stroke()
+        plate(c, lock - 10, mid - 4, 20, 15, tag, 3)
+        plate(c, lock - 2, mid, 4, 7, ink, 2)
+        text(c, '？？？', lock + (portrait ? 31 : 47), mid, 25, tag)
+      }
+      buttons.push({
+        id: 'slot-' + no, label: 'No.' + number + ' の解放条件', rect,
+        act: () => select(active ? 0 : no),
+      })
+    })
   } else if (page === 'orders') {
     const { job, chooseJob } = menu
     const [name, condition, line] = jobs[job]
     const next = selectJob(profile, setup, job)
     const active = job === setup.job
-    const locked = next.job !== job
+    const locked = !canAcceptJob(profile, job)
     const count = '達成  ' + profile.jobs.length + ' / ' + jobIds.length
     text(c, '依頼を選んで詳細を確認', x, 150, 30, pink, w - 210)
     text(c, count, x + w - 94, 150, 30, gold, 188, true)
@@ -110,15 +157,21 @@ export function paintMenu(menu: Menu) {
       const rect = { x: x + (i % 2) * (half + 16), y: 192 + Math.floor(i / 2) * 76, w: half, h: 66 }
       const selected = job === id
       const color = selected ? ink : ice
+      const visible = canAcceptJob(profile, id) || profile.jobs.includes(id)
       const badge = setup.job === id ? '受注中' : profile.jobs.includes(id) ? '達成' : ''
       plate(c, rect.x, rect.y, half, rect.h, selected ? pink : '#213450', 9)
-      text(c, jobs[id][0], rect.x + 16, rect.y + 33, portrait ? 29 : 33, color, half - (badge ? 110 : 32))
+      text(c, visible ? jobs[id][0] : '？？？', rect.x + 16, rect.y + 33, portrait ? 29 : 33, color, half - (badge ? 110 : 32))
       if (badge) text(c, badge, rect.x + half - 52, rect.y + 33, 24, selected ? ink : aqua, 82, true)
-      buttons.push({ id: 'job-' + id, label: jobs[id][0] + 'の詳細', rect, act: () => chooseJob(id) })
+      const label = visible ? jobs[id][0] + 'の詳細' : '依頼 ' + (i + 1) + ' の解放条件'
+      buttons.push({ id: 'job-' + id, label, rect, act: () => chooseJob(id) })
     })
-    text(c, condition, 800, 600, 34, ice, w, true)
-    const message = profile.jobs.includes(job) ? line : name + '　達成すると専用通信を解放'
-    text(c, message, 800, 642, 26, mist, w, true)
+    if (locked && !profile.jobs.includes(job)) {
+      text(c, '解放すると依頼内容を確認できます', 800, 618, 30, mist, w, true)
+    } else {
+      text(c, condition, 800, 600, 34, ice, w, true)
+      const message = profile.jobs.includes(job) ? line : name + '　達成すると専用通信を解放'
+      text(c, message, 800, 642, 26, mist, w, true)
+    }
     const accept = { x, y: 678, w, h: 70 }
     if (locked) {
       const needDuel = job === 'army' && !profile.escapedTumbler
@@ -143,9 +196,9 @@ export function paintMenu(menu: Menu) {
         () => configure({ ...setup, paint: (setup.paint + 1) % paintsCount }), paint.color)
     } else action('paint', `塗装　Cランク（${thresholds.C} C）で解放`, paintRect)
     if (profile.high >= thresholds.B) {
-      action('music', 'BGM　' + (setup.remix ? '真夜中弾丸行' : 'IGNITION') + '  ▶', musicRect,
+      action('music', 'BGM　' + openings[setup.remix ? 'ignition' : 'run'].shortTitle + '  ▶', musicRect,
         () => configure({ ...setup, remix: !setup.remix }))
-    } else action('music', `BGM　Bランク（${thresholds.B} C）で解放`, musicRect)
+    } else action('music', `BGM　${openings.run.shortTitle}　Bランク（${thresholds.B} C）で変更可`, musicRect)
     text(c, '獲得した称号', 800, 532, 30, aqua, w, true)
     text(c, profile.titles.join('　') || 'なし', 800, 591, 32, ice, w, true)
     if (profile.titles.includes('生還者')) {

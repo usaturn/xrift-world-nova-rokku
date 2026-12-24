@@ -531,10 +531,11 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
     }),
   }
   const buffers = new Map()
-  const music = createSoundtrack(ctx, {}, async (file) => {
-    if (!buffers.has(file)) buffers.set(file, { duration: 240 })
+  const load = async (file) => {
+    if (!buffers.has(file)) buffers.set(file, { duration: 240, file })
     return buffers.get(file)
-  })
+  }
+  const music = createSoundtrack(ctx, {}, load)
   const [entrance, exit] = marks.undersea
   const view = { phase: 'countdown', elapsed: 0, s: 0, cars: [], heat: 0 }
   async function step(changes = {}) {
@@ -656,6 +657,34 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   assert.equal(starts.at(-1).offset, theme.offset)
   assert.equal(delayed.title, themeTitle)
   delayed.dispose()
+
+  // The unlocked opening is preloaded during countdown, audible on GO, and replaced by the same crew cue.
+  const alt = createSoundtrack(ctx, {}, load)
+  const replay = { phase: 'countdown', elapsed: 0, s: 0, cars: [], heat: 0, setup: { remix: true } }
+  alt.update(replay)
+  await Promise.resolve()
+  replay.phase = 'race'
+  alt.update(replay)
+  const alternate = starts.at(-1)
+  assert.notEqual(alternate.source.buffer, launch.source.buffer)
+  const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
+  const { lockHint, unlock, openVisit } = await vite.ssrLoadModule('/src/unlocks.ts')
+  const leave = openVisit()
+  const listed = (start) => tracks.find(track => track.path.endsWith('/' + start.source.buffer.file))
+  assert.equal(listed(launch).title, openingTitle)
+  assert.equal(lockHint(openingTitle), undefined)
+  assert.equal(listed(alternate).title, alt.title)
+  assert.ok(lockHint(alt.title))
+  assert.ok(unlock('ignition'))
+  assert.equal(lockHint(alt.title), undefined)
+  leave()
+  assert.ok(lockHint(alt.title))
+  replay.shinsei = { phase: 'approach' }
+  alt.update(replay)
+  await Promise.resolve()
+  alt.update(replay)
+  assert.equal(starts.at(-1).source.buffer, crew.source.buffer)
+  alt.dispose()
 })
 
 function worldServerWithSdk() {

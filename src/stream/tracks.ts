@@ -1,3 +1,4 @@
+import { openings } from '../cannonball/openings'
 import type { Track } from './deck'
 import catalog from './catalog.json'
 
@@ -26,12 +27,28 @@ const samples = [
   lyrics: [],
 }))
 
+const arcade = {
+  artist: 'ハーポ・ドライブ',
+  bio: 'アサクサ六区のゲームセンター。筐体の向こうから深夜のハイウェイが続く。',
+}
+
 export const tracks: Track[] = [
   ...(local.length ? local : samples),
   {
-    id: 'kaze-midnight', title: '真夜中弾丸行 – Midnight Cannonball', artist: 'ハーポ・ドライブ',
-    bio: 'アサクサ六区のゲームセンター。筐体の向こうから深夜のハイウェイが続く。',
+    ...arcade,
+    id: 'kaze-midnight',
+    title: openings.run.title,
     story: '木更タタラ街から走り出すAX5のためのインストゥルメンタル。',
-    path: 'cannonball/run.mp3', lyrics: [],
+    path: 'cannonball/' + openings.run.file,
+    lyrics: [],
+  },
+  {
+    ...arcade,
+    id: 'kaze-ignition',
+    title: openings.ignition.title,
+    lockedTitle: 'KAZEになれ　隠し走行曲',
+    story: '真夜中の強奪行、もうひとつのスタート。店頭の走行設定でこの曲を選び、AX5に乗り込もう。',
+    path: 'cannonball/' + openings.ignition.file,
+    lyrics: [],
   },
 ]

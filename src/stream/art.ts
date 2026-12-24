@@ -58,6 +58,8 @@ const sleeveColors: Record<string, [string, string, string]> = {
   'blakk-blade': ['#180e32', '#d41947', '#ffbd55'],
   'cucumber-pudding': ['#00826b', '#c0f749', '#ffef9d'],
   'cd-love': ['#8923a0', '#ff558d', '#ffc1df'],
+  'kaze-midnight': ['#160945', '#1453c9', '#6bffff'],
+  'kaze-ignition': ['#44104c', '#fa3643', '#ffe19a'],
   'midnight-cruise': ['#151049', '#135ed4', '#9afcff'],
   'cross-the-line': ['#290463', '#676aff', '#62ffcc'],
   'sora-ni-sasagu-live': ['#82246d', '#f68440', '#ffefba'],
@@ -74,7 +76,7 @@ export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
   c.save()
   c.translate(x, y)
   c.scale(size / 160, size / 160)
-  const night = ['red-moon', 'Street', 'midnight-cruise', 'sora-ni-sasagu', 'move-on'].includes(id)
+  const night = ['red-moon', 'Street', 'kaze-midnight', 'midnight-cruise', 'sora-ni-sasagu', 'move-on'].includes(id)
   const [start, end, accent] =
     sleeveColors[id] ?? (night ? ['#3e123a', '#ff4262', '#ff9367'] : ['#032669', '#1bdfd0', aqua])
   const sky = c.createLinearGradient(0, 0, 120, 160)
@@ -108,7 +110,7 @@ export function sleeve(c: Pen, x: number, y: number, size: number, id: string) {
     c.moveTo(0, -52)
     c.bezierCurveTo(-63, 30, 63, 30, 0, -52)
     c.fill()
-  } else if (['blakk-blade', 'cross-the-line', 'wake-up-the-dead'].includes(id)) {
+  } else if (['blakk-blade', 'cross-the-line', 'wake-up-the-dead', 'kaze-ignition'].includes(id)) {
     c.rotate(0.49)
     for (let i = -1; i <= 1; i++) {
       const offset = i * 26

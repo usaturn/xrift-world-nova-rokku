@@ -1,6 +1,7 @@
 import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
+import { collection } from '../cannonball/collection'
 import { jobs } from '../cannonball/jobs'
-import { styles, thresholds, type Setup } from '../cannonball/records'
+import { styles, thresholds, type Profile, type Setup } from '../cannonball/records'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
 import { plate, surface, text, type Pen } from '../stream/art'
@@ -167,7 +168,7 @@ export function paintPoster(
   arts: readonly (Picture | undefined)[],
   selected: number,
   setup: Setup,
-  high: number,
+  profile: Profile,
 ) {
   const theme = game.theme
   const c = surface(1600, 880)
@@ -208,14 +209,25 @@ export function paintPoster(
   // A hidden mode replaces the route strip on KAZE's portrait poster.
   if (!L.menu || !portrait || !mode) strip(c, game, L.strip, theme, portrait)
   if (L.menu) {
-    const order = setup.job ? jobs[setup.job][0] : high < thresholds.A ? 'Aランクで受注' : '依頼を選ぶ'
+    const order = setup.job ? jobs[setup.job][0] : profile.high < thresholds.A ? 'Aランクで受注' : '依頼を選ぶ'
     choice(c, L.menu.modes, 'modes', styles[setup.style], portrait)
     choice(c, L.menu.orders, 'orders', order, portrait)
-    for (const key of ['garage', 'ranking'] as const) {
+    for (const key of ['garage', 'collection', 'ranking'] as const) {
       const r = L.menu[key]
-      rimmed(c, r, '#1e173c', '#ab9de8', 3, 10)
-      text(c, menuTitles[key], r.x + r.w / 2 - 14, r.y + r.h / 2, 32, theme.text, r.w - 64, true)
-      text(c, '▶', r.x + r.w - 27, r.y + r.h / 2, 23, '#c5b9ff', 22, true)
+      const mid = r.y + r.h / 2
+      const rewards = key === 'collection'
+      const edge = rewards ? gold : '#c5b9ff'
+      rimmed(c, r, rewards ? '#362337' : '#1e173c', edge, 3, 10)
+      if (rewards && !portrait) {
+        const { slots, count } = collection(profile)
+        text(c, menuTitles[key], r.x + 24, mid, 32, gold)
+        plate(c, r.x + 174, mid - 5, 162, 10, '#705362', 5)
+        if (count) plate(c, r.x + 174, mid - 5, 162 * count / slots.length, 10, gold, 5)
+        text(c, count + ' / ' + slots.length, r.x + 405, mid, 30, theme.text, 115, true)
+      } else {
+        text(c, menuTitles[key], r.x + r.w / 2 - 12, mid, portrait ? 27 : 32, rewards ? gold : theme.text, r.w - 48, true)
+      }
+      text(c, '▶', r.x + r.w - (portrait ? 20 : 27), mid, portrait ? 18 : 23, edge, 22, true)
     }
   }
 
