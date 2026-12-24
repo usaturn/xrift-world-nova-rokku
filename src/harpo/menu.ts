@@ -2,6 +2,8 @@ import { jobs, jobIds, type Job } from '../cannonball/jobs'
 import {
   availableStyles, divisions, formatTime, paints, selectJob, selectStyle, styles, thresholds, type Setup,
 } from '../cannonball/records'
+import { tumbler } from '../cannonball/tumbler'
+import { darkTumbler } from '../cannonball/types'
 import type { Career } from '../cannonball/useCareer'
 import { aqua, ice, ink, mist, plate, surface, text } from '../stream/art'
 import { menuTitles, posterSize, type MenuPage, type Rect } from './howto'
@@ -26,7 +28,7 @@ const details: Record<Setup['style'], string> = {
   fessler: '公国正門から港湾部を抜ける',
 }
 const unlock: Partial<Record<Setup['style'], string>> = {
-  duel: `Sランク（${thresholds.S} C）で解放`,
+  duel: `${darkTumbler}を${tumbler.escape} m引き離す`,
   reverse: '決戦で鳴雷を振り切って完走',
   fessler: `NEURO（${thresholds.NEURO} C）＋ 全依頼達成`,
 }
@@ -119,8 +121,11 @@ export function paintMenu(menu: Menu) {
     text(c, message, 800, 642, 26, mist, w, true)
     const accept = { x, y: 678, w, h: 70 }
     if (locked) {
-      const rank = job === 'army' ? 'S' : 'A'
-      action('accept', `${rank}ランク（${thresholds[rank]} C）で受注　${high}`, accept)
+      const needDuel = job === 'army' && !profile.escapedTumbler
+      const requirement = needDuel
+        ? (profile.high < thresholds.A ? 'Aランク ＋ ' : '') + darkTumbler + 'から逃走'
+        : `Aランク（${thresholds.A} C）で受注　${high}`
+      action('accept', requirement, accept)
     } else if (active) {
       action('cancel', '「' + name + '」を外す', accept, () => apply(selectJob(profile, setup)), gold)
     } else {

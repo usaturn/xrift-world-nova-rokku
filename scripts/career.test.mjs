@@ -88,7 +88,7 @@ test('previewing locked drives and jobs keeps the current selection intact', () 
 })
 
 test('switching drives keeps compatible orders and accepting one from pursuit selects the right car', () => {
-  const profile = { ...freshProfile(), high: thresholds.NEURO, jobs: jobIds, titles: ['雷鳴を超えし者'] }
+  const profile = { ...freshProfile(), escapedTumbler: true, high: thresholds.NEURO, jobs: jobIds, titles: ['雷鳴を超えし者'] }
   const setup = { ...baseSetup, paint: 1, remix: true }
   const order = selectJob(profile, setup, 'eco')
   const duel = selectStyle(profile, order, 'duel')
@@ -128,7 +128,7 @@ test('a first zero-copper settlement unlocks the menu for this player across vis
 
 test('legacy settlements include complete zero-copper saves but exclude empty and corrupt records', () => {
   function legacy(result) {
-    const { played, ...old } = settle(freshProfile(), result)
+    const { played, escapedTumbler, ...old } = settle(freshProfile(), result)
     return old
   }
   const zero = legacy({ earned: 0 })
@@ -137,4 +137,28 @@ test('legacy settlements include complete zero-copper saves but exclude empty an
   assert.equal(readProfile(freshProfile(), 1).played, false)
   assert.equal(readProfile({}, 1).played, false)
   assert.equal(readProfile({ ...zero, best: { 'ANY%': { total: -1 } } }, 1).played, false)
+})
+
+test('escaping the Dark Tumbler persists independently of rank and the army job also requires A', async () => {
+  const player = memory()
+  const first = openCareer(player, memory(), entry.id, 1, () => {})
+  await first.record({ earned: thresholds.A - 1, escapedTumbler: true }, [])
+  await first.record({ earned: 0 }, [])
+  first.close()
+  const driver = readProfile(player.value, 1)
+  assert.equal(selectStyle(driver, baseSetup, 'duel').style, 'duel')
+  assert.equal(selectJob(driver, baseSetup, 'army'), baseSetup)
+  const qualified = settle(driver, { earned: thresholds.A })
+  assert.equal(selectJob(qualified, baseSetup, 'army').style, 'duel')
+})
+
+test('prior ranks and Narukami achievements keep their own rewards without unlocking the duel', () => {
+  const old = { high: thresholds.S, titles: ['雷鳴を超えし者'], jobs: ['army'] }
+  const other = readProfile(old, 1)
+  assert.equal(selectStyle(other, baseSetup, 'duel'), baseSetup)
+  assert.equal(selectJob(other, baseSetup, 'army'), baseSetup)
+  assert.equal(selectStyle(other, baseSetup, 'reverse').style, 'reverse')
+  assert.deepEqual(other.jobs, old.jobs)
+  const corrupt = readProfile({ ...old, escapedTumbler: 'true' }, 1)
+  assert.equal(selectStyle(corrupt, baseSetup, 'duel'), baseSetup)
 })

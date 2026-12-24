@@ -7,7 +7,7 @@ export type Division = typeof divisions[number]
 export type Times = { total: number; gates: number[]; sectors: number[] }
 export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
 export const rewards = {
-  C: 'AX5 塗装', B: '走行BGM', A: '特別依頼', S: '鳴雷との決戦', NEURO: '隠しコース条件', D: '',
+  C: 'AX5 塗装', B: '走行BGM', A: '特別依頼', S: '街頭DAKで報道', NEURO: '隠しコース条件', D: '',
 }
 export const paints = [
   { name: 'オリジナル', color: '#ffffff' },
@@ -29,16 +29,17 @@ export const baseSetup: Setup = { paint: 0, remix: false, style: 'normal' }
 
 export type Profile = {
   played: boolean
+  escapedTumbler: boolean
   jobs: Job[]
   titles: Title[]
   high: number
   best: Partial<Record<Division, Times>>
 }
-export const freshProfile = (): Profile => ({ played: false, best: {}, high: 0, titles: [], jobs: [] })
+export const freshProfile = (): Profile => ({ played: false, escapedTumbler: false, best: {}, high: 0, titles: [], jobs: [] })
 
 export function availableStyles(profile: Profile) {
   const choices: Setup['style'][] = ['normal']
-  if (profile.high >= thresholds.S) choices.push('duel')
+  if (profile.escapedTumbler) choices.push('duel')
   if (profile.titles.includes('雷鳴を超えし者')) choices.push('reverse')
   if (profile.high >= thresholds.NEURO && jobIds.every(id => profile.jobs.includes(id))) choices.push('fessler')
   return choices
@@ -118,12 +119,17 @@ export function mergeProfiles(a: Profile, b: Profile): Profile {
   }
   const titles = [...new Set([...a.titles, ...b.titles])]
   const jobs = [...new Set([...a.jobs, ...b.jobs])]
-  return { played: a.played || b.played, best, titles, jobs, high: Math.max(a.high, b.high) }
+  return {
+    played: a.played || b.played,
+    escapedTumbler: a.escapedTumbler || b.escapedTumbler,
+    best, titles, jobs, high: Math.max(a.high, b.high),
+  }
 }
 
 export function settle(profile: Profile, result: Result): Profile {
   const earned = freshProfile()
   earned.played = true
+  earned.escapedTumbler = result.escapedTumbler === true
   earned.high = result.earned
   if (result.completed) earned.jobs.push(result.completed)
   if (result.titles) earned.titles = result.titles
@@ -135,6 +141,7 @@ const validTime = (n: number) => Number.isSafeInteger(n) && n > 0
 export function readProfile(raw: unknown, gateCount: number): Profile {
   const data = raw as Partial<Profile> | null
   const profile = freshProfile()
+  profile.escapedTumbler = data?.escapedTumbler === true
   profile.jobs = jobIds.filter((id) => Array.isArray(data?.jobs) && data.jobs.includes(id))
   profile.titles = titles.filter((title) => Array.isArray(data?.titles) && data.titles.includes(title))
   if (data?.high && validTime(data.high)) profile.high = data.high
@@ -150,7 +157,7 @@ export function readProfile(raw: unknown, gateCount: number): Profile {
   const zeroRun = data?.high === 0 && Array.isArray(data.jobs) && data.jobs.length === 0 &&
     Array.isArray(data.titles) && data.titles.length === 0 && data.best !== null &&
     typeof data.best === 'object' && !Array.isArray(data.best) && Object.keys(data.best).length === 0
-  const progress = profile.high > 0 || profile.jobs.length > 0 || profile.titles.length > 0 || Object.keys(profile.best).length > 0
+  const progress = profile.escapedTumbler || profile.high > 0 || profile.jobs.length > 0 || profile.titles.length > 0 || Object.keys(profile.best).length > 0
   profile.played = data?.played === true || (data?.played === undefined && (progress || zeroRun))
   return profile
 }

@@ -588,7 +588,8 @@ export function createRun(
   const chase = selected === 'reverse' ? newChase() : undefined
   if (chase) mode = undefined
   const duel = selected === 'duel'
-  const job = !chase && (options.profile?.high ?? 0) >= thresholds.A ? options.setup?.job : undefined
+  const requestedJob = options.setup?.job
+  const job = !chase && profile.high >= thresholds.A && (requestedJob !== 'army' || duel) ? requestedJob : undefined
   const completed = new Set<Job>()
   let usedNitro = false
   let holds = 0
@@ -662,7 +663,7 @@ export function createRun(
   const view: RunView = {
     phase: 'boarding',
     chase,
-    setup: { ...(options.setup ?? baseSetup), style: selected },
+    setup: { ...(options.setup ?? baseSetup), style: selected, job },
     countdown: tuning.countdown,
     elapsed: 0,
     clock: course.startClock,
@@ -1386,6 +1387,7 @@ export function createRun(
       .sort((a, b) => a.rank - b.rank)
     pursuers.forEach((car, slot) => (car.slot = slot))
     let escaped = false
+    let escapedArmy = false
     for (const car of cars) {
       if (!car.active || car.role !== 'pursuit') continue
       if (car.jet?.narukami) {
@@ -1395,12 +1397,14 @@ export function createRun(
       } else if (view.s - car.s < (car.tier === 2 ? tumbler.escape : 200)) continue
       car.active = false
       if (car.tier === 2 || car.slot < cap || car.kind !== 'police') {
-        popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', '追跡を振り切った')
+        if (car.jet) escapedArmy = true
+        const firstEscape = car.jet && !car.jet.narukami && !profile.escapedTumbler
+        popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', firstEscape ? '「決戦　鳴雷」を解放' : '追跡を振り切った')
         emit('checkpoint')
         escaped = true
       }
     }
-    if (escaped && army === 'chasing') {
+    if (escapedArmy && army === 'chasing') {
       army = 'escaped'
       hush('army')
       chatter('tumblerGone')
@@ -3526,6 +3530,7 @@ export function createRun(
       title,
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
     }
+    if (!duel && army === 'escaped') view.result.escapedTumbler = true
     if (job && achieved(job, view.result, completed, maxHeat, view.damage, usedNitro, pursued)) {
       view.result.completed = job
     }

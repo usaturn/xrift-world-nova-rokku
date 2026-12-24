@@ -81,8 +81,28 @@ test('shared boards reject malformed results and rank the best run of each playe
   const faster = { ...entry, ms: 900 }
   assert.deepEqual(leaders([null, entry, rival, faster, { ...entry, ms: -1 }], ['test']), [faster, rival])
 })
+
+test('escaping the Dark Tumbler unlocks the duel even when leaving before the airport', () => {
+  const setup = { style: 'duel' }
+  const locked = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 500 }), setup })
+  assert.equal(locked.view.setup.style, 'normal')
+
+  const drive = launch({ from: marks.base[1] + 5, previewTumbler: true })
+  for (let i = 0; i < 300 && !drive.cars.some(c => c.active && c.jet); i++) tick(drive)
+  const unit = drive.cars.find(c => c.active && c.jet)
+  assert.ok(unit && !unit.jet.narukami)
+  while (drive.tumblerIntro !== null) tick(drive)
+  unit.s = drive.view.s - 310
+  tick(drive)
+  assert.ok(!unit.active)
+  drive.quit()
+  const profile = settle(freshProfile(), drive.view.result)
+  const next = launch({ from: marks.base[0], profile, setup })
+  assert.ok(next.cars.some(c => c.active && c.jet?.narukami))
+})
+
 function challenge(mode) {
-  const run = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 320 }), setup: { style: 'duel' } }, mode)
+  const run = launch({ from: marks.base[0], profile: settle(freshProfile(), { earned: 0, escapedTumbler: true }), setup: { style: 'duel' } }, mode)
   const unit = run.cars.find((c) => c.active && c.jet?.narukami)
   assert.ok(unit)
   while (run.tumblerIntro !== null) tick(run)

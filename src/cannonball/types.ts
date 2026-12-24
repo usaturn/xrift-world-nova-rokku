@@ -410,6 +410,8 @@ export type NitroGain = { source: string; amount: number; age: number }
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
 export type Result = {
+  /** The Dark Tumbler broke off pursuit, even if the driver later quit or wrecked. */
+  escapedTumbler?: boolean
   completed?: import('./jobs').Job
   duel?: 'chasing' | 'escaped' | 'down'
   titles?: import('./records').Title[]

@@ -481,6 +481,9 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
     const pursuit = driveToHandover()
     const chasing = finish(pursuit.run, pursuit.army)
     const results = [chasing, escaped, down]
+    const { freshProfile, settle, availableStyles } = await vite.ssrLoadModule('/src/cannonball/records.ts')
+    const unlocksDuel = (result) => availableStyles(settle(freshProfile(), result)).includes('duel')
+    assert.deepEqual(results.filter(unlocksDuel), [escaped])
     assert.ok(chasing.armyBonus > 0 && chasing.armyBonus < escaped.armyBonus && escaped.armyBonus < down.armyBonus)
     assert.equal(new Set(results.map((r) => r.title)).size, results.length)
     assert.equal(new Set(results.map((r) => r.ordinary)).size, 1, 'only the final outcome pays on top of the ordinary bonus')
