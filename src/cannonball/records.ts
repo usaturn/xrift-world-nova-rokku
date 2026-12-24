@@ -14,9 +14,8 @@ export const paints = [
   { name: 'アイスブルー', color: '#59caff' },
   { name: 'ローズ', color: '#ff639b' },
   { name: 'サンセット', color: '#ffaa46' },
+  { name: '軍用オリーブ', color: '#93a569' },
 ]
-export const military = { name: '軍用オリーブ', color: '#93a569' }
-paints.push(military)
 export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金'] as const
 export type Title = typeof titles[number]
 export const styles = { normal: '通常走行', duel: '決戦　鳴雷', reverse: '追う者　鳴雷', fessler: '公国正門ルート' }
@@ -95,13 +94,24 @@ function improve(a: Times | undefined, b: Times): Times {
   return { ...fastest, sectors: b.sectors.map((v, i) => Math.min(v, a.sectors[i] ?? v)) }
 }
 
+export function mergeProfiles(a: Profile, b: Profile): Profile {
+  const best = { ...a.best }
+  for (const key of divisions) {
+    const times = b.best[key]
+    if (times) best[key] = improve(best[key], times)
+  }
+  const titles = [...new Set([...a.titles, ...b.titles])]
+  const jobs = [...new Set([...a.jobs, ...b.jobs])]
+  return { best, titles, jobs, high: Math.max(a.high, b.high) }
+}
+
 export function settle(profile: Profile, result: Result): Profile {
-  const best = { ...profile.best }
-  const race = result.race
-  if (race) for (const key of race.divisions) best[key] = improve(best[key], race.times)
-  const titles = [...new Set([...profile.titles, ...(result.titles ?? [])])]
-  const jobs = result.completed ? [...new Set([...profile.jobs, result.completed])] : profile.jobs
-  return { best, titles, jobs, high: Math.max(profile.high, result.earned) }
+  const earned = freshProfile()
+  earned.high = result.earned
+  if (result.completed) earned.jobs.push(result.completed)
+  if (result.titles) earned.titles = result.titles
+  if (result.race) for (const key of result.race.divisions) earned.best[key] = result.race.times
+  return mergeProfiles(profile, earned)
 }
 
 const validTime = (n: number) => Number.isSafeInteger(n) && n > 0
