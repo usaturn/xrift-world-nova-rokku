@@ -2,6 +2,8 @@ import { jobs } from './jobs'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
 import { checkpoints } from './course'
+import { canPulse, pulseRange } from './reverse'
+import { escapeGap, narukami } from './tumbler'
 import { rewards, delta, formatTime as raceTime, styles, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
@@ -312,7 +314,13 @@ function pursuerName(car: Car) {
   return car.jet?.narukami ? '鳴雷' : tierNames[car.tier] ?? tierNames[0]
 }
 
-type EncounterGap = { name: string; offset: number }
+type EncounterGap = {
+  name: string
+  offset: number
+  target: number
+  objective: string
+  hold?: { elapsed: number; seconds: number }
+}
 
 /** The front car is the last one to clear. Only the race rules decide when it stops pursuing. */
 export function pursuitGap(view: RunView): EncounterGap | null {
@@ -321,7 +329,19 @@ export function pursuitGap(view: RunView): EncounterGap | null {
   for (const car of view.cars) {
     if (car.active && car.role === 'pursuit' && (!front || car.s > front.s)) front = car
   }
-  return front ? { name: pursuerName(front), offset: front.s - view.s } : null
+  if (!front) return null
+  const offset = front.s - view.s
+  const target = escapeGap(front)
+  const name = pursuerName(front)
+  if (front.jet?.narukami) {
+    return {
+      name: name + (front.jet.armor ? '　装甲あり' : '　装甲破壊'),
+      offset, target,
+      objective: `${target} m 以上を ${narukami.seconds} 秒維持`,
+      hold: { elapsed: front.jet.separated, seconds: narukami.seconds },
+    }
+  }
+  return { name, offset, target, objective: `${target} m 引き離す` }
 }
 
 /** A patrol can pursue at the same time as either gang. Their victory signs outlive the chase. */
@@ -332,36 +352,51 @@ export function encounterGaps(view: RunView): EncounterGap[] {
   if (car) gaps.push(car)
   const { limits, shinsei } = view
   if (limits && (limits.phase === 'approach' || limits.phase === 'harass') && limits.frontOffset != null) {
-    gaps.push({ name: 'LIMITS', offset: limits.frontOffset })
+    gaps.push({
+      name: 'LIMITS 先頭', offset: limits.frontOffset, target: limits.frontTarget,
+      objective: `${limits.frontTarget} m 超を ${tuning.limits.lose} 秒維持`,
+      hold: { elapsed: limits.frontHeld, seconds: tuning.limits.lose },
+    })
   }
   if (shinsei && (shinsei.phase === 'approach' || shinsei.phase === 'rolling') && shinsei.ahead > 0) {
-    gaps.push({ name: '新星狂走會', offset: shinsei.distance })
+    const target = tuning.shinsei.breach
+    gaps.push({ name: '新星狂走會', offset: shinsei.distance, target, objective: `壁より ${target} m 前へ` })
   }
   return gaps
 }
 
-const gapHeight = 72
+/** Follow the actual race timer, including resets and changes of the front rider. */
+export function gapProgress({ offset, target, hold }: EncounterGap) {
+  if (hold && hold.elapsed > 0) {
+    // Never count down to zero while the race still requires another tick.
+    const tenths = Math.max(1, Math.ceil((hold.seconds - hold.elapsed) * 10 - 1e-8))
+    return { fill: clamp01(hold.elapsed / hold.seconds), seconds: tenths / 10 }
+  }
+  // An opponent still ahead must first be caught, then overtaken by the full target.
+  return { fill: clamp01(-offset / target), metres: Math.max(1, Math.ceil(target + offset)) }
+}
+
+const gapHeight = 112
 
 /** Keep the direction, right edge of the digits and unit still even when the gap crosses zero or changes digits. */
 function gapStrip(c: Pen, cx: number, y: number, width: number, gaps: EncounterGap[]) {
   if (!gaps.length) return
   const gutter = 12
-  const w = Math.min(464, (width - gutter * (gaps.length - 1)) / gaps.length)
+  const w = Math.min(540, (width - gutter * (gaps.length - 1)) / gaps.length)
   const left = cx - (w * gaps.length + gutter * (gaps.length - 1)) / 2
-  const cy = y + gapHeight / 2
+  const cy = y + 33
   const compact = w < 400
   for (const [i, gap] of gaps.entries()) {
     const x = left + i * (w + gutter)
-    // Never round up to an escape distance.
-    const metres = Math.floor(Math.abs(gap.offset))
+    // Round the player's lead down, including when the opponent is ahead.
+    const metres = Math.abs(gap.offset) < 1 ? 0 : Math.abs(Math.ceil(gap.offset))
     const [arrow, direction, color] = !metres ? ['＝', '並走', white] : gap.offset > 0 ? ['▲', '前方', amber] : ['▼', '後方', cyan]
     frame(c, x, y, w, gapHeight, color, 14, '#020b19f5')
     lineGlow(c, x, x + w, y, color, 3)
-    lineGlow(c, x, x + w, y + gapHeight - 3, color, 3)
     // In a narrow panel stack the name over the direction so the metres still have room for three digits.
     const divider = x + w * (compact ? 0.48 : 0.43)
     c.fillStyle = color + '80'
-    c.fillRect(divider, y + 12, 2, gapHeight - 24)
+    c.fillRect(divider, y + 10, 2, 46)
     const labelX = (x + divider) / 2
     write(c, gap.name, labelX, compact ? y + 20 : cy, compact ? 21 : 27, white, 'center', divider - x - 24)
     const dx = compact ? labelX : divider + w * 0.12
@@ -373,6 +408,18 @@ function gapStrip(c: Pen, cx: number, y: number, width: number, gaps: EncounterG
     const numberLeft = compact ? divider + 6 : dx + 48
     shine(c, String(metres), right - 32, cy, size, color, 'right', right - 32 - numberLeft, 16)
     write(c, 'm', right, cy + 8, 28, color, 'right')
+    const progress = gapProgress(gap)
+    const timing = progress.seconds != null
+    const accent = timing ? green : color
+    const remaining = timing ? `あと ${progress.seconds.toFixed(1)} 秒` : `あと ${progress.metres} m`
+    const inner = w - 28
+    const sizeGoal = Math.min(24, w * 0.062)
+    write(c, gap.objective, x + 14, y + 79, sizeGoal, white, 'left', inner * 0.57)
+    shine(c, remaining, right, y + 79, sizeGoal + 4, accent, 'right', inner * 0.41, 6)
+    c.fillStyle = '#39536b'
+    c.fillRect(x + 14, y + 97, inner, 7)
+    c.fillStyle = accent
+    c.fillRect(x + 14, y + 97, inner * progress.fill, 7)
   }
 }
 
@@ -1962,12 +2009,14 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const room = h / 2 - gapSpace
     const compact = room < 650
     let y = Math.min(B.top, Math.max(86, room - 454))
-    const radioH = atGate(view) || room < 460 ? 42 : (compact ? 130 : 162) - gapSpace / 2
+    // Short portrait screens can only fit the objective, gauges and warnings above the road.
+    const latestOnly = gaps.length > 0 || atGate(view) || room < 460
+    const radioH = room < 420 ? 0 : latestOnly ? 42 : compact ? 130 : 162
     const coinSize = compact ? 21 : 28
     ar(() => wallet(c, 16, y, w - 304, view, memo, t, coinSize))
     clock(c, w - 144, y + 15, view, t, tone, compact ? 38 : 46, kind)
     y += coinSize * 2.4 + 56
-    ar(() => comms(c, 16, y, w - 32, radioH, view, t))
+    if (radioH) ar(() => comms(c, 16, y, w - 32, radioH, view, t))
     gapStrip(c, w / 2, y + radioH + 8, w - 32, gaps)
     y += radioH + gapSpace + 10
     // Speed, wanted level and body share a row to leave the road clear.
@@ -1984,7 +2033,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const stripY = y
     const marking = !!modeFiring(view)
     const notice = !marking && signalNotice(c, w / 2, y + 22, view, memo, t, 22)
-    if (!marking && !notice) ar(() => {
+    const starting = gaps.length > 0 && t - memo.phaseAt < goTime
+    if (!marking && !notice && !starting) ar(() => {
       if (banner(c, w / 2, y + 24, w - 32, view, course, memo, t, 28)) return
       const gate = nextGate(view, course)
       write(c, view.section.name, 20, y + 15, 17, white, 'left', w * 0.5)
@@ -2017,7 +2067,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     // Short portrait windows have no room between the gauges and the reticle.
     nitroGains(c, w - 20, h / 2 + (compact ? 38 : -32), view, compact ? 20 : 22)
     modeMark(c, w / 2, stripY + 28, view, w - 32, 52)
-    countdown(c, slotCx, compact ? stripY + 28 : statusY + 40, view, memo, t, 54)
+    countdown(c, slotCx, compact || starting ? stripY + 28 : statusY + 40, view, memo, t, 54)
     return
   }
 
@@ -2033,8 +2083,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
   const right = w - 24 - colW
   const mid = w / 2
   const gate = atGate(view)
-  const radioTop = gaps.length ? (phone ? 12 : topY - 16) : phone || gate ? 24 : topY
-  const radioH = gate ? 42 : (phone ? 144 : 172) - gapSpace / 2
+  const radioTop = phone || (gate && !gaps.length) ? 24 : topY
+  const radioH = gaps.length || gate ? 42 : phone ? 144 : 172
   const radioW = Math.min(1080, w - 2 * (colW + 36))
   // Phones: the multiplier sits under the nav, above the radar and route map.
   const phoneChainY = topY + 104 + 8
@@ -2116,7 +2166,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     modeMark(c, mid, markTop + markReach(size)[0], view, upperW, size)
   }
   const ring = phone ? 60 : 54
-  countdown(c, mid, upperTop + ring * 0.72 + 2, view, memo, t, ring)
+  countdown(c, mid, upperTop + used + ring * 0.72 + 2, view, memo, t, ring)
 }
 
 /** VR dashboard board (1024×512): everything the driver needs in one glance below the windshield */
@@ -2162,7 +2212,8 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
   }
   ar(() => radar(c, 20, 20, 200, 300, view, course, t))
   clock(c, w - 170, 28, view, t, tone, 44, B.kind)
-  speedCluster(c, w / 2, 330, 150, view, t, tone)
+  const gaps = encounterGaps(view)
+  speedCluster(c, w / 2, 330, gaps.length ? 132 : 150, view, t, tone)
   modePanel(c, w / 2 - 170, 338, 340, 46, view, t, 21)
   ar(() => {
     wallet(c, w - 20 - 300, 110, 300, view, memo, t, 26)
@@ -2170,11 +2221,10 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     mapPanel(c, w - 20 - 300, 358, 300, 136, view, course, t, 'current', 18, 420)
   })
   bustRing(c, w / 2, 250, 60, view, t)
-  const gaps = encounterGaps(view)
   if (gaps.length) {
     // Between radar and clock, above the speedometer. Keep one row for rewards underneath.
     gapStrip(c, 462, 14, 456, gaps)
-    ar(() => popups(c, 462, 116, view, 21, { width: 218, row: true }))
+    ar(() => popups(c, 462, 146, view, 17, { width: 218, row: true }))
   } else ar(() => popups(c, w / 2, 50, view, 28))
   actionHint(c, w / 2, 426, view, 'dash', t, 28)
   signalNotice(c, 120, 350, view, memo, t, 20)
@@ -2364,19 +2414,40 @@ function pursuitPanel(c: Pen, B: Box, view: RunView, t: number) {
   const vr = B.kind === 'dash' || B.kind === 'banner'
   const w = Math.min(B.w * 0.91, 730)
   const x = (B.w - w) / 2
-  const y = vr ? 12 : B.top + 35
-  const gap = chase.ax5.s - view.s
+  // Leave the same space as the radio for XRift's mouse lock prompt on PC.
+  const y = vr ? 12 : B.kind === 'pc' ? 84 : B.top + 35
   const step = B.kind === 'banner' ? 39 : 46
-  frame(c, x, y, w, step * 4, cyan, 10, '#011526e8')
-  const line = (s: string, n: number, color: string) => write(c, s, B.w / 2, y + step * n, step * 0.62, color, 'center', w - 30)
-  line('鳴雷   //   追う者　　　 AX5 ' + (gap > 0 ? '前方 ' : '後方 ') + Math.abs(Math.round(gap)) + ' m', 0.56, cyan)
-  line('目標 ' + (chase.ax5.x > view.x + 1 ? '右 ▶' : chase.ax5.x < view.x - 1 ? '◀ 左' : '正面') + '　' +
-    (chase.emp ? 'EMP 作動中' : chase.burning ? 'ニトロ噴射中' : '追跡中') + '　包囲 ' + Math.round(chase.capture * 100) + '%', 1.5, gold)
-  line('55 m以内でEMP　横か前を塞いで味方と包囲', 2.28, white)
-  nitroMeter(c, x + 14, y + step * 2.75, w * 0.43, step * 1.08, view, t)
-  write(c, 'EMP ' + (chase.cooldown ? Math.ceil(chase.cooldown) + '秒' : 'READY') +
-    '　' + Math.round(view.speed * 3.6) + ' km/h', x + w - 18, y + step * 3.3, step * 0.62, green, 'right', w * 0.5)
-  actionHint(c, B.w / 2, y + step * 4.85, view, vr ? 'dash' : B.kind, t, 25)
+  const mid = B.w / 2
+  const right = x + w - 18
+  const gap = chase.ax5.s - view.s
+  // Round away from zero so even a fraction beyond the EMP radius reads as out of range.
+  const metres = Math.ceil(Math.abs(gap))
+  const direction = gap > 0 ? '前方' : gap < 0 ? '後方' : '並走'
+  const side = chase.ax5.x > view.x + 1 ? '右 ▶' : chase.ax5.x < view.x - 1 ? '◀ 左' : '同じ車線'
+  frame(c, x, y, w, step * 4.25, cyan, 10, '#011526e8')
+  write(c, '鳴雷  //  追う者', x + 18, y + step * 0.57, step * 0.52, steel, 'left', w * 0.23)
+  shine(c, `AX5  ${direction} ${metres} m`, mid, y + step * 0.57, step * 0.87, cyan, 'center', w * 0.47)
+  write(c, side, right, y + step * 0.57, step * 0.65, cyan, 'right', w * 0.22)
+
+  // Either car crossing the finish ends the chase.
+  const remaining = Math.ceil(view.checkpoint - Math.max(chase.ax5.s, view.s))
+  const timer = formatTime(Math.ceil(view.clock * 10) / 10)
+  write(c, '残り ' + timer, x + 18, y + step * 1.5, step * 0.63, view.clock < 10 ? red : white, 'left', w * 0.26)
+  write(c, `${gap < 0 ? '自車' : 'AX5'} ゴールまで ${remaining} m`, mid, y + step * 1.5, step * 0.57, white, 'center', w * 0.4)
+  write(c, Math.round(view.speed * 3.6) + ' km/h', right, y + step * 1.5, step * 0.56, white, 'right', w * 0.24)
+  write(c, chase.emp ? 'EMP 作動中' : chase.burning ? 'ニトロ噴射中' : '追跡中', x + 18, y + step * 2.28, step * 0.52, gold, 'left', w * 0.23)
+  write(c, '横か前を塞いで味方と包囲', mid, y + step * 2.28, step * 0.52, white, 'center', w * 0.47)
+  write(c, '包囲 ' + Math.floor(chase.capture * 100) + '%', right, y + step * 2.28, step * 0.58, gold, 'right', w * 0.22)
+
+  const ready = canPulse(chase, view.s)
+  const status = ready ? '発動可' : chase.cooldown ? `再使用まで ${Math.ceil(chase.cooldown)} 秒` : `射程外　あと ${metres - pulseRange} m`
+  const color = ready ? green : chase.cooldown ? steel : amber
+  nitroMeter(c, x + 14, y + step * 2.8, w * 0.43, step * 1.26, view, t)
+  frame(c, mid - 8, y + step * 2.8, w / 2 - 6, step * 1.26, color, 8)
+  write(c, `EMP　射程 ${pulseRange} m`, mid + w * 0.23, y + step * 3.1, step * 0.43, white, 'center')
+  shine(c, status, mid + w * 0.23, y + step * 3.69, step * 0.67, color, 'center', w * 0.46, 8)
+  // A pulse starts its cooldown before the next tick refreshes the action hint.
+  if (ready === (view.action === 'jam')) actionHint(c, mid, y + step * 5.1, view, vr ? 'dash' : B.kind, t, 25)
 }
 
 /** Paint one HUD layout into `c` (the whole canvas). `memo` keeps the counters and flashes between paints */

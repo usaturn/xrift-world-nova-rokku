@@ -253,7 +253,15 @@ export function roadPoint(course: Course, s: number, x: number, up: number, fram
 /** 'shinsei' (added by shinsei): a rider of the biker union 新星狂走會 */
 export type CarRole = 'traffic' | 'tutorial' | 'escort' | 'jackpot' | 'gold' | 'rival' | 'patrol' | 'pursuit' | 'block' | 'down' | 'limits' | 'shinsei'
 
-export type Jet = { phase: 'idle' | 'warning' | 'firing' | 'cooling'; ignition: number; narukami?: boolean }
+export type Jet = {
+  phase: 'idle' | 'warning' | 'firing' | 'cooling'
+  ignition: number
+  narukami?: boolean
+  /** Continuous seconds the player has held the required lead over Narukami. */
+  separated: number
+  /** Narukami's armor absorbs the first heavy impact. */
+  armor: boolean
+}
 
 /** Body variant. A black escort keeps its appearance when its role changes to pursuit. */
 export type Paint = 'plain' | 'escort' | 'military' | 'gold' | 'tutorial' | 'limits' | 'shinsei'
@@ -320,6 +328,9 @@ export type GangView = {
   count: number
   /** Foremost member still chasing, in metres from the player (+ ahead), or null once all have left */
   frontOffset: number | null
+  /** Lead to exceed (m) for that member and seconds continuously above it */
+  frontTarget: number
+  frontHeld: number
   /** The head (gold eye) rides with this pack */
   head: boolean
   /** Seconds since the phase began */
@@ -342,7 +353,7 @@ export type CrewView = {
   left: number
   count: number
   downs: number
-  /** Wall riders still ahead of the player, and how many make up the wall */
+  /** Wall riders not yet cleared, and how many make up the wall */
   ahead: number
   wall: number
   /** 0..1: damage the riders did to the car this time, against the most they will do before leaving */
