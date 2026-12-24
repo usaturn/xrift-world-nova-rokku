@@ -400,7 +400,7 @@ function remember(view: RunView, memo: Memo, t: number) {
     if (memo.section && view.phase === 'race') memo.sectionAt = t
     memo.section = view.section.id
   }
-  // The red border signals a hit without scrambling the instruments.
+  // The red flash signals a hit without scrambling the instruments.
   const warningHit = view.guard?.pulse && view.guard.hit
   if (!warningHit && view.damage > memo.damage + 0.004) memo.damageAt = t
   memo.damage = view.damage
@@ -1467,13 +1467,15 @@ function nowPlaying(c: Pen, B: Box, title: string, driving: boolean) {
 }
 
 // Use the popup's age so the flash survives a fatal hit, when the patrol disappears.
-// The second pulse is softer. Keep the centre clear on both screens and VR boards.
+// Tint the road and instruments more lightly than the edges on both pulses.
 const guardFlashTime = 0.9
 function guardFlash(c: Pen, { w, h }: Box, age: number) {
   const impact = 1 - clamp01(age / 0.38)
   const echo = 0.65 * clamp01((age - 0.28) / 0.16) * clamp01((guardFlashTime - age) / 0.46)
   c.save()
   c.globalAlpha = impact + echo
+  c.fillStyle = 'rgba(255, 0, 38, 0.42)'
+  c.fillRect(0, 0, w, h)
   for (const gradient of [c.createLinearGradient(0, 0, w, 0), c.createLinearGradient(0, 0, 0, h)]) {
     gradient.addColorStop(0, '#ff0026')
     gradient.addColorStop(0.18, '#ff002600')
