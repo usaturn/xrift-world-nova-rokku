@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as T from 'three'
 import { Beacons } from './Beacons'
-import { checkpoints, course, guideSigns } from './course'
+import { course, guideSigns } from './course'
 import { CourseSky, cameraLocal, type Tracker } from './CourseSky'
 import { enter, leave } from './fessler'
 import { Flights } from './Flights'
@@ -14,15 +14,15 @@ import { Props } from './Props'
 import { Builder, buildGround, buildRoad, kinds, type Kind } from './road'
 import { buildScenery } from './scenery'
 import { drawSigns, spotTexture } from './signArt'
-import { arLayer } from './types'
+import { arLayer, type Course } from './types'
 
 /** Chunks further than this (beyond their bounding sphere) are hidden. Camera far is 600 m. */
 const DRAW = 620
 /** The sky and sea only show when the camera is this close to the route */
 const NEAR_COURSE = 1500
 
-function buildCourse() {
-  const art = drawSigns(guideSigns, checkpoints)
+function buildCourse(route: Course) {
+  const art = drawSigns(guideSigns, route.checkpoints)
   const b = new Builder()
   buildGround(b)
   buildRoad(b)
@@ -75,8 +75,8 @@ function makeMaterials(atlas: T.Texture, spot: T.Texture): Record<Kind, T.Materi
  * Mounted by core inside <group position={courseOrigin}>. `view` is the run (s, phase, countdown):
  * it opens the hideout shutter and drives the start lamps. Culling and the sky follow the camera.
  */
-export function CourseScene({ view, fessler }: { view?: SceneView; fessler?: boolean }) {
-  const built = useMemo(buildCourse, [])
+export function CourseScene({ view, route = course }: { view?: SceneView; route?: Course }) {
+  const built = useMemo(() => buildCourse(route), [route])
   const { art, chunks } = built
   const spot = useMemo(spotTexture, [])
   const materials = useMemo(() => makeMaterials(art.texture, spot), [art, spot])
@@ -101,7 +101,7 @@ export function CourseScene({ view, fessler }: { view?: SceneView; fessler?: boo
     let near = Infinity
     for (const p of outline) near = Math.min(near, Math.hypot(p.x - cam.x, p.y - cam.z))
     track.active = near < NEAR_COURSE
-    sky.active = track.active || !!(fessler && view && view.s >= enter - 10 && view.s < leave + 30)
+    sky.active = track.active || !!(route.fessler && view && view.s >= enter - 10 && view.s < leave + 30)
     chunks.forEach(({ sphere }, i) => {
       const g = groups.current[i]
       if (g) g.visible = track.active && sphere.distanceToPoint(cam) < DRAW
@@ -133,7 +133,7 @@ export function CourseScene({ view, fessler }: { view?: SceneView; fessler?: boo
       <Hideout view={view} />
       <Oncoming track={track} />
       <Beacons track={track} />
-      <Flights view={view} track={track} />
+      <Flights view={view} track={track} fessler={route.fessler} />
     </group>
   )
 }

@@ -2,16 +2,50 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CanvasTexture, Color, DoubleSide, Group, SRGBColorSpace } from 'three'
 import { Batch, type XYZ } from '../build'
-import { cityFrame, enter, leave, waypoints } from './fessler'
+import { cityFrame, enter, gateS, leave, waypoints } from './fessler'
+import { FesslerCrest } from './FesslerCrest'
 import { ads, billboard } from './fesslaArt'
 import type { Run } from './run'
 
 const gold = '#ffd273'
 const ice = '#78ffef'
 const frame = (s: number) => cityFrame(s, { x: 0, y: 0, z: 0, yaw: 0 })
-function point(s: number, offset: number, up: number): XYZ {
+function point(s: number, offset: number, up: number, back = 0): XYZ {
   const f = frame(s)
-  return [f.x + Math.cos(f.yaw) * offset, up, f.z - Math.sin(f.yaw) * offset]
+  const cos = Math.cos(f.yaw), sin = Math.sin(f.yaw)
+  return [f.x + cos * offset + sin * back, up, f.z - sin * offset + cos * back]
+}
+
+const gate = frame(gateS)
+const towers = [-12.5, 12.5]
+
+// Stepped gatehouses with gold-edged standards facing the approach. The doors slide behind the standards.
+function gatehouses(city: Batch) {
+  const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: string) =>
+    city.box(...point(gateS, x, y, z), w, h, d, color, gate.yaw)
+  for (const x of towers) {
+    box(x, 6.8, 0, 7.2, 14, 5, '#343255')
+    box(x, 1, 0, 7.7, 2, 5.6, '#75628b')
+    box(x, 2, 0, 7.8, 0.22, 5.7, gold)
+    for (const side of [-1, 1]) {
+      box(x + side * 3.2, 8, 2.5, 0.55, 12, 0.7, '#e5d8be')
+      box(x + side * 3.2, 8, 2.9, 0.1, 12, 0.1, gold)
+    }
+    for (let i = 0; i < 3; i++) {
+      box(x, 14 + i, 0, 7.8 - i * 2, 1, 5.6 - i, '#615376')
+      box(x, 14.5 + i, 0, 8 - i * 2, 0.16, 5.8 - i, gold)
+    }
+    city.rod(point(gateS, x, 16.5), point(gateS, x, 21), 1.6, gold, 4, 0.04)
+    // The same pentagonal pennant, inset in velvet to leave a narrow gold piping.
+    for (const inset of [0, 0.16]) {
+      const edge = 2.8 - inset
+      const p = (dx: number, y: number) => point(gateS, x + dx, y, 3 + inset)
+      const color = new Color(inset ? '#680f31' : gold)
+      const tip = p(0, 2.6 + inset * 1.5)
+      city.quad(p(-edge, 4.6), p(edge, 4.6), p(edge, 13 - inset), p(-edge, 13 - inset), color)
+      city.quad(p(-edge, 4.6), p(edge, 4.6), tip, tip, color)
+    }
+  }
 }
 
 // The road and tower faces share the sign atlas. Keep the night lights stable across retries.
@@ -47,7 +81,11 @@ function windows(c: CanvasRenderingContext2D) {
 }
 
 function buildCity() {
-  const city = new Batch(), signs = new Batch()
+  // Cull distant stretches of the five-kilometre detour with the camera frustum.
+  const span = 400
+  const chunks = Array.from({ length: Math.ceil((leave - enter) / span) }, () => ({ city: new Batch(), signs: new Batch() }))
+  const chunk = (s: number) => chunks[Math.max(0, Math.min(chunks.length - 1, Math.floor((s - enter) / span)))]
+  const [, { s: sunrise }, { s: platinum }, { s: waterfront }, { s: stadium }] = waypoints
   const street = waypoints.length + ads.length
   const facade = street + 1
   const tiles = facade + 1
@@ -80,63 +118,69 @@ function buildCity() {
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   texture.anisotropy = 4
-  function region(tile: number, u = 0.002, v = 0.998) {
+  function region(signs: Batch, tile: number, u = 0.002, v = 0.998) {
     signs.region(u, 1 - (tile + 0.994) / tiles, v, 1 - (tile + 0.006) / tiles)
   }
   function sign(s: number, x: number, y: number, width: number, tile: number) {
+    const { signs } = chunk(s)
     signs.card(...point(s, x, y), width, width / 4, frame(s).yaw - Math.sign(x) * 0.42)
-    region(tile)
+    region(signs, tile)
   }
   const box = (s: number, x: number, y: number, w: number, h: number, d: number, color: string) =>
-    city.box(...point(s, x, y), w, h, d, color, frame(s).yaw)
+    chunk(s).city.box(...point(s, x, y), w, h, d, color, frame(s).yaw)
   const white = new Color('#ffffff')
-  for (let s = enter - 54; s < leave + 170; s += 3) {
-    const strip = (x: number, y: number, x2: number, y2: number, tint: string) =>
-      city.quad(point(s, x, y), point(s + 3, x, y), point(s + 3, x2, y2), point(s, x2, y2), new Color(tint))
-    signs.quad(point(s, -9, 0), point(s, 9, 0), point(s + 3, 9, 0), point(s + 3, -9, 0), white)
-    region(street)
+  for (let s = enter - 54; s < leave + 170; s += 6) {
+    const { city, signs } = chunk(s)
+    const strip = (x: number, y: number, x2: number, y2: number, tint: string, length = 6) =>
+      city.quad(point(s, x, y), point(s + length, x, y), point(s + length, x2, y2), point(s, x2, y2), new Color(tint))
+    signs.quad(point(s, -9, 0), point(s, 9, 0), point(s + 6, 9, 0), point(s + 6, -9, 0), white)
+    region(signs, street)
     if ((s - enter) % 12 === 0) {
-      for (const x of [-3.6, 0, 3.6]) strip(x - 0.08, 0.018, x + 0.08, 0.018, '#cee1ff')
+      for (const x of [-3.6, 0, 3.6]) strip(x - 0.08, 0.018, x + 0.08, 0.018, '#cee1ff', 3)
     }
     for (const side of [-1, 1]) {
       const x = side * 8.6
       strip(side * 7.3, 0.016, side * 7.5, 0.016, gold)
       strip(x, -1, x, 0.92, '#373650')
       strip(x, 0.26, x, 0.33, '#9586bf')
-      strip(x, 0.78, x, 0.89, s < 5900 ? gold : ice)
-      if ((s - enter) % 30 === 0) {
+      strip(x, 0.78, x, 0.89, s < platinum ? gold : ice)
+      // Leave the sightline to both crests clear as the gate comes into view.
+      if ((s - enter) % 30 === 0 && Math.abs(s - gateS) > 30) {
         box(s, x, 3.3, 0.2, 6.6, 0.2, '#64627f')
         box(s, x - side, 6.65, 2.4, 0.15, 0.4, '#ffefd0')
       }
     }
   }
   // Keep the skyline back from the inside of hairpins. Leave the quays and stadium open.
-  const road = Array.from({ length: 500 }, (_, i) => frame(enter + i * 4))
+  const road = Array.from({ length: Math.ceil((leave - enter) / 4) + 1 }, (_, i) => frame(enter + i * 4))
   for (let s = enter + 12; s < leave; s += 26) {
-    const platinum = s > 5660 && s < 6020
+    const { signs } = chunk(s)
+    const highrise = s > sunrise + 180 && s < waterfront - 360
     for (const side of [-1, 1]) {
-      if (s > 6020 && (side > 0 || s > 6450)) continue
+      if (side > 0 && s > waterfront - 360 && s < stadium - 680) continue
+      if (side < 0 && s > stadium - 680 && s < stadium + 80) continue
       const x = side * (26 + 11 * Math.sin(s) ** 2)
       const [east, , south] = point(s, x, 0)
-      if (road.some(p => Math.hypot(p.x - east, p.z - south) < 24)) continue
-      const height = 18 + (platinum ? 92 : 54) * Math.sin(0.85 * s + side) ** 2
-      const color = platinum ? gold : s % 3 ? '#916ddc' : ice
-      box(s, x, height / 2 - 2, 18, height + 4, 17, platinum ? '#262544' : '#15172e')
+      if (road.some(p => (p.x - east) ** 2 + (p.z - south) ** 2 < 24 ** 2)) continue
+      const height = 18 + (highrise ? 92 : 54) * Math.sin(0.85 * s + side) ** 2
+      const color = highrise ? gold : s % 3 ? '#916ddc' : ice
+      box(s, x, height / 2 - 2, 18, height + 4, 17, highrise ? '#262544' : '#15172e')
       box(s, x, height, 18.4, 0.65, 17.4, color)
       for (let y = 5; y < height - 4; y += 8) {
         const yaw = frame(s).yaw
         const u = ((s + y) % 3) / 4
         const [bx, by, bz] = point(s, x, y)
         signs.card(bx + 8.53 * Math.sin(yaw), by, bz + 8.53 * Math.cos(yaw), 17.7, 7.8, yaw)
-        region(facade, u, u + 0.49)
+        region(signs, facade, u, u + 0.49)
         signs.card(...point(s, x - side * 9.04, y), 16.8, 7.8, yaw - side * Math.PI / 2)
-        region(facade, 0.25, 0.74)
+        region(signs, facade, 0.25, 0.74)
         box(s, x, y + 3.84, 18.2, 0.22, 17.2, color)
       }
       box(s, x - side * 9.1, height / 2, 0.22, height, 0.22, ice)
     }
   }
-  for (let s = 6070; s < 6420; s += 64) {
+  for (let s = waterfront - 220; s < stadium - 760; s += 64) {
+    const { city } = chunk(s)
     for (const x of [30, 46]) {
       box(s, x, 10, 1.3, 29, 1.3, '#db6140')
       city.rod(point(s, x, 22), point(s, 38, 35), 0.4, gold)
@@ -151,7 +195,8 @@ function buildCity() {
     }
   }
   // Stadium bowl, floodlit roof and ribs to the north of the final straight.
-  const [cx, , cz] = point(6648, -69, 0)
+  const { city } = chunk(stadium)
+  const [cx, , cz] = point(stadium - 125, -69, 0)
   function rim(i: number, radius: number, height: number): XYZ {
     const angle = i * Math.PI / 32
     return [cx + Math.cos(angle) * radius * 1.26, height, cz + Math.sin(angle) * radius]
@@ -162,29 +207,34 @@ function buildCity() {
     city.rod(rim(i, 48, 27), rim(i + 1, 48, 27), 0.85, ice)
     if (i % 4 === 0) city.rod(rim(i, 48, 27), rim(i, 48, 33), 0.32, gold)
   }
+  gatehouses(chunk(gateS).city)
   waypoints.forEach((stop, i) => {
-    const s = i ? stop.s - 18 : enter + 86
-    for (const side of [-1, 1]) box(s, side * 9.6, 5, i ? 0.6 : 2, i ? 10 : 22, 1.5, gold)
+    const s = i ? stop.s - 18 : gateS
+    if (i) for (const side of [-1, 1]) box(s, side * 9.6, 5, 0.6, 10, 1.5, gold)
     box(s, 0, 10, 21, 0.4, 1.4, gold)
     sign(s, 0, 8.1, 15, i)
   })
-  for (const [s, x, i] of [[5290, -16, 2], [5520, 16, 0], [5650, -16, 1], [5790, 16, 1], [5980, -16, 0], [6360, 16, 2], [6735, -16, 0]]) {
+  for (const [s, x, i] of [
+    [gateS + 160, -16, 2], [sunrise - 250, 16, 0], [sunrise + 150, -16, 1],
+    [platinum - 300, 16, 1], [platinum + 260, -16, 0], [waterfront + 640, 16, 2], [stadium + 130, -16, 0],
+  ]) {
     box(s, x, 3, 0.65, 10, 0.65, '#777394')
     sign(s, x, 7.2, 15, waypoints.length + i)
   }
-  return { geometry: city.finish(), boards: signs.finish(), texture }
+  return { chunks: chunks.map(({ city, signs }) => ({ geometry: city.finish(), boards: signs.finish() })), texture }
 }
 
-const gate = frame(enter + 86)
 export function Principality({ run }: { run: Run }) {
-  const { geometry, boards, texture } = useMemo(buildCity, [])
+  const { chunks, texture } = useMemo(buildCity, [])
   const doors = useRef<Group>(null)
   const group = useRef<Group>(null)
   useEffect(() => () => {
-    geometry.dispose()
-    boards.dispose()
+    for (const { geometry, boards } of chunks) {
+      geometry.dispose()
+      boards.dispose()
+    }
     texture.dispose()
-  }, [geometry, boards, texture])
+  }, [chunks, texture])
   useFrame(() => {
     const s = run.view.s
     if (group.current) group.current.visible = s > enter - 10 && s < leave + 30
@@ -193,8 +243,13 @@ export function Principality({ run }: { run: Run }) {
     doors.current.children.forEach((panel, i) => { panel.position.x = (i ? 1 : -1) * (4.5 + 9 * open) })
   })
   return <group ref={group}>
-    <mesh geometry={geometry}><meshBasicMaterial vertexColors side={DoubleSide} toneMapped={false} /></mesh>
-    <mesh geometry={boards}><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
+    {chunks.map(({ geometry, boards }, i) => <group key={i}>
+      <mesh geometry={geometry}><meshBasicMaterial vertexColors side={DoubleSide} toneMapped={false} /></mesh>
+      <mesh geometry={boards}><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
+    </group>)}
+    {towers.map(x => <group key={x} position={point(gateS, x, 8, 3.2)} rotation-y={gate.yaw}>
+      <FesslerCrest size={4.8} />
+    </group>)}
     <group ref={doors} position={[gate.x, 3, gate.z]} rotation-y={gate.yaw}>
       {[-1, 1].map(side => <group key={side}>
         <mesh><boxGeometry args={[9, 6, 0.5]} /><meshBasicMaterial color="#422054" /></mesh>

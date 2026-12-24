@@ -3,8 +3,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { AdditiveBlending, DoubleSide, type InstancedMesh, type ShaderMaterial } from 'three'
-import { sample } from './course'
-import type { RunView } from './types'
+import type { Course, RunView } from './types'
 
 const vertex = /* glsl */ `
 uniform float beat;
@@ -68,7 +67,7 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-export function MidnightLights({ view }: { view: RunView }) {
+export function MidnightLights({ view, course }: { view: RunView; course: Course }) {
   const mesh = useRef<InstancedMesh>(null)
   const uniforms = useMemo(() => ({ beat: { value: 0 } }), [])
   const frame = useMemo(() => ({ x: 0, y: 0, z: 0, yaw: 0 }), [])
@@ -81,7 +80,7 @@ export function MidnightLights({ view }: { view: RunView }) {
       return
     }
     lights.visible = true
-    sample(view.s, frame)
+    course.sample(view.s, frame)
     lights.position.set(frame.x, frame.y, frame.z)
     lights.rotation.y = frame.yaw
     ;(lights.material as ShaderMaterial).uniforms.beat.value = beat

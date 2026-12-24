@@ -522,6 +522,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         escort ? '' : Math.floor(car.scan * 8),
         car.scan >= 1 || police || transport || special(car) ? car.cash : -1,
         car.full,
+        car.tetherValue,
         note,
         police ? Math.floor(car.threat * 8) + (blink(t, 2 + car.threat * 3) ? 'a' : 'b') : '',
         car.blink ? car.blink + (blink(t, 3) ? 'a' : 'b') : '',

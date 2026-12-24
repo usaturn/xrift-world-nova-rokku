@@ -1,5 +1,6 @@
 // One full recording per song. Offsets are seconds in the shipped masters, not estimates from BPM.
 import { events, length, marks } from './course'
+import { toMain } from './fessler'
 import { openings } from './openings'
 import type { RunView } from './types'
 
@@ -29,26 +30,26 @@ export function midnightBeat(seconds: number) {
 const recording = (cue: Cue): Song => (cue === 'tunnel' ? 'midnight' : cue)
 
 /** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
-function advance(cue: RaceCue, view: RunView): RaceCue {
+function advance(cue: RaceCue, view: RunView, s: number): RaceCue {
   if (view.chase || cue === 'overdrive' || view.cars.some((car) => car.active && car.role === 'pursuit' && car.tier === 2)) return 'overdrive'
-  if (cue === 'midnight' || view.s >= exit) return 'midnight'
-  if (cue === 'tunnel' || view.s >= entrance) return 'tunnel'
+  if (cue === 'midnight' || s >= exit) return 'midnight'
+  if (cue === 'tunnel' || s >= entrance) return 'tunnel'
   if (cue === 'limits' || view.limits) return 'limits'
   return view.shinsei ? 'shinsei' : cue
 }
 
 // Decode just ahead of a possible change. Six stereo buffers at 48 kHz would cost nearly 500 MiB.
 const upcoming = events.flatMap(({ kind, start }) => (kind === 'shinsei' || kind === 'limits' ? [{ kind, start }] : []))
-function preload(view: RunView, cue: RaceCue): Song | undefined {
+function preload(view: RunView, cue: RaceCue, s: number): Song | undefined {
   if (view.phase === 'boarding' || view.phase === 'countdown') return view.chase ? 'overdrive' : opening(view)
   if (view.phase !== 'race') return
   const ahead = 800
-  if (view.s >= length - ahead) return 'dawn'
+  if (s >= length - ahead) return 'dawn'
   if (cue === 'overdrive' || cue === 'tunnel') return
   if (cue === 'midnight') return view.setup?.style === 'duel' || view.heat >= 4 ? 'overdrive' : undefined
-  if (view.s >= entrance - ahead) return 'midnight'
+  if (s >= entrance - ahead) return 'midnight'
   for (const event of upcoming) {
-    if (view.s >= event.start - ahead && view.s < event.start) return event.kind
+    if (s >= event.start - ahead && s < event.start) return event.kind
   }
 }
 
@@ -139,9 +140,10 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
 
   function update(view: RunView) {
     if (paused) return
+    const s = view.setup?.style === 'fessler' ? toMain(view.s) : view.s
     let target: Cue | null = null
     if (view.phase === 'race') {
-      const cue = advance(raceCue, view)
+      const cue = advance(raceCue, view, s)
       if (cue === 'tunnel' && raceCue !== cue) tunnelEnteredAt = view.elapsed
       raceCue = cue
       target = cue === 'opening' ? opening(view) : cue
@@ -149,7 +151,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     } else if (view.phase === 'goal' && !failed.has('dawn')) {
       target = 'dawn'
     }
-    const next = preload(view, raceCue)
+    const next = preload(view, raceCue, s)
     const wanted = target && recording(target)
     const playing = live && current && recording(current)
     for (const song of cache.keys()) {

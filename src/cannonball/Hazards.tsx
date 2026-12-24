@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
-import { course, searchlightTower } from './course'
+import { searchlightTower } from './course'
 import { LimitsGang } from './Limits'
 import { ShinseiCrew } from './Shinsei'
 import { glowTexture, useModel } from './models'
@@ -31,7 +31,8 @@ export function Hazards({ run }: { run: Run }) {
   const apc = useModel('apc')
   const jeep = useModel('jeep')
   const map = glowTexture()
-  const lights = useMemo(() => course.events.filter((event) => event.kind === 'searchlight'), [])
+  const { course } = run
+  const lights = useMemo(() => course.events.filter((event) => event.kind === 'searchlight'), [course])
   const scratch = useMemo(
     () => ({
       frame: { x: 0, y: 0, z: 0, yaw: 0 } as RoadFrame,

@@ -171,6 +171,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     signal: 1,
     roadblock: null,
     drone: null,
+    guard: null,
     radio: null,
     feed: [],
     hint: null,
@@ -651,7 +652,7 @@ export function HudPreview() {
       <ArHud view={run.view} course={course} />
       <group position={courseOrigin}>
         <CourseScene view={run.view} />
-        <MidnightLights view={run.view} />
+        <MidnightLights view={run.view} course={course} />
         <RigidBody type="fixed" colliders={false} position={[stand.p.x, stand.p.y - 0.5, stand.p.z]} rotation-y={stand.yaw}>
           <CuboidCollider args={[16, 0.5, 40]} />
         </RigidBody>

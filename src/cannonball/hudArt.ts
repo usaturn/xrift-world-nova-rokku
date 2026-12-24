@@ -1,5 +1,5 @@
 import { jobs } from './jobs'
-import { inCity } from './fessler'
+import { enter, inCity, leave } from './fessler'
 import { checkpoints } from './course'
 import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
@@ -16,7 +16,8 @@ import {
   cutTiming,
   darkTumbler,
   gameName,
-  heatNames,
+  guardOffset,
+  guardRadius,
   type Car,
   type CarKind,
   type Course,
@@ -31,7 +32,7 @@ import {
 import { pauseScreen } from './pauseArt'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
-import { boostTop, goalCaption, grades, nitroCells, tuning } from './run'
+import { boostTop, goalCaption, grades, heatName, nitroCells, tuning } from './run'
 import { drawModeFlash, drawModePanel, drawModeRush, markReach, modeFiring, modeHit, modeLook } from './modeArt'
 
 export type Pen = CanvasRenderingContext2D
@@ -397,7 +398,9 @@ function remember(view: RunView, memo: Memo, t: number) {
     if (memo.section && view.phase === 'race') memo.sectionAt = t
     memo.section = view.section.id
   }
-  if (view.damage > memo.damage + 0.004) memo.damageAt = t
+  // The guard's beam and impact ring are their own feedback. Keep the instruments readable.
+  const warningHit = view.guard?.pulse && view.guard.hit
+  if (!warningHit && view.damage > memo.damage + 0.004) memo.damageAt = t
   memo.damage = view.damage
   if (view.comboTime > memo.comboTop || view.combo === 0) memo.comboTop = Math.max(1, view.comboTime)
   const signal = view.signal ?? 1
@@ -416,7 +419,7 @@ export function glitchLevel(view: RunView, memo: Memo, t: number) {
   const signal = view.signal ?? 1
   const drop = signal > 0.02 && signal < 0.98 ? 0.9 : 0
   const restored = 1 - clamp01((t - memo.restoredAt) / 0.5)
-  const spike = hash(Math.floor(t * 4), 7) > 0.96 - view.heat * 0.01 ? 0.16 : 0
+  const spike = !view.guard && hash(Math.floor(t * 4), 7) > 0.96 - view.heat * 0.01 ? 0.16 : 0
   return Math.max(hit, crash, drop, restored * 0.7, spike, view.damage >= 0.75 ? 0.14 : 0)
 }
 
@@ -523,7 +526,7 @@ function chain(c: Pen, x: number, y: number, w: number, view: RunView, memo: Mem
     const fill = clamp01(view.heat - i)
     star(c, x + (tight ? 24 + i * 21 : 26 + i * 30), y + 99, tight ? 9 : 11, fill, flash ? white : hot ? red : amber)
   }
-  pair(c, heatNames[level], 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', tight ? 13 : 16, hot ? red : '#ffe2b8')
+  pair(c, heatName(view, level), 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', tight ? 13 : 16, hot ? red : '#ffe2b8')
 }
 
 function star(c: Pen, x: number, y: number, r: number, fill: number, color: string) {
@@ -545,6 +548,16 @@ function star(c: Pen, x: number, y: number, r: number, fill: number, color: stri
   }
 }
 
+function nextGate(view: RunView, course: Course) {
+  if (course.fessler && inCity(view.s)) return { label: '本線まで ' + distance(leave - view.s), color: green }
+  const cp = course.checkpoints?.[view.next ?? 0]
+  const to = cp ? course.mapDistance(cp.s) : course.mapLength
+  const left = distance(Math.max(0, to - course.mapDistance(view.s)))
+  return cp
+    ? { label: 'GATE ' + left + ' +' + cp.bonus + 's', color: green }
+    : { label: 'GOAL ' + left, color: magenta }
+}
+
 /** Section number and name, the security rank chip, and the distance to the next Ghost Gate */
 function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Course) {
   const accent = accentOf(view)
@@ -563,11 +576,8 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
     frame(c, x + 16, y + 62, 112, 28, color, 7, color + '30')
     write(c, rankNames[rank], x + 72, y + 76, 15, color, 'center', 100)
   }
-  const cps = course.checkpoints ?? []
-  const next = view.next ?? 0
-  const cp = cps[next]
-  const label = cp ? 'GATE ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + '  +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s)))
-  shine(c, label, x + w - 16, y + 77, 20, cp ? green : magenta, 'right', w - 150, 6)
+  const gate = nextGate(view, course)
+  shine(c, gate.label, x + w - 16, y + 77, 20, gate.color, 'right', w - 150, 6)
 }
 
 function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size = 52) {
@@ -665,6 +675,24 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
       c.fillRect(px - half, py - 3, half * 2, 6)
     }
   }
+  const guard = view.guard
+  if (guard) {
+    for (const side of [-1, 1]) {
+      const px = sx(side * guardOffset)
+      const py = sy((side < 0 ? guard.left : guard.right) - view.s)
+      c.fillStyle = guard.side === side && guard.charge ? white : gold
+      c.beginPath()
+      c.moveTo(px - 7, py - 4)
+      c.lineTo(px, py + 5)
+      c.lineTo(px + 7, py - 4)
+      c.closePath()
+      c.fill()
+    }
+    if (guard.charge) {
+      c.fillStyle = '#ff208e77'
+      c.fillRect(sx(guard.target - guardRadius), sy(26), 2 * guardRadius * k, zero - sy(26))
+    }
+  }
   if (view.drone) {
     // Interference while the SSS drone is overhead.
     for (let i = 0; i < 26; i++) {
@@ -688,6 +716,7 @@ function radar(c: Pen, x: number, y: number, w: number, h: number, view: RunView
  */
 const sideColors: Record<Exclude<Side, 'crew'>, string> = {
   hound: '#6aa8ff',
+  guard: '#ff81bd',
   army: amber,
   limits: '#b6ff1f',
   shinsei: '#ff2e55',
@@ -1103,6 +1132,7 @@ type Warning = [string, string, number]
 /** Live jet and roadblock warnings first, then popups newest first, then heavy damage */
 function collectWarnings(view: RunView) {
   const rows: Warning[] = []
+  if (view.guard?.charge) rows.push(['光の帯から離れろ', 'LOCK ' + Math.floor(view.guard.charge * 100) + '%', 2])
   const jet = view.cars.find((car) => car.active && car.role === 'pursuit' && car.jet)?.jet
   if (jet?.narukami && jet.phase !== 'idle') {
     const labels = { warning: '突進予告　スキャン妨害', firing: '突進中', cooling: '排熱中　今だ！' }
@@ -1193,6 +1223,8 @@ function bannerAge(view: RunView, memo: Memo, t: number) {
  * `size` is the name's height; the whole line shrinks to fit `width`.
  */
 function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, course: Course, memo: Memo, t: number, size: number) {
+  // The gatehouse already carries this district's name directly behind the banner.
+  if (course.fessler && view.section.start === enter) return false
   const a = bannerAge(view, memo, t)
   if (a < 0) return false
   const accent = accentOf(view)
@@ -1200,7 +1232,7 @@ function banner(c: Pen, cx: number, cy: number, width: number, view: RunView, co
   const number = course.fessler && inCity(view.s) ? '公国内' : String(index + 1).padStart(2, '0') + '/' + String(course.sections.length).padStart(2, '0')
   const rank = view.section.rank
   const cp = (course.checkpoints ?? [])[view.next ?? 0]
-  const gateBonus = cp ? 'GATE +' + cp.bonus + 's' : ''
+  const gateBonus = cp && !(course.fessler && inCity(view.s)) ? 'GATE +' + cp.bonus + 's' : ''
   // Measure at `size`, then scale the line down to the width.
   const small = (s: number) => Math.max(12, s * 0.44)
   setFont(c, size)
@@ -1412,7 +1444,7 @@ function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: bool
     cy = h / 2
   const far = Math.hypot(cx, cy)
   const glows: [number, string][] = []
-  if (view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
+  if (!view.guard && view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
   if (view.clock < 5 && view.phase === 'race') glows.push([0.55, '255, 30, 60'])
   const hit = 1 - clamp01((t - memo.damageAt) / 0.2)
   if (hit > 0) glows.push([0.6 * hit, '255, 20, 50'])
@@ -1786,7 +1818,7 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
       for (let i = 0; i < 5; i++) star(c, 152 + i * 32, y + 14, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
       const bonus = '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : '')
-      pair(c, heatNames[level], bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
+      pair(c, heatName(view, level), bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
     })
     bars(c, 330, y, w - 346, view, t, false)
     y += 58
@@ -1795,9 +1827,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const notice = !marking && signalNotice(c, w / 2, y + 22, view, memo, t, 22)
     if (!marking && !notice) ar(() => {
       if (banner(c, w / 2, y + 24, w - 32, view, course, memo, t, 28)) return
-      const cp = (course.checkpoints ?? [])[view.next ?? 0]
+      const gate = nextGate(view, course)
       write(c, view.section.name, 20, y + 15, 17, white, 'left', w * 0.5)
-      write(c, cp ? 'GATE ' + distance(Math.max(0, course.mapDistance(cp.s) - course.mapDistance(view.s))) + ' +' + cp.bonus + 's' : 'GOAL ' + distance(Math.max(0, course.mapLength - course.mapDistance(view.s))), w - 20, y + 15, 16, cp ? green : magenta, 'right')
+      write(c, gate.label, w - 20, y + 15, 16, gate.color, 'right')
     })
     y += 60
     const mapH = Math.min(200, h / 2 - 40 - y)
@@ -2272,10 +2304,11 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     cells(c, 84, top + 14, tagW - 114, 16, car.scan, 8, cyan, '#3ef4ff22')
     write(c, kindNames[car.kind][0], 20, top + 48, 14, steel, 'left', tagW - 40)
   } else if (car.cash > 0) {
-    const i = coinFor(car.cash)
+    const amount = car.cash * (car.tetherValue ?? 1)
+    const i = coinFor(amount)
     coin(c, 32, top + 24, 14, i)
-    shine(c, '+' + car.cash + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
-    write(c, practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
+    shine(c, '+' + amount + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
+    write(c, (car.tetherValue ?? 1) > 1 ? 'テザー×' + car.tetherValue : practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
     cells(c, 20, top + 46, tagW - 40, 8, car.full ? car.cash / car.full : 1, 10, metals[i], '#9fd8ff1a')
   } else {
     write(c, 'EMPTY', tagW / 2, top + 33, 26, '#8cb3cc', 'center')

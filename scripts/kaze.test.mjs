@@ -279,13 +279,23 @@ test('the gate opens only with both achievements, then the city and the road rej
   assert.equal(normal.course, course)
   assert.ok(launch({ profile: otherOrder, setup }).course.fessler)
   const run = launch({ profile, setup }, 'invincible')
+  const extra = run.course.length - course.length
+  const rejoin = leave - extra
+  assert.equal(leave - enter, 3 * (rejoin - enter))
   const at = (c, s) => c.sample(s, {})
-  for (const gate of course.checkpoints.filter(g => g.s < enter)) cross(run, gate.s)
+  for (const gate of course.checkpoints.filter(g => g.s < enter)) {
+    // A driver who just makes the last gate before the detour must still have time to get back.
+    run.view.clock = 1
+    cross(run, gate.s)
+  }
+  const next = run.view.next
   cross(run, enter)
   const seen = new Set()
-  for (let i = 0; i < 1250 && run.view.s < leave; i++) {
+  const ticks = Math.ceil(run.view.clock / 0.05)
+  for (let i = 0; i < ticks && run.view.s < leave; i++) {
     const s = run.view.s
     seen.add(run.view.section.name)
+    assert.equal(run.view.next, next)
     const p = at(run.course, s)
     assert.deepEqual(p, cityFrame(s, {}))
     assert.ok(Math.abs(Math.hypot(p.x - at(run.course, s + 1).x, p.z - at(run.course, s + 1).z) - 1) < 0.05)
@@ -296,13 +306,102 @@ test('the gate opens only with both achievements, then the city and the road rej
   assert.ok(run.view.s >= leave)
   tick(run, 50)
   const s = run.view.s
-  assert.deepEqual(at(run.course, s), at(course, s))
+  assert.deepEqual(at(run.course, s), at(course, s - extra))
+  assert.equal(run.course.mapDistance(s), course.mapDistance(s - extra))
   assert.equal(run.view.result, undefined)
-  for (const gate of course.checkpoints.filter(g => g.s > leave)) cross(run, gate.s)
-  cross(run, course.length)
+  for (const gate of run.course.checkpoints.slice(next)) {
+    assert.deepEqual(at(run.course, gate.s), at(course, course.checkpoints[run.view.next].s))
+    cross(run, gate.s)
+  }
+  cross(run, run.course.length)
   assert.ok(settle(profile, run.view.result).best['TRUE END RTA'])
   cross(normal, course.length)
   assert.equal(settle(profile, normal.view.result).best['TRUE END RTA'], undefined)
+})
+
+test('the border clears a hot pursuit, then the guard tracks the car until it rejoins the road', () => {
+  const run = launch({ previewStyle: 'fessler', from: enter - 420 })
+  const { view, cars } = run
+  view.heat = 5
+  const pursuing = () => cars.some(c => c.active && c.kind === 'police')
+  for (let i = 0; i < 300 && !pursuing(); i++) tick(run)
+  assert.ok(pursuing() && view.drone)
+  for (let i = 0; i < 300 && !view.guard; i++) {
+    for (const c of cars) if (c.role === 'traffic') c.active = false
+    tick(run)
+  }
+  assert.ok(view.guard && view.guard.left < view.s && view.guard.right < view.s)
+  assert.ok(view.s >= enter && view.s < waypoints[1].s)
+  const health = view.damage
+  let hits = 0
+  for (let i = 0; i < 2300 && view.s < leave; i++) {
+    for (const c of cars) if (c.role === 'traffic') c.active = false
+    view.heat = 5
+    const previous = view.damage
+    tick(run)
+    if (view.damage > previous) hits++
+    assert.ok(!pursuing() && !view.drone && !view.bust && !view.roadblock)
+  }
+  assert.ok(hits > 1 && view.damage - health < 0.15)
+  assert.ok(view.feed.some(line => line.side === 'guard'))
+  assert.ok(view.s >= leave)
+  tick(run, 100)
+  assert.ok(!view.guard && view.drone && pursuing())
+})
+
+test('a border shot locks once, can be dodged, and never brakes the car or breaks a combo', () => {
+  function volley(dodge) {
+    const run = launch({ previewStyle: 'fessler', from: waypoints[1].s })
+    const { view } = run
+    view.speed = 70
+    view.combo = 4
+    view.comboTime = 30
+    let locked = false
+    for (let i = 0; i < 300; i++) {
+      for (const car of run.cars) car.active = false
+      if (!locked && view.guard?.charge > 0) {
+        locked = true
+        if (dodge) view.x += course.laneWidth
+      }
+      tick(run)
+      if (view.guard?.pulse > 0) break
+    }
+    assert.ok(locked && view.guard.pulse > 0)
+    tick(run, 12)
+    return view
+  }
+  const hit = volley(false), miss = volley(true)
+  assert.ok(hit.damage > 0 && !miss.damage)
+  assert.equal(hit.speed, miss.speed)
+  assert.equal(hit.maxSpeed, miss.maxSpeed)
+  assert.equal(hit.combo, miss.combo)
+})
+
+test('city traffic is lighter and the same tether pays five times as much only inside Fessler', () => {
+  function take(previewStyle, from) {
+    const run = launch({ previewStyle, from })
+    const { view, cars } = run
+    const traffic = cars.filter(c => c.active && c.role === 'traffic')
+    const target = traffic[0]
+    for (const car of cars) if (car !== target) car.active = false
+    Object.assign(target, { kind: 'limo', x: view.x + 3, s: view.s + 1, speed: 30, cash: 20, full: 20 })
+    Object.assign(view, { speed: 30, target: target.id })
+    run.action()
+    assert.ok(view.tether)
+    for (let i = 0; i < 60 && view.tether; i++) {
+      view.speed = target.speed
+      target.s = view.s + 1
+      target.x = view.x + 3
+      tick(run)
+    }
+    assert.equal(target.cash, 0)
+    return { cash: view.cash, count: traffic.length }
+  }
+  const inside = take('fessler', waypoints[1].s)
+  const ordinary = take('normal', waypoints[1].s)
+  assert.ok(ordinary.cash > 0 && inside.count < ordinary.count)
+  assert.equal(inside.cash, ordinary.cash * 5)
+  assert.equal(take('fessler', leave + 100).cash, ordinary.cash)
 })
 
 test('one impact against the same barricade cannot break both layers of Narukami armor', () => {

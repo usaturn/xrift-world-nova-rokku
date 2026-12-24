@@ -38,6 +38,7 @@ import { course as baseCourse, marks } from './course'
 import { CourseScene } from './CourseScene'
 import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
+import { BorderGuard } from './BorderGuard'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
@@ -399,9 +400,10 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   return (
     <group>
       <group position={courseOrigin}>
-        <CourseScene view={run.view} fessler={course.fessler} />
-        <MidnightLights view={run.view} />
+        <CourseScene view={run.view} route={course} />
+        <MidnightLights view={run.view} course={course} />
         {course.fessler && <Principality run={run} />}
+        {course.fessler && <BorderGuard run={run} />}
         {run.view.chase && <ChaseCars chase={run.view.chase} />}
         <Traffic run={run} sync={trafficSync} />
         <Hazards run={run} />

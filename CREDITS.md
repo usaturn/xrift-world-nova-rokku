@@ -94,6 +94,8 @@ Copyright (c) 2020 Microsoft. [MIT License](public/people/LICENSE-Rocketbox.md) 
 
 N◎VA軍のダークタンブラー（`public/cannonball/dark-tumbler.glb`）は Meshy の Text to 3D で新たに生成しました。Blender で車体の向きと大きさ、車輪の形を調整し、テクスチャを縮小してジェットの発光を加えました。
 
+フェスラー国境警備隊のホバー車（`public/cannonball/fessler-guard.glb`）は Meshy の Text to 3D で生成しました。Blender で車体の向きと大きさを調整し、後部に2基の噴射ノズルを取り付け、警光灯と噴射口に発光を加えました。両側のドアなどにあしらったフェスラー公国の紋章（`public/cannonball/fessler-crest.png`）には、制作者から提供された画像を使用しています。
+
 ガントリークレーン、城塞の正門、テンプル・フロート、ネオンの看板塔、レーダー基地、料金所、雑居ビル、屋台、広告板、コンテナ船、灯台、湾岸の工場、装甲車、アタッシュケースの3Dモデル（`public/cannonball/props/`）も、Meshy の Text to 3D でこのワールドのために生成しました。
 
 ストリートギャング「LIMITS」の改造車・リーダー車・改造バイク・ピックアップの3Dモデル（`public/cannonball/limits.glb`・`limits-head.glb`・`limits-bike.glb`・`limits-b.glb`）も、Meshy の Text to 3D でこのワールドのために生成しました。Blender で向き・大きさ・原点を整え、テクスチャを縮小し、ストライプや灯の部分に発光を付けています。

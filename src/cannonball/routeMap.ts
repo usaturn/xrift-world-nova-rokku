@@ -1,4 +1,4 @@
-import { inCity } from './fessler'
+import { fromMain, inCity } from './fessler'
 import { drawFessler } from './fesslerMap'
 // The wide-area route map of the Cannonball run: Kisara Tatara in the north-east to Boso-Minami International Airport
 // in the south-west, drawn from the coordinates of NOVA-Boso.svg (routeGeo.ts; map units = the SVG's, x east, y south).
@@ -100,10 +100,10 @@ function pinsOf(course: Course): Pinned {
   const list: [number | undefined, PinKey][] = [
     [0, 'start'],
     [marks.cityEnd, 'link'],
-    [marks.junction, 'junction'],
+    [course.fessler ? fromMain(marks.junction) : marks.junction, 'junction'],
     [tunnel?.start, 'tunnelIn'],
     [tunnel?.end, 'tunnelOut'],
-    [marks.plantJunction, 'plant'],
+    [course.fessler ? fromMain(marks.plantJunction) : marks.plantJunction, 'plant'],
     [course.length, 'goal'],
   ]
   const out: Pinned = { s: [], arc: [] }
