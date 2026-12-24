@@ -5,6 +5,8 @@ import { CanvasTexture, Color, Euler, Raycaster, ShaderMaterial, SRGBColorSpace,
 import type { StarMode } from '../stars'
 import { Batch, side } from '../build'
 import { course } from '../cannonball/course'
+import { styles } from '../cannonball/records'
+import type { PreviewStyle } from '../cannonball/run'
 import { paintRouteCard } from '../cannonball/routeCard'
 import { paintPoster } from './poster'
 import {
@@ -105,6 +107,7 @@ type Props = {
   index: number
   choose: (index: number) => void
   mode: StarMode
+  previewStyle?: PreviewStyle
   scores: Score[]
   bank: number
   sound: boolean
@@ -112,7 +115,8 @@ type Props = {
   z: number
 }
 
-export function Launcher({ career, games, index, choose, mode, scores, bank, sound, start, z }: Props) {
+export function Launcher({ career, games, index, choose, mode, previewStyle, scores, bank, sound, start, z }: Props) {
+  const previewLabel = previewStyle && 'デバッグ　' + styles[previewStyle] + '（記録なし）'
   const game = games[index]
   const theme = game.theme
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)
@@ -159,6 +163,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
             index,
             setup,
             profile,
+            previewLabel,
           )
         : paintGuide(game.title + '　' + game.subtitle, art.image, guide, shown, game.theme, {
             route: (c, box) => paintRouteCard(c, box, course, undefined, 0, portrait ? 22 : 20),
@@ -167,7 +172,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile])
+  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile, previewLabel])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])
@@ -363,7 +368,7 @@ export function Launcher({ career, games, index, choose, mode, scores, bank, sou
           <TimeBoard page={menu} portrait={portrait} career={career} close={closeMenu} />
         ) : <group>
           {shown === null && kaze && (
-            <Hotspot id="harpo-start" rect={layout.start} label={game.title + ' を開始'} act={begin} />
+            <Hotspot id="harpo-start" rect={layout.start} label={(previewLabel ?? game.title) + ' を開始'} act={begin} />
           )}
           {shown === null && layout.menu && (
             <group>

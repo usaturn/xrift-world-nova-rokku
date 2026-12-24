@@ -198,7 +198,7 @@ test('each Cannonball DAK grants enough time to cruise to the next gate or the f
   }
 })
 
-test('Cannonball keeps the requested preview mode when restarting from the cabinet', async (t) => {
+async function cabinet(t, search) {
   const { createElement: h, Children } = await import('react')
   const { createRoot, flushSync } = await import('@react-three/fiber')
   const vite = await worldServerWithSdk()
@@ -214,7 +214,7 @@ test('Cannonball keeps the requested preview mode when restarting from the cabin
   const { useHarpo } = await vite.ssrLoadModule('/src/harpo/Harpo.tsx')
   const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
   await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {}, xr } })
-  globalThis.window = { location: new URL('http://localhost/?cannonball=tumbler&mode=invincible') }
+  globalThis.window = { location: new URL('http://localhost/' + search) }
   let controls
   function Cabinet() {
     const { arcade } = useHarpo(false, [0, 0, 0], 1, new Set())
@@ -224,17 +224,64 @@ test('Cannonball keeps the requested preview mode when restarting from the cabin
   let tree = h(sdk.UsersProvider, { value: {} }, h(Cabinet))
   for (const service of ['InstanceEvent', 'WorldStorage', 'ServerClock'])
     tree = h(sdk[service + 'Provider'], { value: sdk['createDefault' + service + 'Implementation']() }, tree)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   root.render(h(sdk.TeleportProvider, { value: { teleport() {} } }, tree))
-  flushSync(() => controls.start())
-  flushSync(() => controls.finish(0))
-  const { index, games } = controls
-  flushSync(() => controls.choose(games.findIndex((game) => game.id !== 'cannonball')))
-  assert.equal(controls.mode, undefined, 'the preview must not affect another game')
-  flushSync(() => controls.choose(index))
-  const advertised = controls.mode
-  flushSync(() => controls.start())
-  assert.equal(controls.mode, window.location.searchParams.get('mode'))
-  assert.equal(controls.mode, advertised)
+  return {
+    get controls() { return controls },
+    act: fn => flushSync(() => fn(controls)),
+  }
+}
+
+test('Cannonball keeps the requested preview mode when restarting from the cabinet', async (t) => {
+  const shop = await cabinet(t, '?cannonball=tumbler&mode=invincible')
+  shop.act(c => c.start())
+  shop.act(c => c.finish(0))
+  // Leaving a manual launch before the delayed auto-start must keep us at the cabinet.
+  shop.act(() => t.mock.timers.tick(3000))
+  assert.ok(shop.controls.start)
+  const { index, games } = shop.controls
+  shop.act(c => c.choose(games.findIndex((game) => game.id !== 'cannonball')))
+  assert.equal(shop.controls.mode, undefined, 'the preview must not affect another game')
+  shop.act(c => c.choose(index))
+  const advertised = shop.controls.mode
+  shop.act(c => c.start())
+  assert.equal(shop.controls.mode, window.location.searchParams.get('mode'))
+  assert.equal(shop.controls.mode, advertised)
+  const { bank } = shop.controls
+  const result = { earned: 500, escapedTumbler: true }
+  shop.act(c => c.report(result, false))
+  assert.equal(shop.controls.bank, bank + result.earned)
+  assert.ok(shop.controls.career.profile.escapedTumbler)
+})
+
+test('a route preview stays with Cannonball across retries, cabinet restarts and game switches', async (t) => {
+  const shop = await cabinet(t, '?cannonball=fessler')
+  const { bank, career, scores } = shop.controls
+  const result = { earned: 500, ending: 'true', completed: 'eco' }
+  shop.act(() => t.mock.timers.tick(3000))
+  const route = window.location.searchParams.get('cannonball')
+  assert.equal(shop.controls.previewStyle, route)
+  shop.act(c => c.report(result, true))
+  assert.equal(shop.controls.previewStyle, route)
+  shop.act(c => c.report(result, false))
+  shop.act(c => c.start())
+  assert.equal(shop.controls.previewStyle, route)
+  shop.act(c => c.report(result, false))
+  assert.equal(shop.controls.bank, bank)
+  assert.deepEqual(shop.controls.scores, scores)
+  assert.deepEqual(shop.controls.career.profile, career.profile)
+
+  const { index, games } = shop.controls
+  shop.act(c => c.choose(games.findIndex(game => game.id !== 'cannonball')))
+  shop.act(c => c.start())
+  assert.equal(shop.controls.previewStyle, undefined)
+  shop.act(c => c.finish(12))
+  assert.equal(shop.controls.bank, bank + 12)
+  shop.act(c => c.choose(index))
+  shop.act(c => c.start())
+  assert.equal(shop.controls.previewStyle, route)
+  shop.act(c => c.finish(0))
+  assert.deepEqual(shop.controls.scores, scores)
 })
 
 test('Cannonball keeps an empty escort visible and changes its AR color when the transport is tethered', async (t) => {

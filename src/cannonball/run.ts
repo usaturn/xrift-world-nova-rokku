@@ -88,7 +88,10 @@ export type Cue =
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
 
+export type PreviewStyle = 'reverse' | 'fessler'
+
 export type RunOptions = {
+  previewStyle?: PreviewStyle
   setup?: Setup
   profile?: Profile
   now?: () => number
@@ -577,7 +580,8 @@ export function createRun(
   complete(course)
   const profile = options.profile ?? freshProfile()
   const style = options.setup?.style ?? 'normal'
-  const selected = availableStyles(profile).includes(style) ? style : 'normal'
+  const preview = import.meta.env.DEV ? options.previewStyle : undefined
+  const selected = preview ?? (availableStyles(profile).includes(style) ? style : 'normal')
   let cityActive = false
   let traversed = false
   if (selected === 'fessler') course = cityCourse(course, () => cityActive)
