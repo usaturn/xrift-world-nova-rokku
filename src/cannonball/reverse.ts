@@ -11,8 +11,10 @@ export function newChase() {
 }
 export type Chase = ReturnType<typeof newChase>
 
+export const pulseRange = 55
+
 export function canPulse(chase: Chase, s: number) {
-  return !chase.cooldown && Math.abs(chase.ax5.s - s) <= 55
+  return !chase.cooldown && Math.abs(chase.ax5.s - s) <= pulseRange
 }
 
 const axLength = (carSize.player.length + carSize.police.length) / 2

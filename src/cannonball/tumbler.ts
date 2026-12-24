@@ -1,6 +1,6 @@
 // The army's single pursuit car. Distances are metres, speeds m/s, timers in seconds of driving.
 import type { Vehicle } from './run'
-import type { Jet, RunView } from './types'
+import type { Car, Jet, RunView } from './types'
 
 export const tumbler = {
   minCash: 1000,
@@ -25,6 +25,12 @@ export const armyRewards = {
 }
 
 export const narukami = { top: 380 / 3.6, cooling: 230 / 3.6, gap: 50, seconds: 2 }
+
+/** Lead in metres required to shake off a pursuit car. */
+export function escapeGap(car: Pick<Car, 'tier' | 'jet'>) {
+  if (car.jet?.narukami) return narukami.gap
+  return car.tier === 2 ? tumbler.escape : 200
+}
 
 export function updateJet(jet: Jet, t: number, gap: number) {
   if (jet.phase === 'warning' && t >= jet.ignition) jet.phase = 'firing'

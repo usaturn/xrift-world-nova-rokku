@@ -12,7 +12,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
-const { createMemo, encounterGaps, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
+const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
@@ -152,14 +152,24 @@ function encounter(kind) {
   return run
 }
 
-test('the LIMITS gap follows the front rider until the last rider drops out', () => {
+test('the LIMITS gap, target and hold time follow the front rider until the last rider drops out', () => {
   const run = encounter('limits')
   const pack = run.cars.filter(c => c.active && c.role === 'limits').sort((a, b) => b.s - a.s)
   const { view } = run
   assert.equal(view.limits.frontOffset, pack[0].s - view.s)
+  const approachTarget = view.limits.frontTarget
+  pack[0].s = view.s - 12
+  tick(run)
+  assert.ok(view.limits.frontTarget < approachTarget)
+  pack[0].s = view.s - view.limits.frontTarget - 8
+  tick(run, 2)
+  const progress = () => gapProgress(encounterGaps(view)[0])
+  assert.ok(progress().seconds > 0)
   pack[0].job = -1
   tick(run)
   assert.equal(view.limits.frontOffset, pack[1].s - view.s)
+  assert.equal(view.limits.frontTarget, approachTarget)
+  assert.ok(progress().metres > 0)
   for (const car of pack) car.job = -1
   tick(run)
   assert.equal(view.limits.frontOffset, null)
@@ -326,8 +336,16 @@ test('escaping the Dark Tumbler unlocks the duel even when leaving before the ai
   const unit = drive.cars.find(c => c.active && c.jet)
   assert.ok(unit && !unit.jet.narukami)
   watchIntros(drive)
-  assert.equal(pursuitGap(drive.view).offset, unit.s - drive.view.s)
-  unit.s = drive.view.s - 310
+  const { target } = pursuitGap(drive.view)
+  const progress = () => gapProgress(pursuitGap(drive.view))
+  unit.s = drive.view.s + 12
+  assert.equal(progress().metres, target + 12)
+  unit.s = drive.view.s - target / 2
+  assert.equal(progress().fill, 0.5)
+  assert.equal(progress().metres, target / 2)
+  unit.s = drive.view.s - target + 0.2
+  assert.equal(progress().metres, 1)
+  unit.s = drive.view.s - target - 10
   tick(drive)
   assert.ok(!unit.active)
   assert.equal(pursuitGap(drive.view), null)
@@ -372,9 +390,17 @@ test('Narukami requires a continuous lead and the airport before awarding the es
       tick(run)
     }
   }
-  lead(60, 25)
+  const progress = () => gapProgress(pursuitGap(run.view))
+  lead(60, 5)
+  const early = progress()
+  lead(60, 20)
+  const held = progress()
+  assert.ok(held.seconds > 0 && held.seconds < early.seconds)
+  assert.ok(held.fill > early.fill)
   lead(20, 1)
+  assert.ok(progress().metres > 0)
   lead(60, 25)
+  assert.deepEqual(progress(), held)
   assert.ok(unit.active)
   assert.equal(pursuitGap(run.view).offset, unit.s - run.view.s)
   lead(60, 16)
@@ -404,7 +430,9 @@ test('the first heavy impact breaks only the armor, the next one defeats Narukam
     Object.assign(truck, { active: true, kind: 'truck', role: 'traffic', s: unit.s + 4, x: unit.x, speed: 20 })
     tick(run)
   }
+  assert.ok(unit.jet.armor)
   hit()
+  assert.ok(!unit.jet.armor)
   assert.equal(unit.role, 'pursuit')
   assert.ok(pursuitGap(run.view))
   hit()
@@ -450,6 +478,41 @@ test('holding boost disqualifies a no-nitro finish and one settlement cannot unl
   assert.equal(finish(true, 'eco').jobs.length, 0)
   assert.equal(finish(false).jobs.length, 0)
 })
+
+test('the reverse HUD shows a positive shortfall until EMP can fire, then the actual recharge time', async () => {
+  const { pulseRange } = await vite.ssrLoadModule('/src/cannonball/reverse.ts')
+  const run = launch({ profile: { ...freshProfile(), titles: ['雷鳴を超えし者'] }, setup: { style: 'reverse' } })
+  const { view } = run
+  const { chase } = view
+  const pen = createCanvas(1024, 256).getContext('2d')
+  const readout = () => {
+    const metres = []
+    const seconds = []
+    pen.fillText = text => {
+      const match = text.match(/(\d+)\s*(m|秒)$/)
+      if (match) (match[2] === 'm' ? metres : seconds).push(Number(match[1]))
+    }
+    paintHud(pen, view, course, 'banner', run.t, createMemo())
+    return { metres, seconds }
+  }
+  const gap = pulseRange + 0.4
+  view.s = chase.ax5.s - gap
+  run.action(false)
+  assert.ok(!chase.cooldown)
+  const outside = readout().metres
+  assert.ok(outside.includes(Math.ceil(gap)))
+  assert.ok(outside.includes(Math.ceil(course.length - chase.ax5.s)))
+  const shortfall = Math.ceil(gap - pulseRange)
+  assert.ok(outside.includes(shortfall))
+  view.s = chase.ax5.s + pulseRange
+  const inside = readout().metres
+  assert.ok(!inside.includes(shortfall))
+  assert.ok(inside.includes(Math.ceil(course.length - view.s)))
+  run.action(false)
+  assert.ok(chase.cooldown > 0)
+  assert.ok(readout().seconds.includes(chase.cooldown))
+})
+
 test('overboost cannot drive through the AX5 or escort, and tailgating alone is not a capture', () => {
   const run = launch({ profile: { ...freshProfile(), titles: ['雷鳴を超えし者'] }, setup: { style: 'reverse' } })
   const { view } = run

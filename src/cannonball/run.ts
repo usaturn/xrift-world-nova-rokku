@@ -8,7 +8,7 @@ import { cityCourse, inCity, enter, leave, gateS, fromMain, detourSeconds, merge
 import { forkS } from './fesslerLinks'
 import { availableStyles, canAcceptJob, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
 import { marks } from './course'
-import { armyRewards, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
+import { armyRewards, escapeGap, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
 import { spurLength, spurRoadAt, type SpurRoad } from './road'
 import { bossLines, chats, modeLines, sectionLines, voices, type BossKey, type Chat, type ChatKey, type Voice } from './radio'
@@ -661,8 +661,6 @@ export function createRun(
   let usedNitro = false
   let holds = 0
   const risk = () => [1, 1.25, 1.5, 2, 3, 4, 5][Math.min(6, holds)]
-  let separated = 0
-  let armor = duel
   const invincible = mode === 'invincible'
   const surge = nitroSurge(mode)
   const burnScale = nitroDuration(mode)
@@ -1467,7 +1465,7 @@ export function createRun(
     chatter(duel ? 'duelAlarm' : 'reiWithdraw')
     armyPending = false
     army = 'chasing'
-    unit.jet = { phase: 'idle', ignition: -Infinity, narukami: duel }
+    unit.jet = { phase: 'idle', ignition: -Infinity, narukami: duel, separated: 0, armor: duel }
     introduce('tumbler')
     if (duel) {
       chatter('duelWarning')
@@ -1621,11 +1619,12 @@ export function createRun(
     let escapedArmy = false
     for (const car of cars) {
       if (!car.active || car.role !== 'pursuit') continue
+      const clear = view.s - car.s >= escapeGap(car)
       if (car.jet?.narukami) {
-        separated = view.s - car.s >= narukami.gap ? separated + dt : 0
-        if (separated < narukami.seconds) continue
+        car.jet.separated = clear ? car.jet.separated + dt : 0
+        if (car.jet.separated < narukami.seconds) continue
         view.blockedScan = false
-      } else if (view.s - car.s < (car.tier === 2 ? tumbler.escape : 200)) continue
+      } else if (!clear) continue
       car.active = false
       if (car.jet) escapedArmy = true
       else if (car.kind === 'police') delayHounds()
@@ -1726,8 +1725,8 @@ export function createRun(
 
   function takedown(car: Vehicle) {
     if (car.role === 'down') return
-    if (car.jet?.narukami && armor) {
-      armor = false
+    if (car.jet?.narukami && car.jet.armor) {
+      car.jet.armor = false
       car.jammed = 0
       car.react = 0.8
       car.jet.phase = 'idle'
@@ -2668,6 +2667,10 @@ export function createRun(
     return car.active && car.role === 'limits' && car.job >= 0
   }
 
+  function shakeDistance(car: Vehicle) {
+    return car.met ? gangTune.shake : gangTune.far
+  }
+
   /** Added by kaze: a hound in pursuit, a LIMITS car or a 新星狂走會 rider on the player within 150 m */
   function chased() {
     return cars.some(
@@ -3071,7 +3074,7 @@ export function createRun(
         }
         const dx = car.s - view.s
         if (!car.met && dx > -18) car.met = true
-        car.lost = dx < -(car.met ? gangTune.shake : gangTune.far) ? car.lost + dt : 0
+        car.lost = dx < -shakeDistance(car) ? car.lost + dt : 0
         if (car.lost > gangTune.lose) {
           car.job = -1
           if (car.met) popup('near', 'SHAKE', 'LIMITS 脱落', car.id)
@@ -3128,17 +3131,22 @@ export function createRun(
       return
     }
     let left = 0
-    let front = -Infinity
+    let front: Vehicle | undefined
     for (const car of p.members) {
       if (!riding(car)) continue
       left++
-      front = Math.max(front, car.s)
+      if (!front || car.s > front.s) front = car
     }
-    const shown = (view.limits ??= { phase: p.phase, pressure: 0, left: 0, count: 0, frontOffset: null, head: false, age: 0, amount: 0 })
+    const shown = (view.limits ??= {
+      phase: p.phase, pressure: 0, left: 0, count: 0, head: false, age: 0, amount: 0,
+      frontOffset: null, frontTarget: 0, frontHeld: 0,
+    })
     shown.phase = p.phase
     shown.pressure = p.pressure
     shown.left = left
-    shown.frontOffset = left ? front - view.s : null
+    shown.frontOffset = front ? front.s - view.s : null
+    shown.frontTarget = front ? shakeDistance(front) : 0
+    shown.frontHeld = front?.lost ?? 0
     shown.count = p.members.length
     shown.head = !!p.head
     shown.age = p.age
