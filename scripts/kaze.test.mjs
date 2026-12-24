@@ -140,7 +140,7 @@ test('a gang and a patrol joining the chase on the same frame both get their int
     tick(run)
     assert.ok(view.s > before[0] && !run.intro)
     const packOffset = kind === 'limits' ? view.limits.frontOffset : view.shinsei.distance
-    assert.deepEqual(encounterGaps(view).map(gap => gap.offset), [patrol.s - view.s, packOffset])
+    assert.deepEqual(encounterGaps(view).map(gap => gap.offset), [packOffset])
   }
 })
 
@@ -234,19 +234,13 @@ test('patrols and dispatched cars share the same opening, interval and HEAT limi
   assert.equal(pursuitGap(view), null)
   advance(0.2)
   assert.equal(car.role, 'pursuit')
-  assert.equal(pursuitGap(view).offset, car.s - view.s)
   assert.equal(pursuing().length, 1)
   car.s = view.s + 120
   advance(2.3)
   assert.equal(pursuing().length, 2)
-  const second = pursuing().find(c => c !== car)
-  assert.equal(pursuitGap(view).offset, car.s - view.s)
-  second.s = car.s + 10
-  assert.equal(pursuitGap(view).offset, second.s - view.s)
   view.heat = 2.8
   advance(0.1)
   assert.equal(pursuing().length, 1)
-  assert.equal(pursuitGap(view).offset, pursuing()[0].s - view.s)
   assert.ok(!view.drone)
 })
 
@@ -269,6 +263,7 @@ test('losing one pursuer delays its replacement and leaves only one armored inte
   for (let i = 0; i < 120 && pursuing().length < 3; i++) advance(0.1)
   const unit = pursuing().find(c => c.tier === 1)
   assert.ok(unit)
+  assert.deepEqual(encounterGaps(view), [])
   pursuing().find(c => c !== unit).s = view.s - 210
   advance(3.9)
   assert.equal(pursuing().length, 2)
@@ -317,7 +312,7 @@ function assertJobClear(run, job) {
   assert.ok(!run.done())
 }
 
-test('hooking the convoy provokes both escorts and the final payout is included in the immediate settlement', () => {
+function hookConvoy() {
   const start = course.events.find(e => e.kind === 'convoy').start
   const run = launch({ ...order('convoy'), from: start - 1 })
   const { view, cars } = run
@@ -330,6 +325,22 @@ test('hooking the convoy provokes both escorts and the final payout is included 
   truck.s = view.s + 1
   run.action()
   assert.ok(guards.every(c => c.role === 'pursuit'))
+  return { run, truck, guards }
+}
+
+test('the gap follows the leading escort even with a Hound farther ahead', () => {
+  const { run: { view }, guards } = hookConvoy()
+  const [rear, front] = guards.sort((a, b) => a.s - b.s)
+  const hound = { active: true, kind: 'police', role: 'pursuit', tier: 0, s: front.s + 10 }
+  const mixed = { ...view, cars: [hound, ...guards] }
+  assert.equal(pursuitGap(mixed).offset, front.s - view.s)
+  rear.s = front.s + 5
+  assert.equal(pursuitGap(mixed).offset, rear.s - view.s)
+})
+
+test('hooking the convoy provokes both escorts and the final payout is included in the immediate settlement', () => {
+  const { run, truck, guards } = hookConvoy()
+  const { view, cars } = run
   for (let i = 0; i < 100 && view.tether; i++) {
     // Hold NEURO through the ram, without extra rewards from unrelated crashes.
     for (const car of cars) if (car !== truck && !guards.includes(car)) car.active = false

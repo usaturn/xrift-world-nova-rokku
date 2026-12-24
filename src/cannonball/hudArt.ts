@@ -38,7 +38,7 @@ import {
 import { pauseScreen } from './pauseArt'
 import { paintRouteCard } from './routeCard'
 import { drawRouteMap, followView } from './routeMap'
-import { boostTop, goalCaption, grades, heatName, nitroCells, tuning } from './run'
+import { boostTop, goalCaption, grades, heatName, nitroCells, pursuingHound, tuning } from './run'
 import { drawModeFlash, drawModePanel, drawModeRush, markReach, modeFiring, modeHit, modeLook } from './modeArt'
 
 export type Pen = CanvasRenderingContext2D
@@ -326,12 +326,13 @@ type EncounterGap = {
   hold?: { elapsed: number; seconds: number }
 }
 
-/** The front car is the last one to clear. Only the race rules decide when it stops pursuing. */
+/** Skip Hounds before selecting the lead car so they never hide a convoy escort. */
 export function pursuitGap(view: RunView): EncounterGap | null {
   if (view.phase !== 'race') return null
   let front: Car | undefined
   for (const car of view.cars) {
-    if (car.active && car.role === 'pursuit' && (!front || car.s > front.s)) front = car
+    if (!car.active || car.role !== 'pursuit' || pursuingHound(car)) continue
+    if (!front || car.s > front.s) front = car
   }
   if (!front) return null
   const offset = front.s - view.s
@@ -348,7 +349,7 @@ export function pursuitGap(view: RunView): EncounterGap | null {
   return { name, offset, target, objective: `${target} m 引き離す`, jetLock: front.jet?.impactLock }
 }
 
-/** A patrol can pursue at the same time as either gang. Their victory signs outlive the chase. */
+/** A pursuit and a gang can share the HUD. Victory signs outlive the chase. */
 export function encounterGaps(view: RunView): EncounterGap[] {
   const gaps: EncounterGap[] = []
   if (view.phase !== 'race') return gaps
@@ -1523,7 +1524,7 @@ function rearWarnings(c: Pen, cx: number, y: number, spread: number, view: RunVi
       c.fill()
     }
     const label = crew ? '狂走會' : gang ? 'LIMITS' : car.jet?.narukami ? '鳴雷' : car.tier === 2 ? darkTumbler : car.kind === 'police' ? 'POLICE' : 'BIKE'
-    write(c, label + ' ' + Math.floor(-ds) + 'm', x, y, 13, color, 'center')
+    write(c, pursuingHound(car) ? label : `${label} ${Math.floor(-ds)}m`, x, y, 13, color, 'center')
     c.restore()
   }
 }
