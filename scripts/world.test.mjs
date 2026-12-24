@@ -252,6 +252,7 @@ test('Cannonball keeps the requested preview mode when restarting from the cabin
   shop.act(c => c.report(result, false))
   assert.equal(shop.controls.bank, bank + result.earned)
   assert.ok(shop.controls.career.profile.escapedTumbler)
+  assert.ok(shop.controls.career.unread.size > 0)
 })
 
 test('a route preview stays with Cannonball across retries, cabinet restarts and game switches', async (t) => {
@@ -270,6 +271,7 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   assert.equal(shop.controls.bank, bank)
   assert.deepEqual(shop.controls.scores, scores)
   assert.deepEqual(shop.controls.career.profile, career.profile)
+  assert.deepEqual(shop.controls.career.unread, career.unread)
 
   const { index, games } = shop.controls
   shop.act(c => c.choose(games.findIndex(game => game.id !== 'cannonball')))

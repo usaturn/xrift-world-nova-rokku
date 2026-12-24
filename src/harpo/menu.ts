@@ -11,7 +11,7 @@ import { aqua, ice, ink, mist, plate, surface, text } from '../stream/art'
 import { menuTitles, posterSize, type MenuPage, type Rect } from './howto'
 
 type Button = { id: string; label: string; rect: Rect; act: () => void }
-type Menu = Pick<Career, 'profile' | 'setup' | 'configure' | 'board' | 'status'> & {
+type Menu = Pick<Career, 'profile' | 'setup' | 'configure' | 'board' | 'status' | 'unread'> & {
   page: MenuPage
   portrait: boolean
   job: Job
@@ -37,9 +37,13 @@ const unlock: Partial<Record<Setup['style'], string>> = {
 
 /** Draw each action and register its hit area together. Locked rows only display their requirements. */
 export function paintMenu(menu: Menu) {
-  const { page, portrait, setup, configure, profile, close } = menu
+  const { page, portrait, setup, configure, profile, close, unread } = menu
   const buttons: Button[] = []
   const c = surface(posterSize.width, posterSize.height)
+  function newBadge(x: number, mid: number) {
+    plate(c, x, mid - 13, 64, 26, '#ffdf61', 5)
+    text(c, 'NEW', x + 32, mid, 20, ink, 58, true)
+  }
   const w = portrait ? 600 : 1020
   const x = (posterSize.width - w) / 2
   const accent = page === 'collection' ? gold : page === 'orders' ? pink : aqua
@@ -96,6 +100,7 @@ export function paintMenu(menu: Menu) {
       text(c, note, left, rect.y + 87, portrait ? 26 : 30, enabled ? ice : gold, right - left - 12)
       plate(c, right, rect.y + 26, width, 68, current ? aqua : enabled ? '#306174' : '#24334d', 9)
       text(c, tag, right + width / 2, rect.y + 60, 30, current ? ink : color, width - 18, true)
+      if (enabled && unread.has('modes/' + style)) newBadge(right + width / 2 - 32, rect.y + 22)
       if (enabled) buttons.push({ id: style, label: styles[style] + 'を選ぶ', rect, act: () => apply(next) })
     })
   } else if (page === 'collection') {
@@ -126,7 +131,9 @@ export function paintMenu(menu: Menu) {
         const badge = portrait ? 62 : 94
         text(c, reward.kind, left + lead + badge / 2, mid, portrait ? 21 : 24,
           reward.kind === '達成' ? gold : aqua, badge - 10, true)
-        text(c, reward.name, left + lead + badge, mid, portrait ? 26 : 29, ice, half - lead - badge - 10)
+        const fresh = unread.has('collection/' + no)
+        text(c, reward.name, left + lead + badge, mid, portrait ? 26 : 29, ice, half - lead - badge - (fresh ? 78 : 10))
+        if (fresh) newBadge(left + half - 70, mid)
       } else {
         const lock = left + lead + (portrait ? 31 : 47)
         c.strokeStyle = tag
@@ -158,10 +165,12 @@ export function paintMenu(menu: Menu) {
       const selected = job === id
       const color = selected ? ink : ice
       const visible = canAcceptJob(profile, id) || profile.jobs.includes(id)
-      const badge = setup.job === id ? '受注中' : profile.jobs.includes(id) ? '達成' : ''
+      const status = setup.job === id ? '受注中' : profile.jobs.includes(id) ? '達成' : ''
+      const fresh = visible && unread.has('orders/' + id)
       plate(c, rect.x, rect.y, half, rect.h, selected ? pink : '#213450', 9)
-      text(c, visible ? jobs[id][0] : '？？？', rect.x + 16, rect.y + 33, portrait ? 29 : 33, color, half - (badge ? 110 : 32))
-      if (badge) text(c, badge, rect.x + half - 52, rect.y + 33, 24, selected ? ink : aqua, 82, true)
+      text(c, visible ? jobs[id][0] : '？？？', rect.x + 16, rect.y + 33, portrait ? 29 : 33, color, half - (status || fresh ? 110 : 32))
+      if (status) text(c, status, rect.x + half - 52, rect.y + (fresh ? 47 : 33), 24, selected ? ink : aqua, 82, true)
+      if (fresh) newBadge(rect.x + half - 84, rect.y + (status ? 18 : 33))
       const label = visible ? jobs[id][0] + 'の詳細' : '依頼 ' + (i + 1) + ' の解放条件'
       buttons.push({ id: 'job-' + id, label, rect, act: () => chooseJob(id) })
     })
@@ -199,9 +208,13 @@ export function paintMenu(menu: Menu) {
       action('music', 'BGM　' + openings[setup.remix ? 'ignition' : 'run'].shortTitle + '  ▶', musicRect,
         () => configure({ ...setup, remix: !setup.remix }))
     } else action('music', `BGM　${openings.run.shortTitle}　Bランク（${thresholds.B} C）で変更可`, musicRect)
+    if (unread.has('garage/paint')) newBadge(x + w - 82, paintRect.y + 8)
+    if (unread.has('garage/music')) newBadge(x + w - 82, musicRect.y + 8)
+    if (unread.has('garage/titles')) newBadge(912, 532)
     text(c, '獲得した称号', 800, 532, 30, aqua, w, true)
     text(c, profile.titles.join('　') || 'なし', 800, 591, 32, ice, w, true)
     if (profile.titles.includes('生還者')) {
+      if (unread.has('garage/record')) newBadge(768, 642)
       text(c, '軍の追跡記録　鳴雷が空港まで追尾。AX5の確保に失敗。', 800, 680, 26, mist, w, true)
     }
   } else {

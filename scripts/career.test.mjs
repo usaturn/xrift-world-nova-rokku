@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openCareer } from '../src/cannonball/careerStorage.ts'
 import { jobIds } from '../src/cannonball/jobs.ts'
+import { discoveries } from '../src/cannonball/discoveries.ts'
 import { baseSetup, freshProfile, readProfile, selectJob, selectStyle, settle, thresholds } from '../src/cannonball/records.ts'
 
 function memory(value) {
@@ -34,8 +35,10 @@ test('successive retries while loading keep old rewards, new achievements and in
   const stored = settle(freshProfile(), old)
   deferred.resolve(stored)
   await Promise.all([a, b])
-  assert.deepEqual(player.value, settle(settle(stored, first), second))
-  assert.deepEqual(local, player.value)
+  const { unread, ...saved } = player.value
+  assert.deepEqual(saved, settle(settle(stored, first), second))
+  assert.deepEqual(local, saved)
+  assert.deepEqual(new Set(unread), discoveries(stored, local).marks)
 })
 
 test('an unread profile stays untouched, and a missed ranking retries even on a non-finish', async () => {
@@ -60,6 +63,22 @@ test('an unread profile stays untouched, and a missed ranking retries even on a 
   player.set = memory().set
   await session.record({ earned: 0 }, [])
   assert.ok(player.value.high > old.high)
+})
+
+test('a page acknowledged during the initial read stays read when the saved career arrives', async () => {
+  const deferred = Promise.withResolvers()
+  const player = memory()
+  player.get = () => deferred.promise
+  let badges
+  const visit = openCareer(player, memory(), entry.id, 1, (_, __, marks) => { badges = marks })
+  const save = visit.record({ earned: thresholds.B, escapedTumbler: true }, [])
+  visit.read('modes')
+  const before = badges
+  assert.ok(before.size > 0)
+  deferred.resolve(freshProfile())
+  await save
+  assert.deepEqual(badges, before)
+  assert.deepEqual(new Set(player.value.unread), before)
 })
 
 test('guest progress is usable locally without reading or writing another player’s save', async () => {
@@ -176,4 +195,44 @@ test('legacy finale progress migrates only from valid true-ending splits', () =>
   const old = { best: { 'TRUE END RTA': times } }
   assert.ok(readProfile(old, 1).trueEnding)
   assert.equal(readProfile(old, 2).trueEnding, false)
+})
+
+test('the last order and the high score can open the gate together or in either order, once', () => {
+  const partial = { ...freshProfile(), high: thresholds.A, jobs: jobIds.slice(1), escapedTumbler: true }
+  const order = { completed: jobIds[0], earned: 0 }
+  const rank = { earned: thresholds.NEURO }
+  const both = { ...order, ...rank }
+  for (const [first, last] of [[order, rank], [rank, order], [{ earned: 0 }, both]]) {
+    const before = settle(partial, first)
+    const after = settle(before, last)
+    assert.ok(!discoveries(partial, before).gate)
+    const changes = discoveries(before, after)
+    assert.ok(changes.gate)
+    assert.equal(changes.marks.has('orders/' + order.completed), !!last.completed)
+    assert.ok(changes.notices.length > 1)
+    const again = discoveries(after, settle(after, both))
+    assert.equal(again.notices.length, 0)
+    assert.equal(again.marks.size, 0)
+  }
+})
+
+test('new badges survive a visit, clearing one page leaves others, and repeats do not restore them', async () => {
+  const player = memory(settle(freshProfile(), { earned: thresholds.C }))
+  let unread
+  const visit = () => openCareer(player, memory(), entry.id, 1, (_, __, marks) => { unread = marks })
+  const first = visit()
+  const result = { earned: thresholds.A, escapedTumbler: true }
+  await first.record(result, [])
+  assert.ok(unread.has('modes/duel'))
+  assert.ok(!unread.has('garage/paint'))
+  await first.read('modes')
+  first.close()
+  const second = visit()
+  await second.record(result, [])
+  assert.ok(!unread.has('modes/duel'))
+  assert.ok(unread.has('garage/music'))
+  assert.ok(unread.has('orders/army'))
+  await second.read('orders')
+  await second.record({ earned: 0, completed: 'army' }, [])
+  assert.ok(unread.has('orders/army'))
 })

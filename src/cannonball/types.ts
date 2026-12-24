@@ -450,6 +450,8 @@ export type Result = {
   next?: { grade: Grade; need: number }
   /** Added by Cannonball.tsx: the STREAM track this goal opened (the visitor's first goal only) */
   unlocked?: string
+  /** First-time career rewards for this result. The STREAM track has its own visit lifetime. */
+  discoveries?: { notices: import('./discoveries').Notice[]; gate: boolean }
 }
 
 export type RunStats = {

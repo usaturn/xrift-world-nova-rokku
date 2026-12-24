@@ -2,7 +2,7 @@ import { jobs } from './jobs'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
 import { checkpoints } from './course'
-import { rewards, delta, formatTime as raceTime, type Attempt } from './records'
+import { rewards, delta, formatTime as raceTime, styles, type Attempt } from './records'
 // Canvas artwork for the Cannonball AR HUD (IANUS-style AR windows): thin frames with clipped corners,
 // paired Japanese / Latin labels, scanlines added by the ArHud shader. Two layers:
 //   the AR layer (nav, comms, route map, wallet, chain and heat, radar, banner, warnings) fades with view.signal;
@@ -1655,6 +1655,61 @@ function unlockNotice(c: Pen, x: number, y: number, w: number, track: string, a:
   c.restore()
 }
 
+/** Share the map area with the awards, keeping the tally, rank and exit controls
+ * visible. Cycle through every page and the original map until the player leaves. */
+function rewardPanel(c: Pen, view: RunView, x: number, y: number, w: number, h: number, age: number) {
+  const gains = view.result?.discoveries
+  if (!gains?.notices.length) return false
+  const capacity = h < 235 ? 3 : 4
+  const pages = Math.ceil(gains.notices.length / capacity)
+  const page = Math.floor(age / 6) % (pages + 1)
+  if (page === pages) return false
+  const rows = gains.notices.slice(page * capacity, (page + 1) * capacity)
+  const gate = gains.gate && page === 0
+  const accent = gate ? gold : cyan
+  const mid = x + w / 2
+  const head = Math.min(h * 0.22, 60)
+  const row = (h - head * 1.8) / rows.length
+  c.save()
+  frame(c, x, y, w, h, accent, 14, gate ? '#261603f5' : '#031629f5')
+  const glow = c.createLinearGradient(x, y, x + w, y)
+  glow.addColorStop(0, accent + '08')
+  glow.addColorStop(0.5, accent + '44')
+  glow.addColorStop(1, accent + '08')
+  c.fillStyle = glow
+  c.fillRect(x + 8, y + 8, w - 16, head - 8)
+  shine(c, gate ? '新ルート解放' : 'NEW UNLOCK', mid, y + head * 0.57, Math.min(27, head * 0.62), accent, 'center', w * 0.75, 12, true)
+  if (gate) {
+    // The two halves of the gate slide apart as the new route lights up.
+    const offset = w * (0.28 + 0.14 * ease((age - 1.1) / 1.25))
+    for (const side of [-1, 1]) {
+      shine(c, side < 0 ? '◀' : '▶', mid + offset * side, y + head * 0.56, head * 0.44, gold)
+    }
+  }
+  rows.forEach(({ kind, name }, i) => {
+    const top = y + head + i * row
+    const hero = gate && i === 0
+    const color = hero ? gold : white
+    const height = Math.min(row, 102)
+    const cy = top + row / 2
+    c.fillStyle = accent + '38'
+    c.fillRect(x + 14, top + row - 1, w - 28, 1)
+    if (hero && row < 70) {
+      shine(c, name, mid, cy, Math.min(30, row * 0.68), gold, 'center', w - 24, 14)
+    } else if (row < 60) {
+      write(c, kind, x + 14, cy, Math.min(18, row * 0.46), accent, 'left', w * 0.26)
+      write(c, name, x + w - 14, cy, Math.min(22, row * 0.58), white, 'right', w * 0.62)
+    } else {
+      write(c, kind, mid, cy - height * 0.19, Math.min(18, height * 0.27), accent, 'center', w - 24)
+      shine(c, name, mid, cy + height * 0.16, Math.min(hero ? 36 : 29, height * 0.42), color, 'center', w - 24, hero ? 14 : 4)
+    }
+  })
+  const footer = gate ? '店頭の「走行モード」で選択可能' : '新たな要素を解放'
+  write(c, footer + (pages > 1 ? '  ' + (page + 1) + ' / ' + pages : ''), mid, y + h - head * 0.39, Math.min(18, head * 0.45), accent, 'center', w - 20)
+  c.restore()
+  return true
+}
+
 function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
   const { times, previous } = race
   const w = Math.min(B.w * (B.kind === 'landscape' ? 0.55 : 0.94), 900)
@@ -1799,11 +1854,13 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const gy = portrait ? my + mh / 2 - 60 : my + mh + 12
   c.save()
   c.globalAlpha *= ease((a - 1.1) / 0.4)
-  frame(c, mx, my, mw, mh, color, 12, '#020c18c0')
-  pair(c, '到達点', 'REACHED ' + (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
-  const reached = Math.min(course.length, r?.distance ?? view.s)
-  const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
-  drawRouteMap(c, mx + 5, my + 28, mw - 10, mh - 33, course, { s: reached, next: passed }, t, { labels: 'all', size: portrait ? 13 : 14 })
+  if (!rewardPanel(c, view, mx, my, mw, mh, a)) {
+    frame(c, mx, my, mw, mh, color, 12, '#020c18c0')
+    pair(c, '到達点', 'REACHED ' + (course.mapDistance(r?.distance ?? view.s) / 1000).toFixed(2) + ' km', mx + 14, my + 15, color, 'left', 13)
+    const reached = Math.min(course.length, r?.distance ?? view.s)
+    const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
+    drawRouteMap(c, mx + 5, my + 28, mw - 10, mh - 33, course, { s: reached, next: passed }, t, { labels: 'all', size: portrait ? 13 : 14 })
+  }
   c.restore()
   c.save()
   c.globalAlpha *= ease((a - 1.4) / 0.3)
@@ -2029,6 +2086,7 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
       write(c, '♪ ' + r.unlocked + '  /  STREAM で聴ける', lx, 352, 20, white, 'center', w - 380)
     }
     if (r?.reason !== 'quit' && t - memo.phaseAt > 0.8) backPrompt(c, lx, 400, 'dash', view, t, 30, w - 380)
+    if (rewardPanel(c, view, w - 320, 28, 300, 456, t - memo.phaseAt)) return
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
     frame(c, w - 20 - 300, 28, 300, 456, color)
@@ -2076,7 +2134,9 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
     }
     // Title, its caption, and the way back under them
     shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
-    if (r?.completed) write(c, '依頼達成　' + jobs[r.completed][0], w / 2, h * 0.59, 26, gold, 'center')
+    const completed = r?.completed ? '依頼達成　' + jobs[r.completed][0] : ''
+    const gate = r?.discoveries?.gate ? styles.fessler + ' 解放' : ''
+    if (completed || gate) write(c, [completed, gate].filter(Boolean).join('　／　'), w / 2, h * 0.59, 26, gold, 'center', w - 40)
     else if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
     else write(c, sub, w / 2, h * 0.59, 26, white, 'center')
     if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)

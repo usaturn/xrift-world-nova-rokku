@@ -9,18 +9,18 @@ import { Hotspot } from './Hotspot'
 type Props = { page: MenuPage; portrait: boolean; career: Career; close: () => void }
 
 export function TimeBoard({ page, portrait, career, close }: Props) {
-  const { setup, configure, profile, board, status } = career
+  const { setup, configure, profile, board, status, unread } = career
   const [job, chooseJob] = useState(setup.job ?? jobIds[0])
   const [index, select] = useState(0)
   const { texture, buttons } = useMemo(() => {
     const { canvas, buttons } = paintMenu({
-      page, portrait, setup, configure, profile, board, status, job, chooseJob, index, select, close,
+      page, portrait, setup, configure, profile, board, status, unread, job, chooseJob, index, select, close,
     })
     const texture = new CanvasTexture(canvas)
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return { texture, buttons }
-  }, [page, portrait, setup, configure, profile, board, status, job, index, close])
+  }, [page, portrait, setup, configure, profile, board, status, unread, job, index, close])
   useEffect(() => () => texture.dispose(), [texture])
   return (
     <group position-z={0.04}>
