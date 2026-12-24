@@ -70,6 +70,8 @@ export type Cue =
   | 'takedown'
   | 'tick'
   | 'goal'
+  | 'unlock'
+  | 'gateOpen'
   | 'wrecked'
   | 'busted'
   | 'timeup'
@@ -1598,7 +1600,7 @@ export function createRun(
       car.active = false
       if (car.tier === 2 || car.slot < cap || car.kind !== 'police') {
         if (car.jet) escapedArmy = true
-        const firstEscape = car.jet && !car.jet.narukami && !profile.escapedTumbler
+        const firstEscape = !preview && car.jet && !car.jet.narukami && !profile.escapedTumbler
         popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', firstEscape ? '「決戦　鳴雷」を解放' : '追跡を振り切った')
         emit('checkpoint')
         escaped = true

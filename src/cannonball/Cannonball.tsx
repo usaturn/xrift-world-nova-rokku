@@ -27,6 +27,8 @@ import { BackSide, Color, FogExp2, PerspectiveCamera, Vector3, type Group } from
 import type { PlayProps } from '../harpo/Harpo'
 import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
+import { discoveries } from './discoveries'
+import { freshProfile, settle } from './records'
 import { ChaseCars } from './ChaseCars'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
@@ -151,7 +153,6 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   const controls = useRef<Controls>({ forward: 0, right: 0, nitro: false, look: null })
   const lastInput = useRef(-Infinity)
   const finished = useRef(false)
-  const arrivedGoal = useRef(false)
   const boardingTime = useRef(0)
   const seatedTime = useRef(0)
   const asked = useRef(0)
@@ -201,18 +202,22 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       if (finished.current || run.paused) return
       run.tick(dt, controls.current)
       if (run.course !== course) setCourse(run.course)
-      // Reaching the airport opens the hidden STREAM track. The result announces it on the first goal only.
+      // Preview the settlement once. The cabinet still owns the actual save on exit/retry.
       const result = run.view.result
-      if (result?.reason === 'goal' && !previewStyle && !run.view.chase && !arrivedGoal.current) {
-        arrivedGoal.current = true
-        if (unlock('cannonball')) result.unlocked = secrets.cannonball.title
+      if (result && !result.discoveries && !previewStyle && !run.view.chase && result.reason !== 'quit') {
+        const before = profile ?? freshProfile()
+        const { gate, notices } = discoveries(before, settle(before, result))
+        result.discoveries = { gate, notices }
+        if (result.reason === 'goal' && unlock('cannonball')) result.unlocked = secrets.cannonball.title
+        if (gate) audio.cue('gateOpen')
+        else if (notices.length || result.unlocked) audio.cue('unlock')
       }
       playerSync.current?.()
       trafficSync.current?.()
       audio.update(run)
       if (run.done()) end(run.view.result?.earned ?? 0, controls.current.forward > 0.55)
     },
-    [run, audio, end, previewStyle, course],
+    [run, audio, end, previewStyle, course, profile],
   )
 
   // Development: advance the run from the browser console (slow software renderers barely tick).

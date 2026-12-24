@@ -170,6 +170,7 @@ export function paintPoster(
   setup: Setup,
   profile: Profile,
   previewLabel?: string,
+  unread: ReadonlySet<string> = new Set(),
 ) {
   const theme = game.theme
   const c = surface(1600, 880)
@@ -229,6 +230,13 @@ export function paintPoster(
         text(c, menuTitles[key], r.x + r.w / 2 - 12, mid, portrait ? 27 : 32, rewards ? gold : theme.text, r.w - 48, true)
       }
       text(c, '▶', r.x + r.w - (portrait ? 20 : 27), mid, portrait ? 18 : 23, edge, 22, true)
+    }
+    for (const key of ['modes', 'orders', 'garage', 'collection'] as const) {
+      if (![...unread].some(mark => mark.startsWith(key + '/'))) continue
+      const r = L.menu[key]
+      const x = r.x + r.w - 86
+      plate(c, x, r.y - 9, 74, 27, '#ffdf61', 6)
+      text(c, 'NEW', x + 37, r.y + 5, 21, '#241029', 68, true)
     }
   }
 

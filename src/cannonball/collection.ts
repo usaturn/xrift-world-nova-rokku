@@ -14,23 +14,23 @@ const titleHints: Record<Title, string> = {
 // Keep the same slot numbers across visits. Neither the canvas nor its interaction prompts
 // should receive a reward name or category until the player has earned it.
 export function collection(profile: Profile) {
-  function slot(hint: string, unlocked: boolean, kind: string, name: string) {
-    return { hint, reward: unlocked ? { kind, name } : null }
+  function slot(hint: string, unlocked: boolean, kind: string, name: string, target?: string) {
+    return { hint, reward: unlocked ? { kind, name, target } : null }
   }
   const earned = (title: Title) => profile.titles.includes(title)
   const rank = `Aランク（${thresholds.A} C）`
   const slots = [
-    slot(`Bランク（${thresholds.B} C）`, profile.high >= thresholds.B, 'BGM', openings.ignition.shortTitle),
+    slot(`Bランク（${thresholds.B} C）`, profile.high >= thresholds.B, 'BGM', openings.ignition.shortTitle, 'garage/music'),
     ...jobIds.map(id => {
       const done = profile.jobs.includes(id)
       const hint = id === 'army' ? rank + '＋決戦解放' : rank
-      return slot(hint, done || canAcceptJob(profile, id), done ? '達成' : '依頼', jobs[id][0])
+      return slot(hint, done || canAcceptJob(profile, id), done ? '達成' : '依頼', jobs[id][0], 'orders/' + id)
     }),
-    slot(titleHints.生還者, earned('生還者'), '記録', '軍の追跡記録'),
-    slot(titleHints.神殺し, earned('神殺し'), '塗装', militaryPaint.name),
+    slot(titleHints.生還者, earned('生還者'), '記録', '軍の追跡記録', 'garage/record'),
+    slot(titleHints.神殺し, earned('神殺し'), '塗装', militaryPaint.name, 'garage/paint'),
     slot(titleHints.雷鳴を超えし者, earned('雷鳴を超えし者'), '結末', '隠しエンディング'),
     slot('公国正門ルートで完走', profile.trueEnding, '結末', '真のエンディング'),
-    ...titles.map(title => slot(titleHints[title], earned(title), '称号', title)),
+    ...titles.map(title => slot(titleHints[title], earned(title), '称号', title, 'garage/titles')),
   ]
   const count = slots.filter(s => s.reward).length
   return { slots, count }

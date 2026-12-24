@@ -137,7 +137,7 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
   useMemo(() => {
     for (const texture of textures) texture.colorSpace = SRGBColorSpace
   }, [textures])
-  const { setup, profile } = career
+  const { setup, profile, read } = career
   const kaze = game.id === 'cannonball'
   const showMenu = kaze && profile.played
   const layout = useMemo(() => posterLayout(portrait, showMenu), [portrait, showMenu])
@@ -164,6 +164,7 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
             setup,
             profile,
             previewLabel,
+            career.unread,
           )
         : paintGuide(game.title + '　' + game.subtitle, art.image, guide, shown, game.theme, {
             route: (c, box) => paintRouteCard(c, box, course, undefined, 0, portrait ? 22 : 20),
@@ -172,7 +173,7 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile, previewLabel])
+  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile, previewLabel, career.unread])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])
@@ -218,9 +219,10 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
     blip(kind)
   }, [blip])
   const closeMenu = useCallback(() => {
+    if (menu) read(menu)
     setMenu(null)
     turn('close')
-  }, [turn])
+  }, [menu, read, turn])
   function pick(next: number) {
     const target = ((next % games.length) + games.length) % games.length
     if (target === index) {
