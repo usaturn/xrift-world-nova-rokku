@@ -1,6 +1,6 @@
 // Hazards drawn by core inside the course group: the SSS drone (wanted level 3+), the searchlight beams
 // sweeping the road (spec 2.15, same towers and sweep as the rules in run.ts), and the roadblock's
-// barricade (boards across the closed lanes; Black Hound cars, army APCs at the base, jeeps by the airfield:
+// barricade (boards across the closed lanes; BLAKK HOUND cars, army APCs at the base, jeeps by the airfield:
 // barricadeAt() in run.ts).
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'

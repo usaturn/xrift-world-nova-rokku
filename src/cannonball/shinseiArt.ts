@@ -2,7 +2,7 @@
 // diamond crest), the tall banners (のぼり) on the riders' cars, the AR tag over each rider and the AR sign (a card
 // in the PC right column, a wide strip on phones) with the plate of the union's head, 鬼道“鬼の”真也.
 // Original designs and lines for this game; only the names come from the setting. No real flags or crests.
-import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, setFont, shine, white, write, type Pen } from './hudArt'
+import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, relativeDistance, setFont, shine, white, write, type Pen } from './hudArt'
 import { tagH, tagW } from './hudArt'
 import type { Car, CrewView, Popup } from './types'
 
@@ -219,11 +219,12 @@ export function paintCrewTag(c: Pen, car: Car, popup: Popup | undefined, t: numb
 export function crewText(crew: CrewView): [string, string, string] | null {
   const a = crew.age
   const hold = a < 3.5 || !!crew.boss
+  const wall = crew.ahead ? relativeDistance(crew.distance) + '　ローリング' : 'ローリング'
   switch (crew.phase) {
     case 'approach':
-      return [`前方 ${crew.distance}m  ローリング`, 'BIKER UNION  /  全車線をふさいでいる', violet]
+      return [wall, 'BIKER UNION  /  全車線をふさいでいる', violet]
     case 'rolling':
-      return ['ローリング', 'すき間を抜けろ  /  押し返して転ばせろ  /  NITRO で突っ切れ', violet]
+      return [wall, 'すき間を抜けろ  /  押し返して転ばせろ  /  NITRO で突っ切れ', violet]
     case 'breach':
       if (a < 3.5) return ['突破!', `狂走會の壁を抜けた  +${crew.amount} C`, okay]
       // キャサリン still after the player
@@ -344,7 +345,7 @@ export function paintCrewSign(c: Pen, crew: CrewView, t: number) {
   const gaugeY = y
   if (rolling) y += 74
   const h = y + 4
-  const open = ease(a / 0.3)
+  const open = rolling ? 1 : ease(a / 0.3)
   c.save()
   c.globalAlpha = live && a < 0.35 && Math.floor(a * 40) % 2 === 0 ? 0.4 : 1
   c.beginPath()
@@ -391,7 +392,7 @@ export function paintCrewBanner(c: Pen, crew: CrewView, t: number) {
   const rolling = crew.phase === 'rolling'
   const a = chase ? crew.age - 3.5 : crew.age
   const top = 196
-  const open = live ? ease(a / 0.25) : 1
+  const open = live && !rolling ? ease(a / 0.25) : 1
   c.save()
   c.globalAlpha = live && a < 0.35 && Math.floor(a * 40) % 2 === 0 ? 0.4 : 1
   c.beginPath()
@@ -407,7 +408,7 @@ export function paintCrewBanner(c: Pen, crew: CrewView, t: number) {
   const mid = 470
   const flash = live && a < 2.5 && !blink(t, 4)
   embroider(c, '新星狂走會', 150, 40, 30, pearl, 'left', 220, 8)
-  shine(c, big, mid + 40, rolling ? 60 : 72, 52, flash ? white : accent, 'center', 560, 16, true)
+  shine(c, big, mid + 100, rolling ? 60 : 72, 52, flash ? white : accent, 'center', 490, 16, true)
   shine(c, small.split('  /  ').join(' / '), mid + 40, rolling ? 104 : 124, 26, white, 'center', 700, 0)
   if (live && !chase) wallPips(c, crew, w - 24, 44, 1)
   if (rolling) harmGauge(c, crew, t, 150, 136, w - 150 - 26, 22)

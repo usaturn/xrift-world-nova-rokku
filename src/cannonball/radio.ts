@@ -114,7 +114,7 @@ export const chats = {
   busted: { who: period, lines: ['捕まったか。手持ちは諦めろ'], urgent: true },
   wrecked: { who: tuner, lines: ['車は直してやる。次は壊すな'], urgent: true },
 
-  // --- Black Hound -------------------------------------------------------------------------------------------
+  // --- BLAKK HOUND -------------------------------------------------------------------------------------------
   heat4: { who: patrol, lines: ['機装対策課に出動を要請する'], once: true },
   reiFirst: { who: rei, lines: ['その走り、キャノンボールだな!', 'やっと尻尾を出したな、キャノンボール'], once: true },
   reiHeat: { who: rei, lines: ['派手に稼ぐじゃねえか。もっと車を回すぞ', '盗った分だけ、こっちの車も増えるぜ'], cool: 15 },

@@ -77,7 +77,7 @@ export const events: CourseEvent[] = [
   { kind: 'shinsei', start: 3700, end: 4600 },
   // The principality watches its wall; ends before the right turn to the gate
   { kind: 'searchlight', start: 4650, end: 5100 },
-  // Black Hound (traffic police) checkpoint just past the branch: announced at 5300, barricade at 5900
+  // BLAKK HOUND (traffic police) checkpoint just past the branch: announced at 5300, barricade at 5900
   { kind: 'roadblock', start: 5300, end: 5900 },
   { kind: 'convoy', start: 6400, end: 7300 },
   { kind: 'limits', start: 7450, end: 8300 },

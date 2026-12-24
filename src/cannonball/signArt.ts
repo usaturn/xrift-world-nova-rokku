@@ -2,7 +2,7 @@
 // All text here is original to this world.
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 import { random } from '../build'
-import { gameName, ghostGate, type GuideSign } from './types'
+import { blakkHound, gameName, ghostGate, type GuideSign } from './types'
 
 /** Corners in Batch.quad order: (l,b) (r,b) (r,t) (l,t) */
 export type UV = number[]
@@ -477,7 +477,7 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
     })
   })
 
-  // One board per roadblock event, in course order: the trunk road (Black Hound, the traffic police) and the base
+  // One board per roadblock event, in course order: the trunk road (BLAKK HOUND, the traffic police) and the base
   // (the army). Each hangs under its gantry over all our lanes
   const roadblock = (['police', 'army'] as const).map((kind) =>
     atlas.add(640, 160, (c, w, h) => {
@@ -518,7 +518,7 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
         star(c, 62, 70, 40)
       }
       c0(c)
-      const [title, sub] = police ? ['交通機動隊 検問', 'BLACK HOUND CHECKPOINT  ─  STOP'] : ['N◎VA軍 臨時検問', 'ARMY CHECKPOINT  ─  停止せよ']
+      const [title, sub] = police ? ['交通機動隊 検問', `${blakkHound} CHECKPOINT  ─  STOP`] : ['N◎VA軍 臨時検問', 'ARMY CHECKPOINT  ─  停止せよ']
       neonText(c, title, 376, 62, fit(c, title, 470, 62, '900', JP), police ? '#ff3030' : '#ffb020', police ? '#ffecec' : '#fff4dc', 14)
       c.fillStyle = police ? '#dfe6ff' : '#e8e4c8'
       c.font = fit(c, sub, 470, 24, '800', police ? LATIN : JP)

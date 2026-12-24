@@ -14,6 +14,7 @@ export const courseOrigin: Point = [6000, 0, 0]
  *  into two lines at a space and then drops the subtitle. The wave dash is U+FF5E (Yuji Syuku has no U+301C). */
 export const gameName = { title: 'KAZEになれ', subtitle: '～真夜中の強奪行～' } as const
 export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
+export const blakkHound = 'BLAKK HOUND'
 export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
 export const guardRadius = 1.8
@@ -280,7 +281,7 @@ export type Car = {
   threat: number
   active: boolean
   role: CarRole
-  /** Police: 0 Black Hound highway patrol, 1 armored unit, 2 N◎VA army Dark Tumbler. 0 for other cars */
+  /** Police: 0 BLAKK HOUND highway patrol, 1 armored unit, 2 N◎VA army Dark Tumbler. 0 for other cars */
   tier: number
   jet?: Jet
   /** Lane change signalled ahead: -1 left, 1 right, 0 none */
@@ -291,6 +292,8 @@ export type Car = {
   skimmed: boolean
   /** Added by limits: the car rides with the street gang LIMITS ('head' = the leader with the gold eye) */
   gang?: 'member' | 'head'
+  /** LIMITS and 新星狂走會: negative once the rider has dropped out, even while still on the road. */
+  job?: number
   /**
    * Added by shinsei: rides with the biker union 新星狂走會 on an ordinary car or bike dressed up as a 族車.
    * 'wall' rolls across the lanes ahead, 'raider' rams from the side (特攻), 'hans' is “狂戦士”ハンス・ヴィッカーズ
@@ -315,6 +318,8 @@ export type GangView = {
   /** Members still on the player, and how many came */
   left: number
   count: number
+  /** Foremost member still chasing, in metres from the player (+ ahead), or null once all have left */
+  frontOffset: number | null
   /** The head (gold eye) rides with this pack */
   head: boolean
   /** Seconds since the phase began */
@@ -331,8 +336,9 @@ export type CrewView = {
    * enough and left, 'gone' they got bored and left
    */
   phase: 'approach' | 'rolling' | 'breach' | 'smashed' | 'wrecked' | 'gone'
-  /** Meters to the wall (approach), riders still on the road and how many came, riders the player took down */
+  /** Metres to the front of the wall (+ ahead, − behind) until the last wall rider is cleared. */
   distance: number
+  /** Riders still on the road and how many came, riders the player took down */
   left: number
   count: number
   downs: number
@@ -403,7 +409,7 @@ export type Radio = { who: string; text: string; age: number }
 
 /**
  * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
- * 'hound' Black Hound, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
+ * 'hound' BLAKK HOUND, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
  * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
  * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
  */

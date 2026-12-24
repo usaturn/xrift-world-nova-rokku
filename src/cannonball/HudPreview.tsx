@@ -27,6 +27,7 @@ import { CutVeil } from './CutVeil'
 import { ageReadouts, neuroMultiplier, nitroDuration, refillNitro, tuning } from './run'
 import {
   arLayer,
+  blakkHound,
   carSize,
   courseOrigin,
   cutLength,
@@ -427,7 +428,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     // Pursuit from 21: two police cars close in, the bust ring fills (and empties again unless busted).
     once('pursuit', 21, () => {
       for (const car of view.cars) if (car.kind === 'police') car.active = true
-      popup('warning', 'BLACK HOUND', '追跡車接近')
+      popup('warning', blakkHound, '追跡車接近')
       say('ナビ', '黒い犬が二匹。左右から挟む気だ')
     })
     once('rei', 22.4, () => say('“暴走課長”レイ', 'その走り、キャノンボールだな!', 'hound'))
