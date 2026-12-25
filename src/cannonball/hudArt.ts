@@ -1,5 +1,5 @@
 import { jobs } from './jobs'
-import { enabled as snatchEnabled, snatch, speedBand, targetBand, tiers } from './snatch'
+import { enabled as snatchEnabled, fullTake, scanned, speedBand, targetBand, tiers } from './snatch'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
 import { checkpoints } from './course'
@@ -1036,7 +1036,7 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
     c.lineTo(cx + Math.cos(a) * (R - (major ? 17 : 12)), cy + Math.sin(a) * (R - (major ? 17 : 12)))
     c.stroke()
   }
-  const digits = band === tiers.kaze ? white : band?.color ?? (tone === amber ? amber : white)
+  const digits = fullTake(band) ? white : band?.color ?? (tone === amber ? amber : white)
   shine(c, String(Math.round(kmh)), cx, cy - R * 0.36, R * 0.5, digits, 'center', undefined, 10, true)
   write(c, 'km/h', cx, cy - R * 0.02, Math.max(12, R * 0.12), tone, 'center')
   if (!side) return
@@ -1156,11 +1156,11 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const button = actionButton(vr, nitro)
   const ready = action === 'tether' || action === 'jam'
   const target = action === 'tether' ? view.cars[view.target] : undefined
-  const band = target && target.scan >= 1 && target.s > view.s ? targetBand(view, sideGap(view, target)) : undefined
+  const band = target && scanned(view, target) && target.s > view.s ? targetBand(view, sideGap(view, target)) : undefined
   const color = action === 'tether' ? band?.color ?? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
   // A tap requires a whole cell. Shift and B can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !nitroLook(view, t).shots))) return
-  const label = band === tiers.kaze ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
+  const label = fullTake(band) ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22
@@ -1202,26 +1202,27 @@ function modeMark(c: Pen, cx: number, cy: number, view: RunView, maxW: number, s
 }
 
 function popups(c: Pen, cx: number, y: number, view: RunView, size: number, slot?: { width: number; row?: boolean }) {
-  const last = view.snatch?.last
-  if (last && last.age >= 1.4 && !view.popups.some(p => p.age < 1)) {
-    const left = Math.max(0, snatch.window - last.age)
+  const record = view.snatch
+  const last = record?.last
+  if (record && last && last.age >= 1.4 && !view.popups.some(p => p.age < 1)) {
+    const left = Math.max(0, record.window - last.age)
     const w = Math.min(slot?.width ?? 340, size * 11)
     shine(c, 'RUSH ×' + last.rush + '     ' + left.toFixed(1) + ' s', cx, y, size * 0.85, white, 'center', w, 6, true)
-    lineGlow(c, cx - w / 2, cx - w / 2 + w * left / snatch.window, y + size * 0.75, tiers[last.tier].color, 4)
+    lineGlow(c, cx - w / 2, cx - w / 2 + w * left / record.window, y + size * 0.75, tiers[last.tier].color, 4)
     return
   }
   if (last && last.age < 1.4) {
     const { name, color } = tiers[last.tier]
-    const kaze = last.tier === 'kaze'
+    const seal = last.tier === 'lightning' ? '雷' : last.tier === 'kaze' ? '風' : ''
     const w = Math.min(slot?.width ?? 370, size * 17)
-    const mark = kaze ? size * 2 : 0
+    const mark = seal ? size * 2 : 0
     const x = cx + mark / 2
     c.save()
     c.globalAlpha *= clamp01((1.4 - last.age) / 0.25)
     frame(c, cx - w / 2, y - size * 0.7, w, size * 2.45, color, 8, '#041326ec')
-    if (kaze) shine(c, '風', cx - w / 2 + mark * 0.62, y + size / 2, size * (1.45 + 0.35 * (1 - ease(last.age / 0.2))), white, 'center', mark, 14)
+    if (seal) shine(c, seal, cx - w / 2 + mark * 0.62, y + size / 2, size * (1.45 + 0.35 * (1 - ease(last.age / 0.2))), white, 'center', mark, 14)
     shine(c, name + ' SNATCH', x, y, size, color, 'center', w - mark - 16, 9, true)
-    const reward = '+' + last.paid + ' C  /  ' + (kaze ? 'ALL CASH  /  ' : '') + 'RUSH ×' + last.rush
+    const reward = '+' + last.paid + ' C  /  ' + (seal ? 'ALL CASH  /  ' : '') + 'RUSH ×' + last.rush
     write(c, reward, x, y + size * 1.03, size * 0.76, white, 'center', w - mark - 14)
     c.restore()
     return
@@ -1631,8 +1632,9 @@ function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: bool
   const far = Math.hypot(cx, cy)
   const glows: [number, string][] = []
   const flash = view.snatch?.last
-  if (flash?.tier === 'kaze' && flash.age < 0.6) {
-    glows.push([0.65 * (1 - flash.age / 0.6), flash.age < 0.1 ? '255, 255, 255' : '255, 25, 64'])
+  if (flash && fullTake(tiers[flash.tier]) && flash.age < 0.6) {
+    const tint = flash.tier === 'lightning' ? '127, 244, 255' : '255, 25, 64'
+    glows.push([0.65 * (1 - flash.age / 0.6), flash.age < 0.1 ? '255, 255, 255' : tint])
   }
   if (!view.guard && view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
   if (view.clock < 5 && view.phase === 'race') glows.push([0.55, '255, 30, 60'])
@@ -1859,12 +1861,13 @@ function rewardPanel(c: Pen, view: RunView, x: number, y: number, w: number, h: 
 function snatchRows(view: RunView): [string, string][] {
   const s = view.snatch
   if (!s || !s.best) return []
-  return [
+  const rows: [string, string][] = [
     ['FLASH', String(s.counts.flash)], ['NEURO', String(s.counts.neuro)],
     ['OVERDRIVE', String(s.counts.overdrive)], ['KAZE', String(s.counts.kaze)],
-    ['MAX RUSH', String(s.best)], ['最高単発', s.largest + ' C'],
-    ['高速奪取合計', s.total + ' C'],
   ]
+  if (view.mode === 'escape') rows.push(['LIGHTNING', String(s.counts.lightning)])
+  rows.push(['MAX RUSH', String(s.best)], ['最高単発', s.largest + ' C'], ['高速奪取合計', s.total + ' C'])
+  return rows
 }
 
 function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
@@ -2276,8 +2279,9 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
       frame(c, w - 320, 28, 300, 456, cyan)
       shine(c, 'SNATCH RECORD', w - 170, 68, 23, cyan, 'center')
       snatches.forEach(([label, value], i) => {
-        write(c, label, w - 304, 124 + i * 50, 20, steel, 'left', 148)
-        write(c, value, w - 36, 124 + i * 50, 21, white, 'right', 110)
+        const y = 124 + i * (snatches.length > 7 ? 46 : 50)
+        write(c, label, w - 304, y, 20, steel, 'left', 148)
+        write(c, value, w - 36, y, 21, white, 'right', 110)
       })
       return
     }
