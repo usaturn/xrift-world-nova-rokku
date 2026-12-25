@@ -601,7 +601,7 @@ export type Run = {
   tick(dt: number, controls: Controls): void
   /**
    * Tap / click / trigger: skip the result, tether, jam or nitro (spec 2.8); while paused, only resume.
-   * `nitro: false` (a PC click: nitro is Shift there) leaves out the nitro, its MISS and its empty sound
+   * `nitro: false` (a PC click) leaves out the nitro, its MISS and its empty sound
    */
   action(nitro?: boolean): void
   /**
@@ -1857,13 +1857,13 @@ export function createRun(
     const racing = view.phase === 'race'
     const forward = racing ? controls.forward : 0
     const right = racing ? controls.right : 0
-    // Nitro: taps bank burn time; Shift / B burns while held.
+    // Nitro: taps bank burn time; Shift, Ctrl or B burns while held.
     burst = Math.max(0, burst - dt)
     if (!controls.nitro) holdAnnounced = false
     const holding = racing && controls.nitro && view.nitro > 0
     if (holding) {
       usedNitro = true
-      // The practice's nitro step is done with Shift / B as with a tap
+      // Holding nitro completes the practice step just like a tap.
       if (tutorial === 2) tutorial = 3
       view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / burnScale) * dt)
       if (view.nitro <= 0) chatter('nitroEmpty')
@@ -2362,7 +2362,7 @@ export function createRun(
     if (view.phase !== 'race' || cutFrozen(view.cut) || run.intro) return 'none'
     if (chase) return canPulse(chase, view.s) ? 'jam' : 'nitro'
     if (tetherable()) return 'tether'
-    // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no Shift.
+    // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no nitro key.
     if (jammable() && !(breakthrough && boxed())) return 'jam'
     return 'nitro'
   }
@@ -2447,7 +2447,7 @@ export function createRun(
       chatter(car.tier === 2 ? 'tumblerJammed' : 'reiJammed')
       return
     }
-    // A PC click never fires nitro (Shift does), and so never shows MISS or plays the empty sound either.
+    // A PC click never fires nitro, and so never shows MISS or plays the empty sound either.
     if (!nitro) return
     // Nitro, unless a tether was possible a moment ago (a late tap on a phone should not fire nitro).
     if (run.t - lastTetherable < tuning.tether.miss) {

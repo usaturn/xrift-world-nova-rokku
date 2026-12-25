@@ -12,6 +12,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { createDriveKeys } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
@@ -45,6 +46,51 @@ function cross(run, at, x = -2) {
     if (run.view.s >= at && !run.view.cut && !run.intro) break
   }
 }
+
+test('Ctrl burns nitro until the last boost key is released, even when Shift changes under Ctrl', () => {
+  const run = launch()
+  const keys = createDriveKeys(() => true)
+  const controls = { ...input }
+  const step = () => {
+    keys.apply(controls, { forward: 0, right: 0, buttons: { secondary: false } })
+    tick(run, 1, controls)
+    return run.view.boosting
+  }
+  const fuel = run.view.nitro
+  keys.down({ code: 'ControlLeft', ctrlKey: true })
+  assert.ok(step())
+  assert.ok(run.view.nitro < fuel)
+  keys.down({ code: 'ShiftRight', ctrlKey: true })
+  keys.up('ControlLeft')
+  assert.ok(step())
+  keys.down({ code: 'ControlRight', ctrlKey: true })
+  keys.up('ShiftRight')
+  assert.ok(step())
+  keys.up('ControlRight')
+  assert.ok(!step())
+})
+
+test('steering still works under Ctrl and clearing held keys hands control back to the seat', () => {
+  const keys = createDriveKeys(() => true)
+  const controls = { ...input }
+  const press = (code, ctrlKey = false) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { code, ctrlKey })
+    keys.down(event)
+    return event
+  }
+  press('KeyW')
+  press('ControlLeft', true)
+  keys.apply(controls)
+  assert.ok(controls.forward > 0 && controls.nitro)
+  keys.up('KeyW')
+  assert.ok(press('KeyA', true).defaultPrevented)
+  keys.apply(controls)
+  assert.ok(controls.right < 0 && controls.forward === 0 && controls.nitro)
+  keys.clear()
+  const seat = { forward: 0.5, right: 0, buttons: { secondary: false } }
+  keys.apply(controls, seat)
+  assert.ok(!controls.nitro && !controls.right && controls.forward === seat.forward)
+})
 
 test('the collection reveals usable rewards even when skipping ranks or bringing stale settings', () => {
   const names = profile => collection(profile).slots.flatMap(({ reward }) => reward ? [reward.name] : [])

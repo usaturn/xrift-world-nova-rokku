@@ -1140,7 +1140,7 @@ const touchControls = () => typeof matchMedia === 'function' && matchMedia('(poi
 export function actionButton(vr: boolean, nitro = false) {
   if (vr) return nitro ? 'B ボタン' : 'トリガー'
   if (touchControls()) return 'インタラクト'
-  return nitro ? 'Shift' : '左クリック'
+  return nitro ? 'Shift/Ctrl' : '左クリック'
 }
 
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
@@ -1158,7 +1158,7 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const target = action === 'tether' ? view.cars[view.target] : undefined
   const band = target && scanned(view, target) && target.s > view.s ? targetBand(view, sideGap(view, target)) : undefined
   const color = action === 'tether' ? band?.color ?? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
-  // A tap requires a whole cell. Shift and B can still use a partial cell.
+  // A tap requires a whole cell. A held key or button can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !nitroLook(view, t).shots))) return
   const label = fullTake(band) ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
   const font = ready ? size * 1.18 : size * 0.9

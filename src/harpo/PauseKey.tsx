@@ -4,7 +4,9 @@ import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, typ
 const claimable = ['KeyP', 'Space', 'Backspace'] as const
 export type GameKey = (typeof claimable)[number]
 /** What each claimed key does. Keys left out stay with the platform (Space jumps or stands up from a seat) */
-export type GameKeys = Partial<Record<GameKey, () => void>>
+export type GameKeys = Partial<Record<GameKey, () => void>> & {
+  held?: { down(event: KeyboardEvent): void; up(code: string): void; clear(): void }
+}
 
 const KeysContext = createContext<RefObject<GameKeys | null> | null>(null)
 
@@ -18,10 +20,7 @@ export function PauseKey({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     function press(event: KeyboardEvent) {
       const table = keys.current
-      if (!table || event.defaultPrevented || !isClaimable(event.code) || event.isComposing || event.altKey || event.metaKey || event.ctrlKey)
-        return
-      const handler = table[event.code]
-      if (!handler) return
+      if (!table || event.defaultPrevented || event.isComposing || event.altKey || event.metaKey) return
       const target = event.target
       if (
         target instanceof HTMLElement &&
@@ -29,12 +28,30 @@ export function PauseKey({ children }: { children: ReactNode }) {
           target.closest('input, textarea, select, button, [role="textbox"], [data-xrift-dev-overlay]'))
       )
         return
+      table.held?.down(event)
+      if (event.ctrlKey || !isClaimable(event.code)) return
+      const handler = table[event.code]
+      if (!handler) return
       event.preventDefault()
       event.stopImmediatePropagation()
       if (!event.repeat) handler()
     }
+    // Always accept releases, even if Ctrl is down or focus moved to a text field.
+    const release = (event: KeyboardEvent) => keys.current?.held?.up(event.code)
+    const clear = () => keys.current?.held?.clear()
+    const visibility = () => {
+      if (document.hidden) clear()
+    }
     window.addEventListener('keydown', press, true)
-    return () => window.removeEventListener('keydown', press, true)
+    window.addEventListener('keyup', release, true)
+    window.addEventListener('blur', clear)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('keydown', press, true)
+      window.removeEventListener('keyup', release, true)
+      window.removeEventListener('blur', clear)
+      document.removeEventListener('visibilitychange', visibility)
+    }
   }, [])
   return <KeysContext.Provider value={keys}>{children}</KeysContext.Provider>
 }
@@ -42,6 +59,9 @@ export function PauseKey({ children }: { children: ReactNode }) {
 /** Claim these keys while the caller is mounted (null claims none). Pass a stable object (useMemo) */
 export function useGameKeys(table: GameKeys | null) {
   const keys = useContext(KeysContext)
+  // A parent render can replace the action callbacks while the same keys are still down.
+  const held = table?.held
+  useLayoutEffect(() => () => held?.clear(), [held])
   useLayoutEffect(() => {
     if (!keys || !table) return
     keys.current = table

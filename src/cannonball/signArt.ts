@@ -462,7 +462,7 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
     c0(c)
     neonText(c, `${gameName.title} ─ 操作`, w / 2, 40, `900 34px ${JP}`, '#ff2bd6', '#ffe8fa', 8)
     const cols: [string, string[]][] = [
-      ['PC', ['W 全開 / S ブレーキ', 'A・D 車線 / Shift ニトロ', 'クリック テザー・ジャミング', 'P 一時停止・再開', 'Space / Backspace 中断']],
+      ['PC', ['W 全開 / S ブレーキ', 'A・D 車線 / Shift/Ctrl ニトロ', 'クリック テザー・ジャミング', 'P 一時停止・再開', 'Space / Backspace 中断']],
       ['スマホ', ['スティック上 全開', 'スティック下 ブレーキ', 'スティック左右 車線', 'インタラクト アクション', 'ジャンプ 降りる＝中断']],
       ['VR', ['左スティック前 全開', '左スティック後ろ ブレーキ', '左スティック左右 車線', 'トリガー アクション', 'A 降りる＝中断']],
     ]
