@@ -429,11 +429,10 @@ export type Radio = { who: string; text: string; age: number }
 
 /**
  * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
- * 'hound' BLAKK HOUND, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
- * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
- * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
+ * 'hound' BLAKK HOUND, 'army' N◎VA army, 'guard' the Fessler border patrol including “鉄壁の”ミロワール,
+ * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the drivers of the traffic
  */
-export type Side = 'crew' | 'hound' | 'army' | 'guard' | 'limits' | 'shinsei' | 'civilian' | 'other'
+export type Side = 'crew' | 'hound' | 'army' | 'guard' | 'limits' | 'shinsei' | 'civilian'
 
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
 export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
@@ -457,7 +456,7 @@ export type Result = {
   /** Held copper lost (half on wrecked / quit, all on busted) */
   penalty: number
   reason: Ending
-  capturedBy?: 'hound' | 'army'
+  capturedBy?: 'hound' | 'army' | 'escort'
   distance: number
   /** Skims and tethers that took cash */
   snatches: number

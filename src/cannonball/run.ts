@@ -40,6 +40,7 @@ import {
   type Look,
   type PopupKind,
   type Rank,
+  type Result,
   type RoadFrame,
   type RunView,
   type SectionId,
@@ -1668,6 +1669,7 @@ export function createRun(
     // Falling HEAT recalls excess cars without granting escape rewards or a reprieve.
     while (pursuers.length > cap) withdraw(pursuers.pop()!)
     let escaped = false
+    let escapedHound = false
     let escapedArmy = false
     for (const car of cars) {
       if (!car.active || car.role !== 'pursuit') continue
@@ -1677,9 +1679,13 @@ export function createRun(
         if (car.jet.separated < narukami.seconds) continue
         view.blockedScan = false
       } else if (!clear) continue
+      const hound = pursuingHound(car)
       car.active = false
       if (car.jet) escapedArmy = true
-      else if (car.kind === 'police') delayHounds()
+      else if (hound) {
+        escapedHound = true
+        delayHounds()
+      }
       const firstEscape = !preview && car.jet && !car.jet.narukami && !profile.escapedTumbler
       popup('bonus', car.jet?.narukami ? '追跡断念' : 'ESCAPED', firstEscape ? '「決戦　鳴雷」を解放' : '追跡を振り切った')
       emit('checkpoint')
@@ -1690,7 +1696,7 @@ export function createRun(
       hush('army')
       chatter('tumblerGone')
     } else if (escaped) {
-      chatter('reiEscaped')
+      if (escapedHound) chatter('reiEscaped')
       if (!cars.some((car) => car.active && car.role === 'pursuit')) chatter('houndGone')
     }
     // Neither agency sends reinforcements after the handover, even at maximum HEAT.
@@ -2269,7 +2275,8 @@ export function createRun(
     let boxing = 0
     for (const car of cars)
       if (car.active && car.role === 'pursuit' && Math.abs(car.s - view.s) <= 8 && Math.abs(car.x - view.x) <= 4.5) boxing++
-    let bust = 0
+    // Convoy escorts also give chase. Credit the vehicle driving the capture gauge.
+    let leader: Vehicle | undefined
     for (const car of cars) {
       if (!car.active || car.role !== 'pursuit') {
         if (car.kind === 'police') car.threat = 0
@@ -2279,17 +2286,19 @@ export function createRun(
       if (close) car.threat += tiers[car.tier].threat * (boxing >= 2 || view.speed < 22 ? 1.5 : 1) * dt
       else car.threat -= 0.35 * dt
       car.threat = clamp(car.threat, 0, invincible ? 0.9 : 1)
-      bust = Math.max(bust, car.threat)
+      if (car.threat > (leader?.threat ?? 0)) leader = car
     }
-    view.bust = bust
+    view.bust = leader?.threat ?? 0
     warnedBox -= dt
     if (boxed() && warnedBox <= 0) {
       warnedBox = 3
       popup('warning', 'BOXED IN', '包囲されています')
       emit('warning')
-      chatter('reiBoxed')
+      if (leader && pursuingHound(leader)) chatter('reiBoxed')
     }
-    if (bust >= 1 && !invincible) end('busted')
+    if (leader && view.bust >= 1 && !invincible) {
+      end('busted', pursuingHound(leader) ? 'hound' : leader.tier === 2 ? 'army' : 'escort')
+    }
   }
 
   // --- scan, lock and the action ------------------------------------------------
@@ -2374,11 +2383,11 @@ export function createRun(
     if (!breakthrough) return
     const surrounded = boxed()
     const before = view.stats.takedowns
-    let hitPursuer = false
+    let hitHound = false
     for (const car of cars) {
       if (!car.active || car.role === 'down' || offRoad(car)) continue
       if (Math.hypot(car.s - view.s, car.x - view.x) > tuning.jamRadius) continue
-      if (car.role === 'pursuit') hitPursuer = true
+      if (pursuingHound(car)) hitHound = true
       if (view.target === car.id) view.target = -1
       // Use each gang's own defeat rules so pack bonuses, loot and named riders still count.
       if (car.role === 'limits') crush(car, 'NITRO RAM')
@@ -2389,7 +2398,7 @@ export function createRun(
       shielded = true
       sparedShown = false
       emit('jam')
-      if (hitPursuer) chatter('reiBreakout')
+      if (hitHound) chatter('reiBreakout')
     }
     const count = view.stats.takedowns - before
     if (count) modeFlash(`${count} 台テイクダウン`)
@@ -2441,7 +2450,8 @@ export function createRun(
       if (car.jet?.narukami) view.blockedScan = false
       popup('bonus', 'JAMMED', '追跡車の電子系を妨害', car.id)
       emit('jam')
-      chatter(car.tier === 2 ? 'tumblerJammed' : 'reiJammed')
+      if (car.tier === 2) chatter('tumblerJammed')
+      else if (pursuingHound(car)) chatter('reiJammed')
       return
     }
     // A PC click never fires nitro (Shift does), and so never shows MISS or plays the empty sound either.
@@ -2918,7 +2928,7 @@ export function createRun(
     emit('limits')
     chatter(head ? 'limitsHead' : 'limits')
     chatter('limitsCrew')
-    if (cars.some((car) => car.active && car.role === 'pursuit')) chatter('reiGang')
+    if (cars.some(pursuingHound)) chatter('reiGang')
   }
 
   /** The nearest car ahead of a LIMITS member in its path, not counting the pack */
@@ -3195,6 +3205,7 @@ export function createRun(
     p.age = 0
     p.amount = 0
     hush('limits')
+    const headRiding = p.head && riding(p.head)
     if (phase === 'crushed') {
       completeJob('limits')
       const paid = payout(10 + 4 * p.members.length + (p.head ? 15 : 0))
@@ -3218,13 +3229,13 @@ export function createRun(
       p.amount = take
       if (take <= 0) view.nitro = Math.max(0, view.nitro - 3 * chargePerCell)
       emit('toll')
-      chatter(take > 0 ? 'limitsToll' : 'limitsTollNitro')
+      chatter(take === 0 && headRiding ? 'limitsTollNitro' : 'limitsToll')
       // A beating, never the wreck itself: the gang wants the car on the road for next time.
       const beating = Math.min(gangTune.tollDamage + (take > 0 ? 0 : 0.08), Math.max(0, 0.9 - view.damage))
       hurt(beating, true, take > 0 ? `通行料 -${take} C` : 'LIMITS')
     } else {
       emit('roar', 0)
-      chatter(p.head && riding(p.head) ? 'limitsBoredHead' : 'limitsBored')
+      chatter(headRiding ? 'limitsBoredHead' : 'limitsBored')
     }
     for (const car of p.members) if (riding(car)) car.job = phase === 'toll' || phase === 'bored' ? -2 : -1
   }
@@ -3914,7 +3925,7 @@ export function createRun(
     view.paused = run.paused
   }
 
-  function end(reason: Ending) {
+  function end(reason: Ending, capturedBy?: Result['capturedBy']) {
     // A quit or a stand-up behind a cut's veil: the result comes up at once.
     view.cut = null
     intros.length = 0
@@ -3969,7 +3980,7 @@ export function createRun(
       completed,
       penalty: held - kept,
       reason,
-      capturedBy: reason === 'busted' ? (army ? 'army' : 'hound') : undefined,
+      capturedBy: reason === 'busted' ? capturedBy : undefined,
       armyBonus: reward?.bonus,
       distance: Math.round(clamp(view.s, 0, course.length)),
       snatches: view.stats.skims + tetherTook,
@@ -4014,9 +4025,9 @@ export function createRun(
     }
     if (reason === 'busted') {
       popup('warning', 'BUSTED', '確保')
-      if (army) chatter('tumblerCapture')
+      if (capturedBy === 'army') chatter('tumblerCapture')
       else {
-        chatter('reiBusted')
+        if (capturedBy === 'hound') chatter('reiBusted')
         chatter('busted')
       }
     }
