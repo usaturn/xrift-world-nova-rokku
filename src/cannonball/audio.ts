@@ -5,7 +5,7 @@ import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo } from 'react'
 import { FileLoader } from 'three'
 import { marks } from './course'
-import { createDialogue, jobVoice } from './dialogue'
+import { createDialogue, jobVoice, voiceFile } from './dialogue'
 import { toMain } from './fessler'
 import type { Job } from './jobs'
 import { tuning, type Cue, type Run } from './run'
@@ -166,7 +166,7 @@ export function useJobVoice(enabled: boolean, job: Job | undefined) {
     if (!id || !ctx || !destination) return
     const source = ctx.createBufferSource()
     let closed = false
-    loadAudio(ctx, baseUrl, 'voices/' + id + '.mp3').then(
+    loadAudio(ctx, baseUrl, voiceFile(id)).then(
       buffer => {
         if (closed) return
         source.buffer = buffer

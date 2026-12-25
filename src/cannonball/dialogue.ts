@@ -2,6 +2,8 @@ import type { Job } from './jobs'
 import type { ChatKey } from './radio'
 import type { FeedLine, RunView } from './types'
 
+export const trueEnding = { voice: 'ending.true', text: 'いい走りだ、カゼ！　次は俺が止めてみせるよ！' }
+
 // One-based take numbers match the script. A missing take stays text-only, even for the same speaker.
 const countdown = 'countdown.1'
 const recorded = new Set<string>([
@@ -25,6 +27,8 @@ export function jobVoice(job: Job) {
 
 // The two pilots and the impact call are louder than the rest of the radio masters.
 const level: Record<string, number> = { 'tumblerJammed.1': 0.58, 'narukamiJammed.1': 0.72, 'tumblerImpact.1': 0.55 }
+export const voiceLevel = (id: string) => level[id] ?? 1
+export const voiceFile = (id: string) => 'voices/' + id + '.mp3'
 
 /** One speaker at a time. A download only fills the cache. The next frame decides if the line is still timely. */
 export function createDialogue(ctx: AudioContext, output: AudioNode, backing: AudioParam, load: (file: string) => Promise<AudioBuffer>) {
@@ -42,7 +46,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
   function prepare(id: string) {
     if (cache.has(id)) return
     cache.set(id, null)
-    load('voices/' + id + '.mp3').then(
+    load(voiceFile(id)).then(
       buffer => cache.set(id, buffer),
       error => {
         // Drop this call. A later occurrence can retry without a request every frame.
@@ -88,7 +92,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
       stop()
       pending = undefined
       if (result.ending === 'true') {
-        pending = { age: 0, voice: 'ending.true' }
+        pending = { age: 0, voice: trueEnding.voice }
       } else if (result.reason === 'wrecked') pending = newest
     } else if (!result && tunnel) {
       stop()
@@ -116,7 +120,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
     const buffer = cache.get(id)
     if (!buffer || ctx.state !== 'running' || (live && !pending.urgent)) return
     stop()
-    channel.gain.value = level[id] ?? 1
+    channel.gain.value = voiceLevel(id)
     start(buffer)
     pending = undefined
   }

@@ -1,0 +1,48 @@
+.voice-preview {
+  height: 100%;
+  overflow: auto;
+  color-scheme: dark;
+  color: #eef7ff;
+  background: #0b111c;
+  padding: 0 max(16px, (100% - 1080px) / 2) 40px;
+  font: 15px/1.6 system-ui, sans-serif;
+}
+.voice-preview header { position: sticky; top: 0; background: #0b111c; border-bottom: 2px solid #64eee1 }
+.voice-preview nav, .voice-now { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 0 }
+.voice-preview strong { margin-right: auto; font-size: 18px }
+.voice-preview a, .voice-preview b, .voice-preview button span:first-child { color: #64eee1 }
+.voice-preview a { text-underline-offset: 4px }
+.voice-now { justify-content: space-between; padding-top: 0 }
+.voice-now p { font-size: clamp(17px, 2vw, 22px); font-weight: 600 }
+.voice-now audio { max-width: 100% }
+.voice-preview code { color: #a8bdd7; font-size: 13px }
+.voice-preview h2 { font-size: 15px; padding: 20px 0 10px }
+.voice-preview button {
+  display: grid;
+  grid-template-columns: 20px 17em 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid #293649;
+  cursor: pointer;
+}
+.voice-preview button:is(:hover, :focus-visible) { background: #192942 }
+.voice-preview button[aria-current="true"] { background: #113238; box-shadow: inset 3px 0 #64eee1 }
+@media (max-width: 900px) {
+  .voice-preview button { grid-template-columns: 20px 1fr; gap: 2px 8px }
+  .voice-preview button :nth-child(n+3) { grid-column: 2 }
+  .voice-now audio { width: 100% }
+}
+@media (max-width: 480px) {
+  .voice-preview nav { gap: 6px 10px; font-size: 13px }
+  .voice-preview strong { font-size: 16px }
+}
+@media (max-height: 560px) {
+  .voice-preview header { position: static }
+}

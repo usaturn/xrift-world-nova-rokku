@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import * as T from 'three'
+import { trueEnding } from './dialogue'
 import { useFesslerCrest } from './FesslerCrest'
 import { introVehicles } from './introVehicles'
 import { useBody, type Model } from './models'
@@ -171,7 +172,7 @@ function pickup(car: Model, cargo: PropModel, finale: boolean) {
   const title = nameplate({
     unit: finale ? 'ミロワール   /   公国正門からの通信' : 'アフター・ピリオド   /   滑走路より',
     heading: finale ? 'TRUE END' : 'KAZE',
-    caption: finale ? 'いい走りだ、カゼ！　次は俺が止めてみせるよ！' : '雷より速い奴がいるとはな。今夜からお前が、カゼだ',
+    caption: finale ? trueEnding.text : '雷より速い奴がいるとはな。今夜からお前が、カゼだ',
     accent: '#ffb52c',
   }, true)
   const screen = new T.Mesh(quad, composite(target.texture, title))
