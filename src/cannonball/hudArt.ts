@@ -1,4 +1,5 @@
 import { jobs } from './jobs'
+import { enabled as snatchEnabled, snatch, speedBand, targetBand, tiers } from './snatch'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
 import { checkpoints } from './course'
@@ -22,6 +23,7 @@ import {
   guardOffset,
   guardRadius,
   keepRate,
+  sideGap,
   type Car,
   type CarKind,
   type Course,
@@ -1014,7 +1016,8 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
   c.arc(cx, cy, R, a0, a1)
   c.stroke()
   const value = a0 + (a1 - a0) * clamp01(kmh / top)
-  const color = view.boosting ? cyan : tone
+  const band = speedBand(view)
+  const color = band?.color ?? (snatchEnabled(view) ? white : view.boosting ? cyan : tone)
   c.save()
   c.shadowColor = color
   c.shadowBlur = 12 * unit
@@ -1033,7 +1036,8 @@ function speedCluster(c: Pen, cx: number, cy: number, R: number, view: RunView, 
     c.lineTo(cx + Math.cos(a) * (R - (major ? 17 : 12)), cy + Math.sin(a) * (R - (major ? 17 : 12)))
     c.stroke()
   }
-  shine(c, String(Math.round(kmh)), cx, cy - R * 0.36, R * 0.5, tone === amber ? amber : white, 'center', undefined, 10, true)
+  const digits = band === tiers.kaze ? white : band?.color ?? (tone === amber ? amber : white)
+  shine(c, String(Math.round(kmh)), cx, cy - R * 0.36, R * 0.5, digits, 'center', undefined, 10, true)
   write(c, 'km/h', cx, cy - R * 0.02, Math.max(12, R * 0.12), tone, 'center')
   if (!side) return
   const r2 = R + 18
@@ -1151,10 +1155,12 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const vr = kind === 'dash'
   const button = actionButton(vr, nitro)
   const ready = action === 'tether' || action === 'jam'
-  const color = action === 'tether' ? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
+  const target = action === 'tether' ? view.cars[view.target] : undefined
+  const band = target && target.scan >= 1 && target.s > view.s ? targetBand(view, sideGap(view, target)) : undefined
+  const color = action === 'tether' ? band?.color ?? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
   // A tap requires a whole cell. Shift and B can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !nitroLook(view, t).shots))) return
-  const label = view.chase && action === 'jam' ? 'EMP' : actionText[action]
+  const label = band === tiers.kaze ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22
@@ -1196,6 +1202,30 @@ function modeMark(c: Pen, cx: number, cy: number, view: RunView, maxW: number, s
 }
 
 function popups(c: Pen, cx: number, y: number, view: RunView, size: number, slot?: { width: number; row?: boolean }) {
+  const last = view.snatch?.last
+  if (last && last.age >= 1.4 && !view.popups.some(p => p.age < 1)) {
+    const left = Math.max(0, snatch.window - last.age)
+    const w = Math.min(slot?.width ?? 340, size * 11)
+    shine(c, 'RUSH ×' + last.rush + '     ' + left.toFixed(1) + ' s', cx, y, size * 0.85, white, 'center', w, 6, true)
+    lineGlow(c, cx - w / 2, cx - w / 2 + w * left / snatch.window, y + size * 0.75, tiers[last.tier].color, 4)
+    return
+  }
+  if (last && last.age < 1.4) {
+    const { name, color } = tiers[last.tier]
+    const kaze = last.tier === 'kaze'
+    const w = Math.min(slot?.width ?? 370, size * 17)
+    const mark = kaze ? size * 2 : 0
+    const x = cx + mark / 2
+    c.save()
+    c.globalAlpha *= clamp01((1.4 - last.age) / 0.25)
+    frame(c, cx - w / 2, y - size * 0.7, w, size * 2.45, color, 8, '#041326ec')
+    if (kaze) shine(c, '風', cx - w / 2 + mark * 0.62, y + size / 2, size * (1.45 + 0.35 * (1 - ease(last.age / 0.2))), white, 'center', mark, 14)
+    shine(c, name + ' SNATCH', x, y, size, color, 'center', w - mark - 16, 9, true)
+    const reward = '+' + last.paid + ' C  /  ' + (kaze ? 'ALL CASH  /  ' : '') + 'RUSH ×' + last.rush
+    write(c, reward, x, y + size * 1.03, size * 0.76, white, 'center', w - mark - 14)
+    c.restore()
+    return
+  }
   // A hidden mode's mark has a place of its own above the road (modeMark; the banner board in VR), not in this list.
   const list: Popup[] = []
   for (let i = view.popups.length - 1; i >= 0 && list.length < 2; i--) {
@@ -1600,6 +1630,10 @@ function edges(c: Pen, B: Box, view: RunView, memo: Memo, t: number, lines: bool
     cy = h / 2
   const far = Math.hypot(cx, cy)
   const glows: [number, string][] = []
+  const flash = view.snatch?.last
+  if (flash?.tier === 'kaze' && flash.age < 0.6) {
+    glows.push([0.65 * (1 - flash.age / 0.6), flash.age < 0.1 ? '255, 255, 255' : '255, 25, 64'])
+  }
   if (!view.guard && view.heat >= 4) glows.push([0.32, Math.floor(t) % 2 ? '255, 40, 70' : '50, 110, 255'])
   if (view.clock < 5 && view.phase === 'race') glows.push([0.55, '255, 30, 60'])
   const hit = 1 - clamp01((t - memo.damageAt) / 0.2)
@@ -1822,6 +1856,17 @@ function rewardPanel(c: Pen, view: RunView, x: number, y: number, w: number, h: 
   return true
 }
 
+function snatchRows(view: RunView): [string, string][] {
+  const s = view.snatch
+  if (!s || !s.best) return []
+  return [
+    ['FLASH', String(s.counts.flash)], ['NEURO', String(s.counts.neuro)],
+    ['OVERDRIVE', String(s.counts.overdrive)], ['KAZE', String(s.counts.kaze)],
+    ['MAX RUSH', String(s.best)], ['最高単発', s.largest + ' C'],
+    ['高速奪取合計', s.total + ' C'],
+  ]
+}
+
 function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
   const { times, previous } = race
   const w = Math.min(B.w * (B.kind === 'landscape' ? 0.55 : 0.94), 900)
@@ -1829,7 +1874,8 @@ function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
   const x = (B.w - w) / 2
   const y = B.kind === 'portrait' ? B.top : (B.h - h) / 2
   frame(c, x, y, w, h, cyan, 18, '#020c18f8')
-  const row = h / (times.sectors.length + 6.5)
+  const snatches = snatchRows(view)
+  const row = h / (times.sectors.length + (snatches.length ? 8.5 : 6.5))
   const mid = B.w / 2
   const { total } = times
   const pb = previous?.total
@@ -1844,6 +1890,11 @@ function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
     line([i === times.gates.length ? 'GOAL' : 'GATE ' + (i + 1), raceTime(ms), raceTime(best ?? ms), best ? delta(ms - best) : '初回'],
       4.4 + i, best && ms > best ? white : green)
   })
+  if (snatches.length) {
+    const labels = snatches.map(([name, value]) => name + '  ' + value)
+    line(labels.slice(0, 4), times.sectors.length + 4.6, gold)
+    line(labels.slice(4), times.sectors.length + 5.6, cyan)
+  }
   write(c, '◀ 左操作で精算へ', mid, y + h - row * 2.1, row * 0.5, amber, 'center')
   backPrompt(c, mid, y + h - row, B.kind, view, t, row * 0.55, w - 20)
 }
@@ -1948,14 +1999,16 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const sw = colW
   const sy = ry
   const rowH = portrait ? 30 : 28
-  counts.forEach(([label, value], i) => {
+  const snatches = snatchRows(view)
+  const showing = snatches.length && Math.floor(a / 5) % 2 === 1 ? snatches : counts
+  showing.forEach(([label, value], i) => {
     const cx = sx + (i % 2) * (sw / 2 + 10)
     const cy = sy + Math.floor(i / 2) * rowH
     const cw = sw / 2 - 10
     c.save()
     c.globalAlpha *= ease((a - 0.7 - i * 0.05) / 0.3)
-    write(c, label, cx, cy, 15, steel)
-    write(c, value, cx + cw, cy, 17, white, 'right')
+    write(c, label, cx, cy, 15, showing === snatches ? cyan : steel, 'left', cw * 0.54)
+    write(c, value, cx + cw, cy, 17, white, 'right', cw * 0.45)
     c.restore()
   })
   const statsEnd = sy + 4 * rowH
@@ -2042,7 +2095,8 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     gapStrip(c, w / 2, y + radioH + 8, w - 32, gaps)
     y += radioH + gapSpace + 10
     // Speed, wanted level and body share a row to leave the road clear.
-    shine(c, String(Math.round(view.speed * 3.6)), 78, y + 15, 34, signal < 0.5 ? amber : white, 'center', 116, 8, true)
+    const band = speedBand(view)
+    shine(c, String(Math.round(view.speed * 3.6)), 78, y + 15, 34, band?.color ?? (signal < 0.5 ? amber : white), 'center', 116, 8, true)
     write(c, 'km/h', 78, y + 40, 12, tone, 'center')
     ar(() => {
       const level = Math.min(5, Math.floor(view.heat + 1e-6))
@@ -2217,6 +2271,16 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     }
     if (r?.reason !== 'quit' && t - memo.phaseAt > 0.8) backPrompt(c, lx, 400, 'dash', view, t, 30, w - 380)
     if (rewardPanel(c, view, w - 320, 28, 300, 456, t - memo.phaseAt)) return
+    const snatches = snatchRows(view)
+    if (snatches.length && Math.floor((t - memo.phaseAt) / 5) % 2 === 1) {
+      frame(c, w - 320, 28, 300, 456, cyan)
+      shine(c, 'SNATCH RECORD', w - 170, 68, 23, cyan, 'center')
+      snatches.forEach(([label, value], i) => {
+        write(c, label, w - 304, 124 + i * 50, 20, steel, 'left', 148)
+        write(c, value, w - 36, 124 + i * 50, 21, white, 'right', 110)
+      })
+      return
+    }
     const reached = Math.min(course.length, r?.distance ?? view.s)
     const passed = (course.checkpoints ?? []).filter((cp) => cp.s <= reached).length
     frame(c, w - 20 - 300, 28, 300, 456, color)

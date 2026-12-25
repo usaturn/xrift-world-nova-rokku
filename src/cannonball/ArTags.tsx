@@ -31,7 +31,8 @@ import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
 import { crewText, paintCrewBanner, paintCrewSign, paintCrewTag, riderColor } from './shinseiArt'
-import { arLayer, carSize, reach, roadPoint, type Car, type Popup, type RoadFrame, type RunView } from './types'
+import { arLayer, carSize, reach, roadPoint, sideGap, type Car, type Popup, type RoadFrame, type RunView } from './types'
+import { snatch, targetBand, tiers } from './snatch'
 
 const boards = 12
 const coinsPerSnatch = 16
@@ -87,6 +88,7 @@ void main(){
 
 // Road strip beside the locked car: u runs outward from the car's side over reach.skim meters.
 const stripFragment = `uniform float time, alpha, neuro;
+uniform vec3 innerColor, outerColor;
 varying vec2 vUv;
 void main(){
   float px=fwidth(vUv.x);
@@ -96,7 +98,7 @@ void main(){
   float flow=.5+.5*sin((vUv.y*6.-time*2.5)*6.2832);
   float a=(inner*(.42+.18*flow)+(1.-inner)*(.16+.08*flow)+border*.5)*ends*alpha;
   if(a<.004) discard;
-  vec3 col=mix(vec3(.55, 1., .7), vec3(.2, 1., .45), inner);
+  vec3 col=mix(outerColor, innerColor, inner);
   gl_FragColor=vec4(col+border*.3, a);
   #include <colorspace_fragment>
 }`
@@ -211,7 +213,7 @@ const liftOf = (car: Car) => (car as Vehicle).lift ?? 0
 /** Smaller = shown first: locked, loaded transports, nearby hazards, gold / rivals, high value, then nearest */
 function priority(car: Car, view: RunView) {
   const near = Math.abs(car.s - view.s) / 1000
-  if (car.locked || car.id === view.target) return near
+  if (car.locked || car.id === view.target || car.id === view.tether?.car) return near
   if (isTransport(car) && car.cash > 0) return 0.5 + near
   if (persistent(car)) return 1 + near
   if (special(car)) return 2 + near
@@ -293,7 +295,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
 
     const stripMaterial = overlay(
       new ShaderMaterial({
-        uniforms: { time: { value: 0 }, alpha: { value: 1 }, neuro: { value: reach.neuro / reach.skim } },
+        uniforms: {
+          time: { value: 0 }, alpha: { value: 1 }, neuro: { value: reach.neuro / reach.skim },
+          innerColor: { value: new Color() }, outerColor: { value: new Color() },
+        },
         vertexShader: plainVertex,
         fragmentShader: stripFragment,
         side: DoubleSide,
@@ -431,12 +436,13 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     const tall = canvasSize(Math.max(1, size.width), Math.max(1, size.height))[0] < 920 ? 1.2 : 1
 
     // Which cars get a board.
+    const pending = view.tether && !view.tether.relay ? view.tether.car : view.target
     chosen.length = 0
     if (shown)
       for (const car of view.cars) {
         if (!car.active || car.role === 'down') continue
         const ds = car.s - view.s
-        const locked = car.locked || car.id === view.target
+        const locked = car.id === pending
         const keep = persistent(car)
         if (ds < (locked ? -12 : keep ? -60 : 8) || ds > 180) continue
         // Scanned cars that turn out empty show EMPTY for 0.8 s, then drop out.
@@ -467,9 +473,10 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         board.bracket.visible = board.label.visible = false
         return
       }
-      const locked = car.locked || car.id === view.target
+      const locked = car.id === pending
       if (locked) lockedCar = car
       const ready = locked && view.action === 'tether'
+      const band = locked && car.scan >= 1 && car.s > view.s ? targetBand(view, sideGap(view, car)) : undefined
       const body = carSize[car.kind]
       const p = roadPoint(course, car.s, car.x, liftOf(car), frame, point)
       const dist = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z)
@@ -488,6 +495,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       u.scan.value = police || escort ? 1 : car.scan
       u.lock.value = locked ? 1 : 0
       u.ready.value = ready ? 1 : 0
+      u.readyColor.value.set(band?.color ?? green)
+      u.lockColor.value.set(band?.color ?? magenta)
       u.time.value = t + i * 0.37
       u.police.value = (police || escort) && car.role === 'pursuit' ? 1 : 0
       u.flash.value = car.hit < 0.5 ? 1 - car.hit / 0.5 : 0
@@ -511,7 +520,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       l.material.opacity = fade
       const popup = popupFor(view, car.id)
       const ds = car.s - view.s
-      const note = ready ? actionButton(gl.xr.isPresenting) : locked ? 'LOCK ' + Math.max(0, Math.round(ds)) + 'm' : ''
+      const prompt = ready ? actionButton(gl.xr.isPresenting) : locked ? 'LOCK ' + Math.max(0, Math.round(ds)) + 'm' : ''
+      const note = band === tiers.kaze ? 'ALL CASH  ' + prompt : prompt
       const pressure = car.gang ? (view.limits?.pressure ?? 0) : 0
       const key = [
         car.gang ? Math.floor(pressure * 8) + (pressure > 0.6 && blink(t, 3 + pressure * 5) ? 'p' : 'q') + Math.floor(t / 2.2) : '',
@@ -667,8 +677,13 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // Snatch strips: where the player's side should pass to skim (bright = NEURO).
     const target = lockedCar
     const near = target && target.s - view.s > -12 && target.s - view.s < 80
-    parts.stripMaterial.uniforms.time.value = t
-    parts.stripMaterial.uniforms.alpha.value = layer
+    const strip = parts.stripMaterial.uniforms
+    const outer = target && target.scan >= 1 ? targetBand(view, reach.skim) : undefined
+    strip.time.value = t
+    strip.alpha.value = layer
+    strip.neuro.value = (outer ? snatch.neuroGap : reach.neuro) / reach.skim
+    strip.outerColor.value.set(outer?.color ?? '#75ffac')
+    strip.innerColor.value.set(outer === tiers.flash ? gold : outer?.color ?? green)
     parts.strips.forEach((strip, side) => {
       strip.visible = shown && !!near
       if (!target || !strip.visible) return
@@ -706,10 +721,11 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       line.scale.set(0.09, len, 1)
       const lu = line.material.uniforms
       const ending = tether.limit > 0 ? Math.max(0, Math.min(1, (tether.time / tether.limit - 0.75) / 0.25)) : 0
-      ;(lu.color.value as Color).set(tether.neuro ? gold : green).lerp(new Color(red), ending * (blink(t, 6) ? 1 : 0.5))
+      const band = targetBand(view, sideGap(view, hooked))
+      ;(lu.color.value as Color).set(band?.color ?? (tether.neuro ? gold : green)).lerp(new Color(red), ending * (blink(t, 6) ? 1 : 0.5))
       lu.time.value = t
       lu.len.value = len
-      lu.speed.value = tether.neuro ? 6 : 3.2
+      lu.speed.value = band ? 7 + (view.speed - snatch.flash) * 0.22 : tether.neuro ? 6 : 3.2
       lu.alpha.value = layer
     }
 

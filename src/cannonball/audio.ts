@@ -18,6 +18,13 @@ const tones: Partial<Record<Cue, Note[]>> = {
     [470, 470, 0.5, 0.05],
   ],
   lock: [[1600, 2400, 0.05, 0.025, 0, 'square']],
+  reach300: [[880, 1760, 0.14, 0.055], [1760, 1760, 0.18, 0.04, 0.09]],
+  kaze: [
+    [165, 48, 0.55, 0.23, 0, 'sine'],
+    [2349, 2349, 0.38, 0.06, 0.03],
+    [3520, 3520, 0.5, 0.04, 0.08],
+    [4699, 4699, 0.7, 0.025, 0.12],
+  ],
   perfect: [
     [1319, 1319, 0.08, 0.07],
     [1760, 1760, 0.08, 0.07, 0.07],
@@ -355,6 +362,12 @@ export function useDriveAudio(enabled: boolean) {
         voice.stop(t0 + duration)
       }
       // Combo-tuned snatch: up a semitone per link, at most an octave.
+      if (name === 'kaze') burst('bandpass', 8600, 810, 0.32, 0.11, 0)
+      if (name === 'highSpeed' || name === 'kaze') {
+        const pitch = Math.pow(2, Math.min(6, strength ?? 1) / 12)
+        note([740, 1480, 0.12, 0.07], pitch)
+        note([1976, 1976, 0.2, 0.05, 0.08], pitch)
+      }
       if (name === 'snatch') {
         const pitch = Math.pow(2, Math.min(12, strength ?? 0) / 12)
         note([660, 660, 0.07, 0.07], pitch)

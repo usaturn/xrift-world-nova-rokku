@@ -1,4 +1,5 @@
 import { newChase, canPulse, pursue } from './reverse'
+import { enabled as snatchEnabled, extraTake, rushReward, snatch, snatchRecord, speedMemory, type SnatchTier } from './snatch'
 import { achievedAtGoal, comboTarget, jobs, type Job } from './jobs'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
@@ -50,6 +51,9 @@ export type Cue =
   | 'go'
   | 'lock'
   | 'snatch'
+  | 'highSpeed'
+  | 'reach300'
+  | 'kaze'
   | 'perfect'
   | 'near'
   | 'combo'
@@ -498,6 +502,7 @@ export function towers(event: CourseEvent) {
 export type { Paint } from './types'
 
 export type Vehicle = Car & {
+  snatched?: boolean
   length: number
   width: number
   lane: number
@@ -844,6 +849,11 @@ export function createRun(
   let lockAge = 0
   let lastTetherable = -Infinity
   let tetherCooldown = 0
+  const record = snatchRecord()
+  if (!mode && !chase && !duel) view.snatch = record
+  let previousSnatch: Vehicle | undefined
+  let speeds = speedMemory()
+  let at300 = false
   let drainCarry = 0
   let drainSound = 0
   let neuroShown = false
@@ -853,6 +863,8 @@ export function createRun(
   let warnedBox = 0
   let earlyThrottle = false
   let tutorial = 0
+  let practice: Vehicle | undefined
+  let practicing = snatchEnabled(view) && options.from === undefined
   let droneX = 0
   let endSpeed = 0
   let snatchHint = false
@@ -1120,7 +1132,9 @@ export function createRun(
   function spawn(kind: CarKind, s: number, lane: number, role: CarRole, speed?: number): Vehicle | null {
     // Applies to escorts and scripted vehicles as well as ordinary traffic.
     if (army === 'chasing' && kind !== 'armored') return null
-    const car = cars.find((c) => !c.active && !c.withdrawing)
+    // Keep just one slot reserved for the 5 s RUSH window. At 300 km/h it can
+    // be well behind the despawn line before the second vehicle is overtaken.
+    const car = cars.find((c) => !c.active && !c.withdrawing && c !== previousSnatch)
     if (!car) return null
     const spec = kinds[kind]
     const size = carSize[kind]
@@ -1143,6 +1157,7 @@ export function createRun(
     car.tier = 0
     car.blink = 0
     car.skimmed = false
+    car.snatched = false
     car.lat = 0
     car.yaw = 0
     car.restless = between([6, 15])
@@ -1246,6 +1261,7 @@ export function createRun(
   function trafficLane() {
     // Leave more space to dodge between the two outer lanes under the patrol.
     if (cityActive && random() < 0.8) return random() < 0.5 ? 0 : course.lanes - 1
+    if (practicing) return random() < 0.5 ? 0 : course.lanes - 1
     return integer([0, course.lanes - 1])
   }
 
@@ -1293,6 +1309,7 @@ export function createRun(
   /** May a car move into this lane? Not into the lane right beside the player (spec 2.14) */
   function canEnter(car: Vehicle, lane: number, ignorePlayer = false) {
     if (lane < 0 || lane >= course.lanes) return false
+    if (practicing && (car.role === 'traffic' || car.role === 'tutorial')) return false
     const x = course.laneX(lane)
     if (!free(car.s, x, 9 + car.length, car)) return false
     if (ignorePlayer) return true
@@ -1352,7 +1369,8 @@ export function createRun(
     let goalX = course.laneX(car.goal)
     // Bikes ride the lane lines; a tethered limo or bike weaves.
     if (car.kind === 'bike' && car.lane === car.goal) goalX = car.x + (goalX - car.x) * 0.02
-    if ((tethered || car.react > 0) && (car.kind === 'limo' || car.kind === 'bike'))
+    if ((tethered || car.react > 0) && (car.kind === 'limo' || car.kind === 'bike') &&
+      !(car.role === 'tutorial' && snatchEnabled(view)))
       goalX += Math.sin(run.t * 3 + car.id) * 1
     const steer = car.react > 0 && car.kind === 'truck' ? 3 : spec.steer
     car.lat = approach(car.lat, clamp((goalX - car.x) * 2, -steer, steer), 12 * dt)
@@ -1514,6 +1532,7 @@ export function createRun(
 
   /** The mainline vehicles keep going straight. Never move them (or a tether) onto a link. */
   function clearRoad() {
+    stopRush()
     release()
     lastTetherable = -Infinity
     tetherCooldown = 0
@@ -1813,6 +1832,7 @@ export function createRun(
     view.damage = Math.min(invincible ? 0.95 : 1, view.damage + amount * tuning.damageScale)
     run.car.shake = Math.max(run.car.shake, crash ? 1 : 0.5)
     if (crash) {
+      stopRush()
       breakCombo()
       popup('crash', text ?? 'CRASH', `損傷 ${Math.round(view.damage * 100)}%`)
     }
@@ -1867,7 +1887,7 @@ export function createRun(
       if (view.phase === 'wrecked' && run.ended < 1.5) run.car.spin += dt * 7 * (1 - run.ended / 1.5)
     } else if (!racing) view.speed = 0
     else if (view.boosting) {
-      const limit = nitroTop * slow
+      const limit = nitroTop * (snatchEnabled(view) ? 1 - snatch.boostDamage * (view.damage - guardDamage) : slow)
       view.speed =
         view.speed > limit
           ? Math.max(limit, view.speed - tuning.overspeed * dt)
@@ -1911,6 +1931,11 @@ export function createRun(
     view.s += view.speed * dt
     run.car.shake = Math.max(0, run.car.shake - dt * 2.5)
     view.stats.topSpeed = Math.max(view.stats.topSpeed, view.speed)
+    if (racing && snatchEnabled(view)) {
+      if (view.speed >= snatch.kaze && !at300) emit('reach300')
+      at300 = view.speed >= snatch.kaze
+      if (view.tether) speeds.sample(view.speed, run.t)
+    }
     // Slipstream: following a car in the same lane fills the nitro.
     if (racing && !view.boosting) {
       for (const car of cars) {
@@ -1925,6 +1950,47 @@ export function createRun(
   }
 
   // --- overtakes, snatches and collisions --------------------------------------
+
+  function stopRush() {
+    record.rush = 0
+    record.last = null
+    previousSnatch = undefined
+  }
+
+  function collectExtra(car: Vehicle, tier: SnatchTier) {
+    const take = extraTake(car.cash, tier)
+    car.cash -= take
+    car.hit = 0
+    if (take > 0) payout(take, car.pay * risk(), 0, car.copperMultiplier)
+    // A normal skim on this same crossing may already have taken the last coin.
+    if (car.cash === 0) finishDrain(car)
+  }
+
+  function highSpeedPass(car: Vehicle, tier: SnatchTier, before: number) {
+    const tether = view.tether!
+    car.snatched = true
+    tether.relay = true
+    tetherCooldown = snatch.cooldown
+    lastTetherable = -Infinity
+    const prior = previousSnatch
+    // Use live balances: normal drain may have continued after the previous pass.
+    if (tier === 'kaze' && prior && prior.cash > 0 && prior.role !== 'down') collectExtra(prior, tier)
+    collectExtra(car, tier)
+    previousSnatch = car
+    record.counts[tier]++
+    record.rush++
+    record.best = Math.max(record.best, record.rush)
+    const reward = rushReward(record.rush)
+    view.cash += reward.copper
+    if (reward.cells) gainNitro(reward.cells * chargePerCell, 'SNATCH RUSH')
+    const paid = view.cash - before
+    record.total += paid
+    record.largest = Math.max(record.largest, paid)
+    record.last = { tier, paid, age: 0, rush: record.rush }
+    emit(tier === 'kaze' ? 'kaze' : 'highSpeed', record.rush)
+    fling(car, 'cash', tier === 'kaze' ? 14 : 5)
+    if (!car.cash) release()
+  }
 
   function passed(car: Vehicle) {
     const dy = car.x - view.x
@@ -1986,7 +2052,15 @@ export function createRun(
       const dx = car.s - view.s
       const dy = car.x - view.x
       car.touched += dt
-      if (car.dx > 0 && dx <= 0 && racing) passed(car)
+      if (car.dx > 0 && dx <= 0 && view.phase === 'race') {
+        const before = view.cash
+        passed(car)
+        if (view.tether?.car === car.id && !car.snatched && snatchEnabled(view)) {
+          const gap = sideGap(view, car)
+          const tier = speeds.tier(run.t, gap, record.rush)
+          if (tier && gap <= reach.skim && car.scan >= 1) highSpeedPass(car, tier, before)
+        }
+      }
       car.dx = dx
       const halfL = (car.length + player.length) / 2
       const halfW = (car.width + player.width) / 2
@@ -2236,6 +2310,10 @@ export function createRun(
       if (car.kind !== 'police' && car.scan < 1 && dx < tuning.scan.ahead && dx > -tuning.scan.behind && Math.abs(dy) < tuning.scan.side)
         car.scan = Math.min(1, car.scan + rate * (seen ? tuning.scan.gaze : 1) * dt)
       if (view.phase !== 'race' || car.kind === 'police' || car.cash <= 0) continue
+      // On touch devices the same button fires nitro and the hook. Keep the
+      // nitro prompt available on the approach to the third practice car.
+      if (practicing && record.rush && car !== practice) continue
+      if (record.rush && (car.snatched || dx <= 0)) continue
       if (dx < -tuning.lock.behind || dx > tuning.lock.ahead || Math.abs(dy) > tuning.lock.side) continue
       const score = (car.cash * (seen ? 2 : 1)) / (1 + Math.max(dx, 0) / 20 + Math.abs(dy) / 3.6)
       if (car === current) currentScore = score
@@ -2259,10 +2337,12 @@ export function createRun(
   }
 
   function tetherable() {
-    if (view.phase !== 'race' || view.tether || tetherCooldown > 0 || view.target < 0) return null
+    if (view.phase !== 'race' || (view.tether && !view.tether.relay) || tetherCooldown > 0 || view.target < 0) return null
     const car = cars[view.target]
     const dx = car.s - view.s
-    if (dx < -reach.tetherBehind || dx > reach.tetherAhead || sideGap(view, car) > reach.tetherGap) return null
+    const fast = snatchEnabled(view) && view.speed >= snatch.flash
+    if (dx < -reach.tetherBehind || dx > (fast ? snatch.ahead : reach.tetherAhead)) return null
+    if (sideGap(view, car) > (fast ? snatch.gap : reach.tetherGap)) return null
     return car
   }
 
@@ -2394,7 +2474,10 @@ export function createRun(
   }
 
   function hook(car: Vehicle) {
-    view.tether = { car: car.id, time: 0, limit: car.limit, taken: 0, neuro: false }
+    release()
+    speeds = speedMemory()
+    speeds.sample(view.speed, run.t)
+    view.tether = { car: car.id, time: 0, limit: car.limit, taken: 0, neuro: false, extended: car.s - view.s > reach.tetherAhead }
     neuroShown = false
     drainCarry = 0
     addHeat(kinds[car.kind].tetherHeat)
@@ -2405,6 +2488,7 @@ export function createRun(
     if (tutorial === 1) tutorial = 2
     // How the car reacts (spec 2.14)
     car.base = car.speed
+    if (car.role === 'tutorial' && snatchEnabled(view)) return
     if (car.gang) {
       // A LIMITS member does not take it lying down: it rams back.
       car.ram = 1.1
@@ -2440,15 +2524,12 @@ export function createRun(
     const tether = view.tether
     if (!tether) return
     view.tether = null
-    tetherCooldown = tuning.tether.cooldown
-    if (tether.taken > 0) {
-      tetherTook++
-      popup('snatch', `+${tether.taken} C`, 'TETHER', tether.car)
-    }
+    if (!tether.relay) tetherCooldown = tuning.tether.cooldown
+    if (tether.taken > 0 || tether.relay) tetherTook++
+    if (tether.taken > 0) popup('snatch', `+${tether.taken} C`, 'TETHER', tether.car)
   }
 
   function drain(dt: number) {
-    tetherCooldown = Math.max(0, tetherCooldown - dt)
     const tether = view.tether
     if (!tether) return
     const car = cars[tether.car]
@@ -2460,11 +2541,15 @@ export function createRun(
       car.role === 'down' ||
       view.phase !== 'race' ||
       tether.time >= tether.limit ||
-      dx > reach.tetherAhead + 3 ||
+      dx > (tether.extended ? snatch.ahead : reach.tetherAhead) + 3 ||
       dx < -30 ||
       gap > reach.tetherBreak
     )
       return release()
+    if (tether.extended) {
+      if (dx > reach.tetherAhead) return
+      tether.extended = false
+    }
     // Armored transports ram the player every 2 s while hooked, LIMITS members every 1.5 s.
     if (car.kind === 'armored' || car.gang) {
       car.ram -= dt
@@ -2510,7 +2595,11 @@ export function createRun(
       }
     }
     if (car.cash > 0) return
-    // Emptied.
+    finishDrain(car)
+    release()
+  }
+
+  function finishDrain(car: Vehicle) {
     if (car.role === 'gold') completeJob('gold')
     chain(1)
     gainNitro(0.5 * chargePerCell, '吸い切り')
@@ -2532,15 +2621,48 @@ export function createRun(
       if (car.role === 'gold') fling(car, 'case', 2)
       chatter('civEmpty', car)
     }
-    release()
   }
 
   // --- scripted stretches --------------------------------------------------------
+
+  // Space practice cars relative to the last pass so the third is reachable
+  // inside the five-second window even after a slow start.
+  function snatchPractice(event: (typeof events)[number]) {
+    view.hint = null
+    if (view.s >= event.end) practicing = false
+    if (!practicing || view.phase !== 'race') return
+    if (view.s > 60) chatter('tutorial')
+    if (practice && (!practice.active || practice.s < view.s)) practice = undefined
+    if (!practice && event.state < 3) {
+      const lane = laneOf(view.x)
+      const next = lane < course.lanes / 2 ? lane + 1 : lane - 1
+      const last = event.state === 2
+      const car = spawn(event.state === 1 ? 'limo' : 'sedan', view.s + (last ? 125 : 175), next, 'tutorial', 24)
+      if (car) {
+        car.paint = 'tutorial'
+        car.cash = car.full = last ? 40 : car.cash * 2
+        car.scan = 1
+        practice = car
+        event.state++
+      }
+    }
+    if (!practice) {
+      practicing = false
+      return
+    }
+    if (event.state === 1) view.hint = '光る車の横をかすめて抜け！'
+    else if (event.state === 2) view.hint = 'アクセル全開！ テザーを打って追い抜け！'
+    else view.hint = record.rush ? 'ニトロで300 km/h！ 次のテザーで2台分を奪え！' : 'テザーで奪え！ 5秒以内に次の車で300 km/hを狙え！'
+  }
 
   function scripted(dt: number) {
     for (const event of events) {
       const { kind, start, end } = event
       if (kind === 'tutorial') {
+        if (snatchEnabled(view)) {
+          snatchPractice(event)
+          continue
+        }
         // Practice marks at s 150, 550 and 1000, in the lane beside the player.
         const marks = [150, 550, 1000]
         if (event.state < marks.length && view.s >= marks[event.state] - 330 && view.s < end) {
@@ -3797,6 +3919,7 @@ export function createRun(
     view.cut = null
     intros.length = 0
     if (run.ended >= 0) return
+    stopRush()
     // A job already cleared in this tick takes precedence over a subsequent crash or arrest.
     if (!completed && (reason === 'wrecked' || reason === 'busted')) resolveGroupJob()
     if (completed) reason = 'job'
@@ -4168,6 +4291,11 @@ export function createRun(
       if (cut.age >= cut.length) view.cut = null
     }
     run.t += dt
+    tetherCooldown = Math.max(0, tetherCooldown - dt)
+    if (record.last) {
+      record.last.age += dt
+      if (record.last.age > snatch.window + 1e-6) stopRush()
+    }
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()
     ageReadouts(view, dt)

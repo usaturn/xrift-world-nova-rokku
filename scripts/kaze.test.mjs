@@ -328,6 +328,163 @@ function hookConvoy() {
   return { run, truck, guards }
 }
 
+// Use real lock, action, movement and collision ticks on a straight stretch.
+function snatchRun(options = {}, mode) {
+  const run = launch({ ...options, from: 8400 }, mode)
+  for (const car of run.cars) car.active = false
+  Object.assign(run.view, { speed: 86, heat: 5, combo: 10, comboTime: 4 })
+  return run
+}
+
+function aheadOf(run, slot, distance, kind = 'armored', gap = 1.2) {
+  const car = run.cars[slot]
+  const lane = 2
+  const x = course.laneX(lane)
+  Object.assign(car, carSize[kind], {
+    active: true, role: 'traffic', kind, s: run.view.s + distance, dx: distance,
+    x, lane, goal: lane, speed: 24, desired: 24, cash: 40, full: 40, scan: 1, restless: 10,
+  })
+  run.view.x = x - (car.width + carSize.player.width) / 2 - gap
+  return car
+}
+
+function passHooked(run, car) {
+  assert.equal(run.view.action, 'tether')
+  run.action()
+  assert.equal(run.view.tether?.car, car.id)
+  for (let i = 0; car.s > run.view.s && i < 40; i++) tick(run)
+  assert.ok(car.s <= run.view.s)
+}
+
+test('a solo 300 pass starts RUSH, the next 300 pass empties both transports and settles the job once', () => {
+  const run = snatchRun(order('convoy'))
+  const { view } = run
+  const first = aheadOf(run, 0, 49)
+  tick(run)
+  run.action()
+  tick(run, 4)
+  assert.ok(view.tether && first.s - view.s > 30)
+  assert.equal(first.cash, first.full)
+  for (let i = 0; i < 30 && first.s > view.s; i++) tick(run)
+  assert.ok(first.cash > 0 && first.cash < first.full / 2)
+  assert.equal(view.snatch.counts.overdrive, 1)
+  const atPass = first.cash
+  // Continue draining and then let it leave the traffic pool before the second pass.
+  tick(run, 32)
+  assert.ok(!first.active && first.cash < atPass && first.cash > 0)
+  const second = aheadOf(run, 1, 10)
+  view.speed = 86
+  tick(run)
+  passHooked(run, second)
+  assert.equal(first.cash + second.cash, 0)
+  assert.equal(view.snatch.counts.kaze, 1)
+  assert.equal(view.stats.jackpots, 2)
+  const haul = (first.full + second.full + 2 * tuning.jackpot) * view.multiplier
+  assert.equal(view.cash, haul + 2)
+  assertJobClear(run, 'convoy')
+})
+
+test('a quick handoff keeps only the last pair, side impact preserves the speed reached on this hook', () => {
+  const run = snatchRun()
+  const { view } = run
+  view.speed = 70
+  const first = aheadOf(run, 0, 5)
+  tick(run)
+  passHooked(run, first)
+  const second = aheadOf(run, 1, 12, 'armored', 0.9)
+  tick(run)
+  assert.notEqual(view.action, 'tether')
+  tick(run)
+  passHooked(run, second)
+  assert.ok(first.cash > second.cash && second.cash > 0)
+  const remaining = first.cash
+  tick(run, 2) // Clear the second bumper before moving inward.
+  const third = aheadOf(run, 2, 15, 'armored', -0.1)
+  view.speed = 86
+  tick(run, 2)
+  passHooked(run, third)
+  assert.ok(view.damage > 0 && view.speed * 3.6 < 300)
+  assert.equal(first.cash, remaining)
+  assert.equal(second.cash + third.cash, 0)
+  assert.equal(view.snatch.best, 3)
+  assert.equal(view.snatch.counts.kaze, 1)
+  assert.ok(view.snatch.total > view.snatch.largest)
+})
+
+test('expiry or rear-ending a car prevents a later 300 pass from claiming the previous balance', () => {
+  for (const crash of [false, true]) {
+    const run = snatchRun()
+    run.view.heat = 0
+    const first = aheadOf(run, 0, 5)
+    tick(run)
+    passHooked(run, first)
+    if (crash) {
+      const obstacle = aheadOf(run, 1, 7)
+      obstacle.x = run.view.x
+      tick(run)
+      obstacle.active = false
+      assert.ok(run.view.damage > 0)
+    }
+    tick(run, crash ? 12 : 101)
+    const next = aheadOf(run, 2, 7)
+    run.view.speed = 86
+    tick(run)
+    passHooked(run, next)
+    assert.ok(next.cash > 0)
+    assert.equal(run.view.snatch.best, 1)
+  }
+})
+
+test('nitro can still reach 300 after damage, star modes keep their old damage penalty and hook range', () => {
+  for (const mode of [undefined, 'judgment']) {
+    const run = snatchRun({}, mode)
+    Object.assign(run.view, { damage: 0.5, speed: 60 })
+    tick(run, 20, { ...input, nitro: true })
+    aheadOf(run, 0, 46)
+    tick(run)
+    assert.equal(run.view.speed * 3.6 >= 300, !mode)
+    assert.equal(run.view.action === 'tether', !mode)
+  }
+})
+
+test('the practice pair can be cleared with full throttle and one nitro tap before the last hook', () => {
+  const run = launch()
+  const { view } = run
+  const first = run.cars.find(car => car.active && car.role === 'tutorial').rank
+  let boosted = false
+  for (let i = 0; i < 500 && view.snatch.best < 2; i++) {
+    if (view.snatch.last?.age >= 0.35 && !boosted) {
+      run.action()
+      boosted = view.boosting
+      assert.ok(boosted)
+    }
+    const target = run.cars[view.target]
+    if (target?.role === 'tutorial' && target.s - view.s < 35 && view.action === 'tether' && target.rank !== first) run.action()
+    tick(run)
+  }
+  assert.equal(view.snatch.counts.kaze, 1)
+})
+
+test('repassing a vehicle after RUSH expires cannot trigger another high-speed payout', () => {
+  const run = snatchRun()
+  const { view } = run
+  view.speed = 70
+  view.heat = 0
+  const truck = aheadOf(run, 0, 6)
+  tick(run)
+  passHooked(run, truck)
+  for (let i = 0; i < 104; i++) {
+    truck.s = view.s + 60
+    tick(run)
+  }
+  const cash = truck.cash
+  truck.s = view.s + 6
+  tick(run)
+  passHooked(run, truck)
+  assert.equal(truck.cash, cash)
+  assert.equal(view.snatch.rush, 0)
+})
+
 test('the gap follows the leading escort even with a Hound farther ahead', () => {
   const { run: { view }, guards } = hookConvoy()
   const [rear, front] = guards.sort((a, b) => a.s - b.s)
