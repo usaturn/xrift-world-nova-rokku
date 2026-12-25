@@ -1136,10 +1136,10 @@ const actionText = { tether: 'テザー', jam: 'ジャミング', nitro: 'オー
 const touchControls = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
 /** The input follows the device even in a tall desktop window. */
-export function actionButton(vr: boolean, nitro = false) {
+export function actionButton(vr: boolean, nitro = false, keyLock?: RunView['keyLock']) {
   if (vr) return nitro ? 'B ボタン' : 'トリガー'
   if (touchControls()) return 'インタラクト'
-  return nitro ? 'Shift/Ctrl' : '左クリック'
+  return nitro ? (keyLock === 'locked' ? 'Shift/Ctrl' : 'Shift') : '左クリック'
 }
 
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
@@ -1152,7 +1152,7 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   if (action === 'none') return
   const nitro = action === 'nitro'
   const vr = kind === 'dash'
-  const button = actionButton(vr, nitro)
+  const button = actionButton(vr, nitro, view.keyLock)
   const ready = action === 'tether' || action === 'jam'
   const target = action === 'tether' ? view.cars[view.target] : undefined
   const band = target && scanned(view, target) && target.s > view.s ? targetBand(view, sideGap(view, target)) : undefined
@@ -1564,6 +1564,16 @@ const pcExitKeys = 'SPACE / BACKSPACE'
 function quitNote(c: Pen, x: number, y: number, kind: Layout, align: CanvasTextAlign = 'left') {
   const note = kind === 'pc' ? `P 一時停止 ／ ${pcExitKeys} で中断（手持ち半分）` : 'ジャンプで降車＝中断（手持ち半分）'
   write(c, note, x, y, 13, '#dff6ff99', align)
+}
+
+function keyLockNote(c: Pen, { kind, w, h }: Box, view: RunView) {
+  if (kind !== 'pc' && !(kind === 'portrait' && !touchControls())) return
+  const locked = view.keyLock === 'locked'
+  const note = locked ? 'Ctrl+W 保護中　Esc で全画面解除'
+    : view.keyLock === 'available' ? 'ニトロは Shift 推奨　F で全画面にして Ctrl+W を保護'
+    : 'Ctrl+W は保護されていません　ニトロは Shift 推奨'
+  const width = kind === 'portrait' ? w - 48 : w / 2 - 260
+  shine(c, note, w - 24, h - 18, 18, locked ? green : amber, 'right', width, 0)
 }
 
 /** The car stereo stays visible in the tunnel, independently of the AR signal. */
@@ -2567,6 +2577,7 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
     if (!paused) paintBoard(c, B, view, course, memo, t)
   } else paintScreen(c, B, view, course, memo, t)
   if (!paused && !cutting) {
+    if (view.phase === 'countdown' || view.phase === 'race') keyLockNote(c, B, view)
     const hit = view.popups.find(p => p.kind === 'guardHit' && p.age < guardFlashTime)
     if (hit) guardFlash(c, B, hit.age)
   }

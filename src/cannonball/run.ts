@@ -405,8 +405,8 @@ const zones: Record<SectionId, Zone> = {
   airport: { density: 24, pace: 0.9, mix: mix(1, 3, 2, 4, 1, 0), patrol: 1, army: true, late: true, rush: false, skins: { bus: 0.5, mtruck: 0.2 }, barricade: 'jeep' },
 }
 
-// Few trucks and no armed transports or escort cars inside the border.
-const cityTraffic: Zone = { ...zones.trunk, density: 5, mix: mix(2, 3, 8, 1, 0, 0), patrol: 0, skins: {} }
+// At full throttle the player closes 100 m on a limo in about 2.5 s, inside the 4 s combo window.
+const cityTraffic: Zone = { ...zones.trunk, density: 10, mix: mix(2, 3, 8, 1, 0, 0), patrol: 0, skins: {} }
 
 export function heatName(view: RunView, level: number) {
   return view.setup?.style === 'fessler' && inCity(view.s) ? '公国警戒' : heatNames[level]
@@ -1295,10 +1295,12 @@ export function createRun(
   function fill(from: number) {
     // Traffic already on the road, leaving the start clear.
     const spacing = 1000 / density(from + 100)
+    // In Fessler, keep the first cars at least 90 m apart and the last one in range even from 160 m before the gate.
+    const jitter = spacing * (cityActive ? 0.1 : 0.5)
     for (let s = Math.max(from + 60, 50); s < from + tuning.spawnAhead[0]; s += spacing) {
       const lane = trafficLane()
       if (!free(s, course.laneX(lane), 20) || blockedAt(s)) continue
-      addTraffic(s + random() * spacing * 0.5, lane)
+      addTraffic(s + random() * jitter, lane)
     }
   }
 

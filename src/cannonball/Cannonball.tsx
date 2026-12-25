@@ -45,7 +45,7 @@ import { FesslerLinks } from './FesslerLinks'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
-import { createDriveKeys } from './secondaryInput'
+import { createDriveKeys, watchDriveLock } from './secondaryInput'
 import { Traffic } from './Traffic'
 import { EncounterIntro } from './EncounterIntro'
 import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
@@ -276,10 +276,43 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
     holdSound()
   }, [run, holdSound])
   const driveKeys = useMemo(() => createDriveKeys(pcClick), [pcClick])
+  useEffect(() => {
+    if (!seated || !finePointer) return
+    const start = () => watchDriveLock(gl.domElement, run.view)
+    let stop = pcClick() ? start() : undefined
+    const enterVR = () => {
+      stop?.()
+      stop = undefined
+    }
+    const leaveVR = () => { stop = start() }
+    gl.xr.addEventListener('sessionstart', enterVR)
+    gl.xr.addEventListener('sessionend', leaveVR)
+    return () => {
+      gl.xr.removeEventListener('sessionstart', enterVR)
+      gl.xr.removeEventListener('sessionend', leaveVR)
+      stop?.()
+    }
+  }, [seated, finePointer, pcClick, gl, run])
+  const fullscreen = useCallback(async () => {
+    if (!pcClick() || run.view.keyLock !== 'available') return
+    try {
+      await document.documentElement.requestFullscreen()
+    } catch {
+      run.say('warning', '全画面に切り替えられません', 'ニトロは Shift 推奨')
+    }
+  }, [pcClick, run])
   // XRift can handle Space first and stand the player up. Both onLeave and a direct Space press call leave().
   useGameKeys(useMemo(
-    () => (seated ? { KeyP: togglePause, Space: leave, Backspace: leave, held: driveKeys } : null),
-    [seated, togglePause, leave, driveKeys],
+    () => seated ? {
+      KeyP: togglePause,
+      KeyF: fullscreen,
+      Space: leave,
+      Backspace: leave,
+      held: driveKeys,
+      // Keep print and find out of a protected run without making Ctrl+Space/Backspace quit.
+      withCtrl: code => run.view.keyLock === 'locked' && (code === 'KeyP' || code === 'KeyF'),
+    } : null,
+    [seated, togglePause, fullscreen, leave, driveKeys, run],
   ))
   // Leaving the tab pauses the run.
   useEffect(() => {
@@ -399,9 +432,10 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       emptySeat.current = getOccupantId(seatId) === null ? emptySeat.current + delta : 0
       if (emptySeat.current > 1) end(view.result?.earned ?? 0)
     }
+    const nitroHint = view.keyLock === 'locked' ? 'ニトロは Shift/Ctrl' : 'ニトロは Shift 推奨'
     const next = run.paused
       ? '再開'
-      : { tether: 'テザー', jam: view.chase ? 'EMP' : 'ジャミング', nitro: view.chase ? 'オーバーブースト' : pcClick() ? 'ニトロは Shift/Ctrl' : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
+      : { tether: 'テザー', jam: view.chase ? 'EMP' : 'ジャミング', nitro: view.chase ? 'オーバーブースト' : pcClick() ? nitroHint : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 
