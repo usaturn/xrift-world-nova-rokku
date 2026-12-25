@@ -409,6 +409,9 @@ export type Popup = {
 }
 
 export type Tether = {
+  /** May switch to the next target while this tether keeps draining. */
+  relay?: boolean
+  extended?: boolean
   car: number
   /** Seconds since it hooked, and how long it may last */
   time: number
@@ -489,6 +492,7 @@ export type RunStats = {
 }
 
 export interface RunView {
+  snatch?: ReturnType<typeof import('./snatch').snatchRecord>
   /** Access permission and the driver's pending turn at either Fessler junction. */
   gateUnlocked: boolean
   turnRight: boolean
