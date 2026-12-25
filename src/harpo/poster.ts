@@ -11,11 +11,14 @@ import { coins } from './wallet'
 import { menuTitles, paintSelector, type posterLayout, type Picture, type Rect } from './howto'
 import { shop, type Theme } from './theme'
 
-function modeLine(game: Game, mode: StarMode) {
+function modeLine(game: Game, mode: StarMode, setup: Setup) {
   if (!mode) return game.instructions
   if (mode === 'invincible')
     return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
-  if (isCannonballMode(mode)) return cannonballModeInfo[mode].name + ': ' + cannonballModeInfo[mode].line
+  if (isCannonballMode(mode)) {
+    const info = cannonballModeInfo[mode]
+    return info.name + '　' + (setup.style === 'normal' && info.snatchLine ? info.snatchLine : info.line)
+  }
   return specialHint(mode) + ' が発動'
 }
 
@@ -278,7 +281,7 @@ export function paintPoster(
     text(c, '？遊び方', 0, -h * 0.1, h * (portrait ? 0.4 : 0.36), shop.amber, w - 26, true)
     text(c, 'ルール・操作', 0, h * 0.26, h * 0.2, shop.bulb, w - 26, true)
   })
-  text(c, previewLabel ?? modeLine(game, mode), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2,
+  text(c, previewLabel ?? modeLine(game, mode, setup), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2,
     portrait ? 28 : 34, previewLabel ? gold : theme.text, L.line.w, true)
   board(c, rows, L.history, portrait ? 3 : 4, theme)
   return c.canvas
