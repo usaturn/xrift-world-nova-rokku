@@ -1,8 +1,53 @@
 import type { SeatControlInput } from '@xrift/world-components'
 import type { Controls } from './run'
+import type { RunView } from './types'
 
 const boostKeys = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight']
-const directions = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+const wasd = ['KeyW', 'KeyS', 'KeyA', 'KeyD']
+const directions = [...wasd, 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+
+type KeyboardLock = { lock(codes: string[]): Promise<void>; unlock(): void }
+
+/** Browsers can close the tab before Ctrl+W reaches keydown. Reserve only WASD
+ * while the game is in API fullscreen, including when boarding in fullscreen. */
+export function watchDriveLock(canvas: HTMLCanvasElement, view: Pick<RunView, 'keyLock'>) {
+  const doc = canvas.ownerDocument
+  const host = doc.defaultView?.navigator as (Navigator & { keyboard?: KeyboardLock }) | undefined
+  const keyboard = host?.keyboard
+  if (!keyboard?.lock || !keyboard.unlock) return
+
+  let request: Promise<void> | undefined
+  const release = () => {
+    if (request) keyboard.unlock()
+    request = undefined
+    view.keyLock = undefined
+  }
+  const update = async () => {
+    if (!doc.fullscreenElement?.contains(canvas)) {
+      release()
+      if (!doc.fullscreenElement && doc.fullscreenEnabled) view.keyLock = 'available'
+      return
+    }
+    if (request) return
+    view.keyLock = undefined
+    // Ignore delayed results after leaving fullscreen or the seat.
+    let attempt: Promise<void> | undefined
+    try {
+      attempt = keyboard.lock(wasd)
+      request = attempt
+      await attempt
+      if (request === attempt) view.keyLock = 'locked'
+    } catch {
+      if (request === attempt) request = undefined
+    }
+  }
+  doc.addEventListener('fullscreenchange', update)
+  update()
+  return () => {
+    doc.removeEventListener('fullscreenchange', update)
+    release()
+  }
+}
 
 /** The seat maps Shift to secondary, but never Ctrl. DevEnvironment also ignores releases
  * while Ctrl is down, so it can leave both Shift and steering stuck after a boost. */

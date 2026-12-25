@@ -1,10 +1,11 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 
 /** KeyboardEvent.code values the active game can handle on PC. */
-const claimable = ['KeyP', 'Space', 'Backspace'] as const
+const claimable = ['KeyP', 'KeyF', 'Space', 'Backspace'] as const
 export type GameKey = (typeof claimable)[number]
 /** What each claimed key does. Keys left out stay with the platform (Space jumps or stands up from a seat) */
 export type GameKeys = Partial<Record<GameKey, () => void>> & {
+  withCtrl?: (code: GameKey) => boolean
   held?: { down(event: KeyboardEvent): void; up(code: string): void; clear(): void }
 }
 
@@ -29,7 +30,7 @@ export function PauseKey({ children }: { children: ReactNode }) {
       )
         return
       table.held?.down(event)
-      if (event.ctrlKey || !isClaimable(event.code)) return
+      if (!isClaimable(event.code) || (event.ctrlKey && !table.withCtrl?.(event.code))) return
       const handler = table[event.code]
       if (!handler) return
       event.preventDefault()

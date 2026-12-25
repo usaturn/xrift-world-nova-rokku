@@ -15,7 +15,7 @@ test.after(() => vite.close())
 const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
 const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
 const { radioVoice, jobVoice } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
-const { createDriveKeys } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
+const { createDriveKeys, watchDriveLock } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
@@ -93,6 +93,67 @@ test('steering still works under Ctrl and clearing held keys hands control back 
   const seat = { forward: 0.5, right: 0, buttons: { secondary: false } }
   keys.apply(controls, seat)
   assert.ok(!controls.nitro && !controls.right && controls.forward === seat.forward)
+})
+
+test('a fullscreen keyboard lock reserves Ctrl+W for driving and releases it on exit or dismount', async () => {
+  const doc = new EventTarget()
+  const canvas = { ownerDocument: doc }
+  const view = {}
+  let captured = new Set()
+  const keyboard = {
+    async lock(codes) { captured = new Set(codes) },
+    unlock() { captured.clear() },
+  }
+  doc.defaultView = { navigator: { keyboard } }
+  const fullscreen = async active => {
+    doc.fullscreenElement = active ? { contains: node => node === canvas } : null
+    doc.dispatchEvent(new Event('fullscreenchange'))
+    await Promise.resolve()
+  }
+  const stop = watchDriveLock(canvas, view)
+  assert.ok(!captured.size)
+  await fullscreen(true)
+  assert.ok(captured.has('KeyW') && !captured.has('Escape'))
+  assert.equal(view.keyLock, 'locked')
+
+  const keys = createDriveKeys(() => true)
+  const controls = { ...input, forward: 0 }
+  keys.down({ code: 'ControlLeft', ctrlKey: true })
+  const forward = Object.assign(new Event('keydown', { cancelable: true }), { code: 'KeyW', ctrlKey: true })
+  keys.down(forward)
+  keys.apply(controls)
+  assert.ok(forward.defaultPrevented && controls.forward > 0 && controls.nitro)
+  await fullscreen(false)
+  assert.ok(!captured.size)
+  stop()
+
+  await fullscreen(true)
+  assert.ok(!captured.size)
+  const dismount = watchDriveLock(canvas, view)
+  await Promise.resolve()
+  assert.ok(captured.has('KeyW'))
+  dismount()
+  assert.ok(!captured.size)
+})
+
+test('a refused or obsolete lock never advertises Ctrl protection', async () => {
+  const doc = new EventTarget()
+  const canvas = { ownerDocument: doc }
+  const view = {}
+  const pending = Promise.withResolvers()
+  const keyboard = { lock: () => pending.promise, unlock() {} }
+  doc.defaultView = { navigator: { keyboard } }
+  doc.fullscreenElement = { contains: node => node === canvas }
+  const stop = watchDriveLock(canvas, view)
+  stop()
+  pending.resolve()
+  await pending.promise
+  assert.notEqual(view.keyLock, 'locked')
+  keyboard.lock = async () => { throw new Error('Denied') }
+  const leave = watchDriveLock(canvas, view)
+  await Promise.resolve()
+  assert.notEqual(view.keyLock, 'locked')
+  leave()
 })
 
 test('the collection reveals usable rewards even when skipping ranks or bringing stale settings', () => {
@@ -1350,6 +1411,24 @@ test('a border shot can be dodged, halves a fresh body without braking or breaki
     tick(run)
   }
   assert.equal(hit.result?.reason, 'wrecked')
+})
+
+test('at full throttle most Fessler skims can extend a combo without nitro', () => {
+  // The fixed roll puts traffic in the outer lane next to us. Ignore the guard's
+  // shots and start counting in the next district, past the initial cars.
+  const run = launch({ previewStyle: 'fessler', from: waypoints[1].s }, 'invincible')
+  const { view } = run
+  view.speed = tuning.full
+  let chained = 0, singles = 0
+  for (let i = 0; i < 1200 && view.s < leave; i++) {
+    const before = view.stats.skims
+    tick(run)
+    if (view.s < waypoints[2].s || view.stats.skims === before) continue
+    if (view.combo > 1) chained++
+    else singles++
+  }
+  assert.ok(view.s >= leave)
+  assert.ok(chained > singles, `${chained} skims extended a combo, ${singles} started one`)
 })
 
 test('city traffic is lighter and the city multiplier applies to tethers and skims only inside Fessler', () => {

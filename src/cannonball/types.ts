@@ -493,6 +493,8 @@ export type RunStats = {
 }
 
 export interface RunView {
+  /** PC only. Only a successful Keyboard Lock request makes Ctrl+W safe to advertise. */
+  keyLock?: 'available' | 'locked'
   snatch?: ReturnType<typeof import('./snatch').snatchRecord>
   /** Access permission and the driver's pending turn at either Fessler junction. */
   gateUnlocked: boolean
