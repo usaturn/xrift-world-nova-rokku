@@ -4,6 +4,7 @@ import {
   tiers as snatchTiers, type SnatchTier,
 } from './snatch'
 import { achievedAtGoal, comboTarget, jobs, type Job } from './jobs'
+import { radioVoice } from './dialogue'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
 // course.ts). One RunView is mutated in place every tick and read by the HUD, the AR tags, the renderers and the sound.
@@ -991,7 +992,10 @@ export function createRun(
     let index = Math.floor(random() * lines.length)
     if (lines.length > 1 && index === picked.get(key)) index = (index + 1) % lines.length
     picked.set(key, index)
-    const line: Waiting = { who, text: lines[index], side: chat.who.side, age: 0, urgent: !!chat.urgent, low, at: run.t }
+    const line: Waiting = {
+      who, text: lines[index], side: chat.who.side, age: 0, urgent: !!chat.urgent, low, at: run.t,
+      voice: car ? undefined : radioVoice(key, index, duel),
+    }
     if (chat.urgent) air(line)
     else {
       const traffic = feedQueue.findIndex((w) => w.low)
@@ -1009,7 +1013,7 @@ export function createRun(
 
   /** Puts a line on the air: the newest of view.feed (at most tuning.feed.max) and view.radio */
   function air(line: Waiting) {
-    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0, urgent: line.urgent }
+    const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0, urgent: line.urgent, voice: line.voice }
     view.feed.push(shown)
     while (view.feed.length > tuning.feed.max) view.feed.shift()
     view.radio = shown
@@ -1584,10 +1588,14 @@ export function createRun(
   }
 
   function junctions(previous: number, right: number) {
-    const entering = !course.fessler && previous < forkS && view.s >= entryCue
+    // Give the four-second directions time to finish. Steering still belongs to the DAK until entryCue.
+    const beforeFork = !course.fessler && previous < forkS
+    if (beforeFork && view.s >= forkS - Math.max(310, 4.8 * view.speed)) {
+      chatter(gateUnlocked ? 'gateFork' : 'gateClosed')
+    }
+    const entering = beforeFork && view.s >= entryCue
     const leaving = course.fessler && previous < turnS && view.s >= exitCue
     if (entering || leaving) {
-      if (entering) chatter(gateUnlocked ? 'gateFork' : 'gateClosed')
       // A short steering input also works on a touch stick. Left cancels the pending turn.
       if (gateUnlocked && Math.abs(right) > 0.3) view.turnRight = right > 0
     }
@@ -2710,7 +2718,7 @@ export function createRun(
       } else if (kind === 'fortress') {
         const inside = view.s >= start && view.s <= end
         view.signal = approach(view.signal, inside ? 0 : 1, dt / (inside ? 0.3 : 0.6))
-        if (view.s > start - 250 && view.s < start) {
+        if (view.s > start - Math.max(250, 3.5 * view.speed) && view.s < start) {
           chatter('tunnel')
           if (view.heat >= 1) chatter('reiTunnel')
         }

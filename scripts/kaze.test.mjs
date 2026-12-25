@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { statSync } from 'node:fs'
 import test from 'node:test'
 import { createCanvas } from '@napi-rs/canvas'
 import { createServer } from 'vite'
@@ -13,6 +14,7 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 test.after(() => vite.close())
 const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
 const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
+const { radioVoice, jobVoice } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
@@ -744,6 +746,41 @@ function challenge(mode, job) {
   watchIntros(run)
   return { run, unit }
 }
+
+test('every recorded radio variant and job reply resolves to a nonempty audio file', () => {
+  const ids = new Set(jobIds.map(jobVoice).filter(Boolean))
+  for (const [key, chat] of Object.entries(chats)) {
+    for (const duel of [false, true]) {
+      for (const index of chat.lines.keys()) {
+        const id = radioVoice(key, index, duel)
+        if (id) ids.add(id)
+      }
+    }
+  }
+  for (const id of ids) {
+    const file = statSync(`public/cannonball/voices/${id}.mp3`)
+    assert.ok(file.isFile() && file.size > 0, id)
+  }
+})
+
+test('simultaneous handover calls keep their own voices and each pilot answers a jam', () => {
+  const pilots = new Set()
+  for (const { run, unit } of [pursuit(), challenge()]) {
+    const { view } = run
+    const duel = unit.jet.narukami
+    const calls = view.feed.filter(line => line.urgent && line.age === 0)
+    assert.ok(calls.length > 1 && calls[0].side === 'hound')
+    assert.ok(calls.slice(0, -1).some(line => line.voice))
+    Object.assign(view, { target: -1, nitro: 1 })
+    Object.assign(unit, { s: view.s - 6, x: view.x, threat: 0.5 })
+    run.action()
+    const reply = view.feed.at(-1)
+    assert.ok(reply.voice && unit.jammed > 0)
+    assert.equal(reply.voice, radioVoice('tumblerJammed', 0, duel))
+    pilots.add(reply.voice)
+  }
+  assert.equal(pilots.size, 2)
+})
 
 test('the handover keeps transports, removes their escorts and releases only departed tether targets', () => {
   for (const keep of [false, true]) {

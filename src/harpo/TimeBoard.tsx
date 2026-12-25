@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
+import { useJobVoice } from '../cannonball/audio'
 import { jobIds } from '../cannonball/jobs'
 import type { Career } from '../cannonball/useCareer'
 import { metre, posterSize, type MenuPage } from './howto'
 import { paintMenu } from './menu'
 import { Hotspot } from './Hotspot'
 
-type Props = { page: MenuPage; portrait: boolean; career: Career; close: () => void }
+type Props = { page: MenuPage; portrait: boolean; career: Career; sound: boolean; close: () => void }
 
-export function TimeBoard({ page, portrait, career, close }: Props) {
+export function TimeBoard({ page, portrait, career, sound, close }: Props) {
   const { setup, configure, profile, board, status, unread } = career
   const [job, chooseJob] = useState(setup.job ?? jobIds[0])
   const [index, select] = useState(0)
+  useJobVoice(sound, page === 'orders' && profile.jobs.includes(job) ? job : undefined)
   const { texture, buttons } = useMemo(() => {
     const { canvas, buttons } = paintMenu({
       page, portrait, setup, configure, profile, board, status, unread, job, chooseJob, index, select, close,

@@ -367,7 +367,7 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
         </mesh>
         <Bulbs points={pillar} color={leds} size={ledSize} />
         {menu && layout.menu ? (
-          <TimeBoard page={menu} portrait={portrait} career={career} close={closeMenu} />
+          <TimeBoard page={menu} portrait={portrait} career={career} sound={sound} close={closeMenu} />
         ) : <group>
           {shown === null && kaze && (
             <Hotspot id="harpo-start" rect={layout.start} label={(previewLabel ?? game.title) + ' を開始'} act={begin} />

@@ -660,6 +660,67 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
 })
 
+test('Cannonball plays aired messages once, resumes mid-line and drops late radio at the tunnel and finish', async () => {
+  const { createDialogue } = await import('../src/cannonball/dialogue.ts')
+  const starts = []
+  const ctx = {
+    state: 'running', currentTime: 0,
+    createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
+    createBufferSource: () => ({
+      connect() {}, disconnect() {},
+      start(at, offset) { starts.push({ source: this, at, offset }) },
+      stop() { this.stopped = true },
+    }),
+  }
+  const loading = new Map()
+  const dialogue = createDialogue(ctx, {}, { setTargetAtTime() {} }, file => {
+    const { promise, resolve } = Promise.withResolvers()
+    loading.set(file, () => resolve({ file, duration: 4 }))
+    return promise
+  })
+  const view = { feed: [{ voice: 'order', age: 0, urgent: true }, { age: 0, urgent: true }] }
+  const tick = (tunnel = false) => dialogue.update(view, tunnel, view.result ? 0 : -1)
+  tick()
+  dialogue.hold(true)
+  loading.get('voices/order.mp3')()
+  await Promise.resolve()
+  tick()
+  assert.equal(starts.length, 0)
+  dialogue.hold(false)
+  tick()
+  tick()
+  assert.equal(starts.length, 1)
+  ctx.currentTime += 0.75
+  dialogue.hold(true)
+  assert.ok(starts[0].source.stopped)
+  ctx.currentTime += 10
+  dialogue.hold(false)
+  assert.equal(starts[1].offset, 0.75)
+  assert.equal(starts[1].source.buffer, starts[0].source.buffer)
+  view.feed.push({ voice: 'traffic', age: 0 })
+  tick()
+  tick(true)
+  assert.ok(starts[1].source.stopped)
+  loading.get('voices/traffic.mp3')()
+  await Promise.resolve()
+  tick()
+  assert.equal(starts.length, 2)
+
+  view.feed.push({ voice: 'finish', age: 0, urgent: true })
+  view.result = { reason: 'goal', ending: 'true' }
+  tick()
+  for (const resolve of loading.values()) resolve()
+  await Promise.resolve()
+  tick()
+  assert.equal(starts.length, 3)
+  const ending = starts.at(-1).source
+  assert.ok(readFileSync('public/cannonball/' + ending.buffer.file).length)
+  ending.onended()
+  tick()
+  assert.equal(starts.length, 3)
+  dialogue.dispose()
+})
+
 test('Cannonball advances each encounter once and holds the tunnel chorus until the exit', async (t) => {
   const vite = await worldServer()
   t.after(() => vite.close())
