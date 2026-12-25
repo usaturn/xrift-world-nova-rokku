@@ -45,7 +45,7 @@ import { FesslerLinks } from './FesslerLinks'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
 import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
-import { devShift } from './secondaryInput'
+import { createDriveKeys } from './secondaryInput'
 import { Traffic } from './Traffic'
 import { EncounterIntro } from './EncounterIntro'
 import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
@@ -146,7 +146,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   const seatId = 'cannonball-' + (localUser?.id ?? 'local')
   const [seated, setSeated] = useState(false)
   const [hint, setHint] = useState('ニトロ')
-  // A PC (a fine pointer, as the HUD's screenLayout tells it, and not in VR) fires nitro with Shift only: its click
+  // A PC (a fine pointer, as the HUD's screenLayout tells it, and not in VR) fires nitro with Shift or Ctrl. A click
   // tethers, jams, resumes and skips, but never falls back to nitro. Phones (インタラクト) and VR (trigger) still do.
   const finePointer = useMemo(() => !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches), [])
   const pcClick = useCallback(() => finePointer && !gl.xr.isPresenting, [finePointer, gl])
@@ -275,8 +275,12 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
     run.togglePause()
     holdSound()
   }, [run, holdSound])
+  const driveKeys = useMemo(() => createDriveKeys(pcClick), [pcClick])
   // XRift can handle Space first and stand the player up. Both onLeave and a direct Space press call leave().
-  useGameKeys(useMemo(() => (seated ? { KeyP: togglePause, Space: leave, Backspace: leave } : null), [seated, togglePause, leave]))
+  useGameKeys(useMemo(
+    () => (seated ? { KeyP: togglePause, Space: leave, Backspace: leave, held: driveKeys } : null),
+    [seated, togglePause, leave, driveKeys],
+  ))
   // Leaving the tab pauses the run.
   useEffect(() => {
     const hidden = () => {
@@ -287,15 +291,12 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   }, [run, togglePause])
   const onControlInput = useCallback(
     (input: SeatControlInput, delta: number) => {
-      const c = controls.current
-      c.forward = input.forward
-      c.right = input.right
-      c.nitro = !!input.buttons?.secondary && (!devShift || !pcClick() || devShift.pressed())
+      driveKeys.apply(controls.current, input)
       lastInput.current = performance.now()
       // Move the car here, before the platform reads the seat for this frame, so the view never lags the car.
       step(delta)
     },
-    [pcClick, step],
+    [driveKeys, step],
   )
 
   // The course's sky and fog replace Rokku's while the run lasts; Rokku's values come back afterwards.
@@ -338,7 +339,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
     arLayer.value = view.signal * (1 - dark)
 
     if (performance.now() - lastInput.current > inputStale) {
-      if (devShift && pcClick() && !devShift.pressed()) controls.current.nitro = false
+      if (pcClick()) driveKeys.apply(controls.current)
       step(delta)
     }
     // The action and the dev hooks may pause or resume too: keep the sound in step.
@@ -400,7 +401,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
     }
     const next = run.paused
       ? '再開'
-      : { tether: 'テザー', jam: view.chase ? 'EMP' : 'ジャミング', nitro: view.chase ? 'オーバーブースト' : pcClick() ? 'ニトロは Shift' : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
+      : { tether: 'テザー', jam: view.chase ? 'EMP' : 'ジャミング', nitro: view.chase ? 'オーバーブースト' : pcClick() ? 'ニトロは Shift/Ctrl' : 'ニトロ', skip: controls.current.forward > 0.55 ? '再挑戦' : '店頭に戻る', none: '待機' }[view.action]
     if (next !== hint) setHint(next)
   })
 
