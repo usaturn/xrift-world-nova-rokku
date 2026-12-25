@@ -171,7 +171,7 @@ function pickup(car: Model, cargo: PropModel, finale: boolean) {
   const title = nameplate({
     unit: finale ? 'ミロワール   /   公国からの通信' : 'アフター・ピリオド   /   滑走路より',
     heading: finale ? 'TRUE END' : 'KAZE',
-    caption: finale ? '正門は開けておくわ。次は、夜明けの街を走りましょう。' : '雷より速い奴がいるとはな。今夜からお前が、カゼだ',
+    caption: finale ? '正門は開けておく。次は、夜明けの街を走ろう。' : '雷より速い奴がいるとはな。今夜からお前が、カゼだ',
     accent: '#ffb52c',
   }, true)
   const screen = new T.Mesh(quad, composite(target.texture, title))

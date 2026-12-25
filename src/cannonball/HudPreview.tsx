@@ -434,7 +434,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     once('rei', 22.4, () => say('“暴走課長”レイ', 'その走り、キャノンボールだな!', 'hound'))
     once('limitsComms', 24.5, () => say('LIMITS ヘッド', 'いい車だな。この道の主に挨拶しな', 'limits'))
     once('shinseiComms', 26, () => say('“スピードクィーン”キャサリン', 'のろまね。その車、私が止めてあげる', 'shinsei'))
-    once('otherComms', 27.5, () => say('“鉄壁の”ミロワール', '正門は閉じている。幹線道へ回りなさい', 'other'))
+    once('otherComms', 27.5, () => say('“鉄壁の”ミロワール', '正門は閉じている。幹線道へ回ってくれ', 'other'))
     if (e >= 21) {
       const police = view.cars.filter((c) => c.kind === 'police')
       const close = ending === 'busted' ? Math.min(1, (e - 21) / 9) : Math.max(0, Math.min(1, (e - 21) / 5) - Math.max(0, (e - 27) / 4))
