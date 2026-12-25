@@ -82,7 +82,7 @@ export const chats = {
   gateApproach: { who: tuner, lines: ['連絡路に入ったよ。トンネルを抜けたら正門！'], urgent: true, once: true },
   gateExit: { who: leon, lines: ['出口だ！　右に切って房総幹線道に戻るぞ'], urgent: true, once: true },
   gateOpen: { who: miroir, lines: ['はい、停車！　おや、喋る門は初めてかい？'], urgent: true, once: true },
-  guardLaunch: { who: guard, lines: ['正門突破を確認！　両翼、あの車を止めろ！'], urgent: true, once: true },
+  guardLaunch: { who: guard, lines: ['正門突破を確認！　女大公の名において停車せよ！'], urgent: true, once: true },
   guardAim: { who: tuner, lines: ['光の帯から横に抜けて！　一発で車体が半壊するよ'], once: true },
   guardLoot: { who: leon, lines: [`公国内はテザーもかすめ取りも${cityCopperMultiplier}倍だぞ！`], once: true },
   guardFire: { who: guard, lines: ['警告射撃を続行。市民の車両には当てるな', '両翼、隊形を維持。狙うのは突破車両だけだ'], cool: 25 },
