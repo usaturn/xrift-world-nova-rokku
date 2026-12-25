@@ -1,5 +1,8 @@
 import { newChase, canPulse, pursue } from './reverse'
-import { enabled as snatchEnabled, extraTake, rushReward, snatch, snatchRecord, speedMemory, type SnatchTier } from './snatch'
+import {
+  enabled as snatchEnabled, extraTake, fullTake, rushReward, scanned, snatch, snatchRecord, speedMemory,
+  tiers as snatchTiers, type SnatchTier,
+} from './snatch'
 import { achievedAtGoal, comboTarget, jobs, type Job } from './jobs'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
@@ -850,10 +853,10 @@ export function createRun(
   let lockAge = 0
   let lastTetherable = -Infinity
   let tetherCooldown = 0
-  const record = snatchRecord()
-  if (!mode && !chase && !duel) view.snatch = record
+  const record = snatchRecord(mode)
+  if (snatchEnabled(view)) view.snatch = record
   let previousSnatch: Vehicle | undefined
-  let speeds = speedMemory()
+  let speeds = speedMemory(mode)
   let at300 = false
   let drainCarry = 0
   let drainSound = 0
@@ -1133,7 +1136,7 @@ export function createRun(
   function spawn(kind: CarKind, s: number, lane: number, role: CarRole, speed?: number): Vehicle | null {
     // Applies to escorts and scripted vehicles as well as ordinary traffic.
     if (army === 'chasing' && kind !== 'armored') return null
-    // Keep just one slot reserved for the 5 s RUSH window. At 300 km/h it can
+    // Keep just one slot reserved for the RUSH window. At 300 km/h it can
     // be well behind the despawn line before the second vehicle is overtaken.
     const car = cars.find((c) => !c.active && !c.withdrawing && c !== previousSnatch)
     if (!car) return null
@@ -1964,7 +1967,7 @@ export function createRun(
   }
 
   function collectExtra(car: Vehicle, tier: SnatchTier) {
-    const take = extraTake(car.cash, tier)
+    const take = extraTake(car.cash, tier, mode)
     car.cash -= take
     car.hit = 0
     if (take > 0) payout(take, car.pay * risk(), 0, car.copperMultiplier)
@@ -1972,29 +1975,30 @@ export function createRun(
     if (car.cash === 0) finishDrain(car)
   }
 
-  function highSpeedPass(car: Vehicle, tier: SnatchTier, before: number) {
+  function highSpeedPass(car: Vehicle, tier: SnatchTier, gap: number, before: number) {
     const tether = view.tether!
     car.snatched = true
     tether.relay = true
     tetherCooldown = snatch.cooldown
     lastTetherable = -Infinity
     const prior = previousSnatch
+    const all = fullTake(snatchTiers[tier])
     // Use live balances: normal drain may have continued after the previous pass.
-    if (tier === 'kaze' && prior && prior.cash > 0 && prior.role !== 'down') collectExtra(prior, tier)
+    if (all && prior && prior.cash > 0 && prior.role !== 'down') collectExtra(prior, tier)
     collectExtra(car, tier)
     previousSnatch = car
     record.counts[tier]++
     record.rush++
     record.best = Math.max(record.best, record.rush)
-    const reward = rushReward(record.rush)
+    const reward = rushReward(record.rush, mode, tier, gap)
     view.cash += reward.copper
     if (reward.cells) gainNitro(reward.cells * chargePerCell, 'SNATCH RUSH')
     const paid = view.cash - before
     record.total += paid
     record.largest = Math.max(record.largest, paid)
     record.last = { tier, paid, age: 0, rush: record.rush }
-    emit(tier === 'kaze' ? 'kaze' : 'highSpeed', record.rush)
-    fling(car, 'cash', tier === 'kaze' ? 14 : 5)
+    emit(all ? 'kaze' : 'highSpeed', record.rush)
+    fling(car, 'cash', all ? 14 : 5)
     if (!car.cash) release()
   }
 
@@ -2006,9 +2010,8 @@ export function createRun(
     if (car.touched < 1 || gap < -0.05) return
     const boosting = view.boosting
     const wide = mode === 'oracle' || (mode === 'judgment' && boosting)
-    const scanned = car.scan >= 1 || (mode === 'judgment' && boosting)
     const skim = kinds[car.kind].skim
-    if (scanned && car.cash > 0 && skim > 0 && !car.skimmed && gap <= (wide ? tuning.wideSkim : reach.skim) && rel >= 4) {
+    if (scanned(view, car) && car.cash > 0 && skim > 0 && !car.skimmed && gap <= (wide ? tuning.wideSkim : reach.skim) && rel >= 4) {
       const neuro = gap <= reach.neuro
       const take = Math.min(car.cash, skim * (car.role === 'tutorial' ? 2 : 1))
       car.cash -= take
@@ -2064,7 +2067,7 @@ export function createRun(
         if (view.tether?.car === car.id && !car.snatched && snatchEnabled(view)) {
           const gap = sideGap(view, car)
           const tier = speeds.tier(run.t, gap, record.rush)
-          if (tier && gap <= reach.skim && car.scan >= 1) highSpeedPass(car, tier, before)
+          if (tier && gap <= reach.skim && scanned(view, car)) highSpeedPass(car, tier, gap, before)
         }
       }
       car.dx = dx
@@ -2485,7 +2488,7 @@ export function createRun(
 
   function hook(car: Vehicle) {
     release()
-    speeds = speedMemory()
+    speeds = speedMemory(mode)
     speeds.sample(view.speed, run.t)
     view.tether = { car: car.id, time: 0, limit: car.limit, taken: 0, neuro: false, extended: car.s - view.s > reach.tetherAhead }
     neuroShown = false
@@ -2662,7 +2665,7 @@ export function createRun(
     }
     if (event.state === 1) view.hint = '光る車の横をかすめて抜け！'
     else if (event.state === 2) view.hint = 'アクセル全開！ テザーを打って追い抜け！'
-    else view.hint = record.rush ? 'ニトロで300 km/h！ 次のテザーで2台分を奪え！' : 'テザーで奪え！ 5秒以内に次の車で300 km/hを狙え！'
+    else view.hint = record.rush ? 'ニトロで300 km/h！ 次のテザーで2台分を奪え！' : `テザーで奪え！ ${record.window}秒以内に次の車で300 km/hを狙え！`
   }
 
   function scripted(dt: number) {
@@ -4305,7 +4308,7 @@ export function createRun(
     tetherCooldown = Math.max(0, tetherCooldown - dt)
     if (record.last) {
       record.last.age += dt
-      if (record.last.age > snatch.window + 1e-6) stopRush()
+      if (record.last.age > record.window + 1e-6) stopRush()
     }
     for (const p of view.popups) p.age += dt
     while (view.popups.length && view.popups[0].age > tuning.popupLife) view.popups.shift()

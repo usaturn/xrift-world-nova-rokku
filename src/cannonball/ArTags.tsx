@@ -32,7 +32,7 @@ import type { Vehicle } from './run'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
 import { crewText, paintCrewBanner, paintCrewSign, paintCrewTag, riderColor } from './shinseiArt'
 import { arLayer, carSize, reach, roadPoint, sideGap, type Car, type Popup, type RoadFrame, type RunView } from './types'
-import { snatch, targetBand, tiers } from './snatch'
+import { fullTake, scanned, snatch, targetBand, tiers } from './snatch'
 
 const boards = 12
 const coinsPerSnatch = 16
@@ -476,7 +476,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       const locked = car.id === pending
       if (locked) lockedCar = car
       const ready = locked && view.action === 'tether'
-      const band = locked && car.scan >= 1 && car.s > view.s ? targetBand(view, sideGap(view, car)) : undefined
+      const band = locked && scanned(view, car) && car.s > view.s ? targetBand(view, sideGap(view, car)) : undefined
       const body = carSize[car.kind]
       const p = roadPoint(course, car.s, car.x, liftOf(car), frame, point)
       const dist = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z)
@@ -521,7 +521,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       const popup = popupFor(view, car.id)
       const ds = car.s - view.s
       const prompt = ready ? actionButton(gl.xr.isPresenting) : locked ? 'LOCK ' + Math.max(0, Math.round(ds)) + 'm' : ''
-      const note = band === tiers.kaze ? 'ALL CASH  ' + prompt : prompt
+      const note = fullTake(band) ? 'ALL CASH  ' + prompt : prompt
       const pressure = car.gang ? (view.limits?.pressure ?? 0) : 0
       const key = [
         car.gang ? Math.floor(pressure * 8) + (pressure > 0.6 && blink(t, 3 + pressure * 5) ? 'p' : 'q') + Math.floor(t / 2.2) : '',
@@ -678,7 +678,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     const target = lockedCar
     const near = target && target.s - view.s > -12 && target.s - view.s < 80
     const strip = parts.stripMaterial.uniforms
-    const outer = target && target.scan >= 1 ? targetBand(view, reach.skim) : undefined
+    const outer = target && scanned(view, target) ? targetBand(view, reach.skim) : undefined
     strip.time.value = t
     strip.alpha.value = layer
     strip.neuro.value = (outer ? snatch.neuroGap : reach.neuro) / reach.skim

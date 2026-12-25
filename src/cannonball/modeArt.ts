@@ -68,7 +68,8 @@ export function modeLook(view: RunView): ModeLook | null {
   if (!isCannonballMode(view.mode)) return null
   const info = cannonballModeInfo[view.mode]
   const seal = info.flash.replace(/[《》]/g, '').charAt(0)
-  return { name: info.name, color: info.color, en: view.mode.toUpperCase(), seal, line: info.line, hidden: true }
+  const line = view.snatch && info.snatchLine ? info.snatchLine : info.line
+  return { name: info.name, color: info.color, en: view.mode.toUpperCase(), seal, line, hidden: true }
 }
 
 /** The newest firing of the run's hidden mode while its mark is up (younger than flashLength), else undefined */

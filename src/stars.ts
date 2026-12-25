@@ -47,17 +47,26 @@ export type CannonballMode = 'oracle' | 'judgment' | 'escape' | 'breakthrough'
 export type StarMode = 'invincible' | DeadSignalMode | CannonballMode | undefined
 
 /** Shared by the driving rules and the effect descriptions on the poster and HUD. */
-export const cannonballBonuses = { nitroDuration: 3, comboSeconds: 12, neuro: 9 } as const
+export const cannonballBonuses = { nitroDuration: 3, comboSeconds: 12, neuro: 9, lightning: 350, closeCopper: 10 } as const
 
 /**
  * CANNONBALL's hidden modes, for the poster and the run: the name, the mark shown when the effect fires,
  * the colour, and the line under START. The how-to pages leave them out on purpose.
  */
-export const cannonballModeInfo: Record<CannonballMode, { name: string; flash: string; color: string; line: string }> = {
+export const cannonballModeInfo: Record<CannonballMode, { name: string; flash: string; color: string; line: string; snatchLine?: string }> = {
   breakthrough: { name: '強行突破', flash: '《突破》', color: '#ffb36b', line: 'ニトロで周囲をテイクダウン・検問無傷' },
-  escape: { name: 'ブーストアップ', flash: '《脱出》', color: '#7ff4ff', line: `ニトロ持続 ${cannonballBonuses.nitroDuration} 倍・最高速アップ` },
-  judgment: { name: 'チェイン', flash: '《天罰》', color: '#ffa5e2', line: `コンボ ${cannonballBonuses.comboSeconds} 秒・ニトロ中は広くかすめ取る` },
-  oracle: { name: 'バキューム', flash: '《神の御言葉》', color: '#ffd76e', line: `ニューロ ×${cannonballBonuses.neuro}・輸送車を一気に吸う` },
+  escape: {
+    name: 'ブーストアップ', flash: '《脱出》', color: '#7ff4ff', line: `ニトロ持続 ${cannonballBonuses.nitroDuration} 倍・最高速アップ`,
+    snatchLine: `ニトロ持続 ${cannonballBonuses.nitroDuration} 倍・${cannonballBonuses.lightning} km/h で初回から全額`,
+  },
+  judgment: {
+    name: 'チェイン', flash: '《天罰》', color: '#ffa5e2', line: `コンボ ${cannonballBonuses.comboSeconds} 秒・ニトロ中は広くかすめ取る`,
+    snatchLine: `コンボと RUSH が ${cannonballBonuses.comboSeconds} 秒・連続ボーナス額2倍`,
+  },
+  oracle: {
+    name: 'バキューム', flash: '《神の御言葉》', color: '#ffd76e', line: `ニューロ ×${cannonballBonuses.neuro}・輸送車を一気に吸う`,
+    snatchLine: `ニューロ ×${cannonballBonuses.neuro}・至近距離の高速奪取で +${cannonballBonuses.closeCopper} C`,
+  },
 }
 /** Invincibility keeps its plain name */
 export const invincibleInfo = { name: '無敵', color: '#46c8ff' }

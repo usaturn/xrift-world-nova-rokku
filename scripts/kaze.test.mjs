@@ -351,7 +351,7 @@ function hookConvoy() {
 
 // Use real lock, action, movement and collision ticks on a straight stretch.
 function snatchRun(options = {}, mode) {
-  const run = launch({ ...options, from: 8400 }, mode)
+  const run = launch({ from: 8400, ...options }, mode)
   for (const car of run.cars) car.active = false
   Object.assign(run.view, { speed: 86, heat: 5, combo: 10, comboTime: 4 })
   return run
@@ -369,11 +369,11 @@ function aheadOf(run, slot, distance, kind = 'armored', gap = 1.2) {
   return car
 }
 
-function passHooked(run, car) {
+function passHooked(run, car, controls = input) {
   assert.equal(run.view.action, 'tether')
   run.action()
   assert.equal(run.view.tether?.car, car.id)
-  for (let i = 0; car.s > run.view.s && i < 40; i++) tick(run)
+  for (let i = 0; car.s > run.view.s && i < 40; i++) tick(run, 1, controls)
   assert.ok(car.s <= run.view.s)
 }
 
@@ -456,15 +456,114 @@ test('expiry or rear-ending a car prevents a later 300 pass from claiming the pr
   }
 })
 
-test('nitro can still reach 300 after damage, star modes keep their old damage penalty and hook range', () => {
-  for (const mode of [undefined, 'judgment']) {
+test('every star can hook at long range and empty the previous and current car at 300 even after damage', () => {
+  for (const mode of [undefined, 'judgment', 'oracle', 'escape', 'breakthrough', 'invincible']) {
     const run = snatchRun({}, mode)
-    Object.assign(run.view, { damage: 0.5, speed: 60 })
-    tick(run, 20, { ...input, nitro: true })
-    aheadOf(run, 0, 46)
+    Object.assign(run.view, { damage: 0.5, speed: 70 })
+    const first = aheadOf(run, 0, 46)
     tick(run)
-    assert.equal(run.view.speed * 3.6 >= 300, !mode)
-    assert.equal(run.view.action === 'tether', !mode)
+    passHooked(run, first)
+    assert.ok(first.cash > 0 && first.cash < first.full, mode)
+    tick(run, 8) // Leave the first car outside the breakthrough blast.
+    const boost = { ...input, nitro: true }
+    tick(run, 20, boost)
+    assert.ok(run.view.speed * 3.6 >= 300, mode)
+    const second = aheadOf(run, 1, 46)
+    tick(run, 1, boost)
+    passHooked(run, second, boost)
+    assert.equal(first.cash + second.cash, 0, mode)
+    assert.equal(run.view.snatch.best, 2, mode)
+    assert.equal(run.view.stats.jackpots, 2, mode)
+  }
+})
+
+test('judgment keeps the previous balance through a long gap, then expires and frees it', () => {
+  for (const delay of [6, 13]) {
+    const run = snatchRun({}, 'judgment')
+    Object.assign(run.view, { speed: 70, heat: 0 })
+    const first = aheadOf(run, 0, 6)
+    tick(run)
+    passHooked(run, first)
+    tick(run, delay * 20, { ...input, forward: -1 }) // Stay before the cut that pauses the RUSH clock.
+    assert.ok(first.cash > 0)
+    const second = aheadOf(run, 1, 10)
+    run.view.speed = 86
+    tick(run)
+    passHooked(run, second)
+    if (delay === 6) assert.equal(first.cash + second.cash, 0)
+    else assert.ok(first.cash > 0 && second.cash > 0)
+  }
+})
+
+test('judgment can snatch before scanning only under nitro and pays more on a handoff', () => {
+  function pair(mode, nitro, scan) {
+    const run = snatchRun({}, mode)
+    for (let i = 0; i < 2; i++) {
+      const car = aheadOf(run, i, 11)
+      car.scan = scan
+      tick(run, 2, { ...input, nitro })
+      assert.equal(run.view.action, 'tether')
+      run.action()
+      tick(run, 2, { ...input, nitro })
+      assert.ok(car.s <= run.view.s)
+      if (!run.view.snatch.best) break
+    }
+    return run.view
+  }
+  assert.equal(pair('judgment', false, 0).snatch.best, 0)
+  assert.equal(pair(undefined, true, 0).snatch.best, 0)
+  const chain = pair('judgment', true, 0)
+  assert.equal(chain.snatch.best, 2)
+  assert.ok(chain.cash > pair(undefined, true, 1).cash)
+})
+
+test('lightning empties the first car and adds a bonus to the next pair without paying twice', () => {
+  function haul(secondSpeed) {
+    const run = snatchRun({}, 'escape')
+    const { view } = run
+    view.speed = 102
+    const first = aheadOf(run, 0, 12)
+    tick(run)
+    passHooked(run, first)
+    assert.equal(first.cash, 0)
+    assert.equal(view.snatch.counts.lightning, 1)
+    view.speed = secondSpeed
+    const second = aheadOf(run, 1, 12)
+    tick(run, 2)
+    passHooked(run, second)
+    assert.equal(second.cash, 0)
+    assert.equal(view.stats.jackpots, 2)
+    return view.cash
+  }
+  assert.ok(haul(102) > haul(86))
+})
+
+test('oracle takes a larger NEURO share and pays extra for precise high-speed passes', () => {
+  function steal(mode, gap, speed) {
+    const run = snatchRun({}, mode)
+    run.view.speed = speed
+    const car = aheadOf(run, 0, 6, 'armored', gap)
+    tick(run)
+    passHooked(run, car)
+    return { left: car.cash, paid: run.view.snatch.last.paid }
+  }
+  assert.ok(steal('oracle', 0.9, 70).left < steal(undefined, 0.9, 70).left)
+  const close = steal('oracle', 0.4, 86)
+  const far = steal('oracle', 1.2, 86)
+  assert.equal(close.left, far.left)
+  assert.ok(close.paid > far.paid)
+})
+
+test('the duel and Fessler route keep their original tether range even with stars', () => {
+  const profile = jobIds.reduce((p, completed) => settle(p, { completed, earned: 500, escapedTumbler: true }), freshProfile())
+  for (const style of ['duel', 'fessler']) {
+    const run = snatchRun({ from: 1800, profile, setup: { ...baseSetup, style } }, 'judgment')
+    const car = aheadOf(run, 0, 46)
+    tick(run)
+    assert.notEqual(run.view.action, 'tether')
+    tick(run, 6)
+    passHooked(run, car)
+    assert.ok(car.cash > car.full / 2)
   }
 })
 
