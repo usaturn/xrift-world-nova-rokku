@@ -62,13 +62,10 @@ const fragment = `
 type Props = { scene: Group; atlas: Texture }
 type Products = (typeof collections)[number]
 
-function Collection({ scene, atlas, products }: Props & { products: Products }) {
+function Collection({ scene, atlas, products, preload }: Props & { products: Products; preload?: boolean }) {
   const plates = useMemo(() => nameplates(products), [products])
   useEffect(() => () => plates.dispose(), [plates])
   const time = useMemo(() => ({ value: 0 }), [])
-  useFrame(({ clock }) => {
-    time.value = clock.elapsedTime
-  })
   const models = useMemo(
     () =>
       products.map((key, i) => {
@@ -92,6 +89,16 @@ function Collection({ scene, atlas, products }: Props & { products: Products }) 
       }),
     [products, scene, time],
   )
+  // Upload the hidden fabrics one per frame instead of all at the first crossfade.
+  const pending = useMemo(
+    () => (preload ? models.map(({ parameters }) => parameters.uniforms.fabric.value) : []),
+    [models, preload],
+  )
+  useFrame(({ clock, gl }) => {
+    time.value = clock.elapsedTime
+    const fabric = pending.pop()
+    if (fabric) gl.initTexture(fabric)
+  })
   return (
     <>
       <mesh geometry={plates}>
@@ -112,7 +119,7 @@ export function Outfits(props: Props) {
     <group position={[railX, 0, shopCenter(bay)]} rotation-y={side}>
       <BoutiqueCycle
         first={<Collection {...props} products={collections[0]} />}
-        second={<Collection {...props} products={collections[1]} />}
+        second={<Collection {...props} products={collections[1]} preload />}
       />
     </group>
   )

@@ -2,32 +2,48 @@ import { useEffect, useMemo, useState } from 'react'
 import { Interactable, useXRift } from '@xrift/world-components'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { CanvasTexture, ImageLoader, SRGBColorSpace, type BufferGeometry } from 'three'
-import { drawPage, plateHeight, width, height, glassFraction } from './art'
+import { pageParts, plateHeight, width, height, glassFraction } from './art'
 import { Reader } from './Reader'
 import { screenControl } from './tower'
 import { heistEdition, broadcastAt, type Page } from './programme'
 
 function sheet(atlas: HTMLImageElement, plate: HTMLImageElement) {
+  // Keep the layout and UVs in the original units. Only the distant facades
+  // use smaller textures. The reader draws its own full-resolution page.
+  const scale = 0.5
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  canvas.width = width * scale
+  canvas.height = height * scale
   const context = canvas.getContext('2d')!
+  context.scale(scale, scale)
   context.drawImage(plate, 0, height - plateHeight, width, plateHeight)
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   texture.anisotropy = 4
-  let printed: Page | undefined
-  function print(page: Page) {
-    if (printed === page) return
-    drawPage(context, page, atlas)
-    texture.needsUpdate = true
-    printed = page
+  let issue: Page | undefined
+  let pending: ReturnType<typeof pageParts> | undefined
+  return {
+    texture,
+    print(page: Page, immediate: boolean) {
+      if (issue !== page) {
+        pending?.return()
+        pending = pageParts(context, page, atlas)
+        issue = page
+      }
+      if (!pending) return
+      do {
+        if (pending.next().done) {
+          pending = undefined
+          texture.needsUpdate = true
+          return
+        }
+      } while (immediate)
+    },
   }
-  return { texture, print }
 }
 
 // Reuse the incoming sheet on the next beat. Only the blend changes during a fade.
-function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement, take?: number) {
+export function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement, take?: number) {
   const extra = take ? heistEdition(take) : undefined
   let front = sheet(atlas, plate)
   let back = sheet(atlas, plate)
@@ -37,9 +53,7 @@ function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement, take?: 
     fade: { value: 0 },
     progress: { value: 0 },
   }
-  let cue = broadcastAt(0)
-  front.print(cue.current)
-  back.print(cue.next)
+  let cue = broadcastAt(0, extra)
   return {
     material: { uniforms },
     get selected() {
@@ -51,11 +65,13 @@ function createDisplay(atlas: HTMLImageElement, plate: HTMLImageElement, take?: 
         const previous = front
         front = back
         back = previous
-        front.print(frame.current)
-        back.print(frame.next)
         uniforms.picture.value = front.texture
         uniforms.following.value = back.texture
       }
+      // Keep preparing even when facing away. Turning around should never
+      // require typesetting two issues at once. Catch up after a suspended tab.
+      front.print(frame.current, true)
+      back.print(frame.next, frame.fade > 0)
       uniforms.progress.value = frame.progress
       uniforms.fade.value = frame.fade
       cue = frame

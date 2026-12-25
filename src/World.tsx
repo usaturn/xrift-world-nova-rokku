@@ -18,7 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 import { Interactable, SpawnPoint, useUsers, useXRift } from '@xrift/world-components'
 import { useFrame, useLoader } from '@react-three/fiber'
-import { useEffect, useMemo, useReducer, useRef, useState, Suspense } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, Suspense, type ComponentProps, type RefObject } from 'react'
 import * as T from 'three'
 import { district } from './street'
 import { Batch, side, type Tile } from './build'
@@ -155,6 +155,52 @@ export function StreetTerminals({ atlas, online, sound, toggleAds, toggleSound }
   )
 }
 
+type FootstepsProps = ComponentProps<typeof Sound> & {
+  source: RefObject<T.Group | null>
+  updateStars: (lit: ReadonlySet<number>) => void
+}
+
+// A step updates just the lights and their chime unless it changes a game mode.
+function Footsteps({ source, updateStars, chime, ...mix }: FootstepsProps) {
+  const { getLocalMovement } = useUsers()
+  const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
+  const [steps, setSteps] = useState(0)
+  const feet = useMemo(() => new T.Vector3(), [])
+  const previous = useRef<T.Vector3 | undefined>(undefined)
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      Object.assign(window, {
+        lightStars(indices: number[]) {
+          const next = new Set(indices)
+          setLit(next)
+          updateStars(next)
+        },
+      })
+    }
+  }, [updateStars])
+  useFrame(() => {
+    if (!source.current) return
+    const { x, y, z } = getLocalMovement().position
+    source.current.worldToLocal(feet.set(x, y, z))
+    const next = lightStars(lit, feet, previous.current)
+    if (next !== lit) {
+      setLit(next)
+      updateStars(next)
+      setSteps((i) => i + 1)
+    }
+    if (!previous.current) previous.current = new T.Vector3()
+    previous.current.copy(feet)
+  })
+  return (
+    <>
+      <StarLights lit={lit} />
+      <Suspense fallback={null}>
+        <Sound {...mix} chime={chime + steps} />
+      </Suspense>
+    </>
+  )
+}
+
 function Rokku({ position, scale }: Required<WorldProps>) {
   const { baseUrl } = useXRift()
   const outfits = useLoader(GLTFLoader, baseUrl + 'outfits.glb')
@@ -201,32 +247,12 @@ function Rokku({ position, scale }: Required<WorldProps>) {
   const chatting = visit.page?.story === 'guests'
   const needsAds = chatting || isPerson(visit.page?.story)
   const [chime, setChime] = useState(0)
-  const { getLocalMovement } = useUsers()
-  const [lit, setLit] = useState<ReadonlySet<number>>(() => new Set())
-  // Development: window.lightStars([index, ...]) lights exactly these pavement stars.
-  useEffect(() => {
-    if (import.meta.env.DEV) Object.assign(window, { lightStars: (indices: number[]) => setLit(new Set(indices)) })
-  }, [])
-  const feet = useMemo(() => new T.Vector3(), [])
-  const previous = useRef<T.Vector3 | undefined>(undefined)
-  const { playing, away, arcade, lastDrive, profile } = useHarpo(sound, position, scale, lit)
+  const { playing, away, arcade, lastDrive, profile, updateStars } = useHarpo(sound, position, scale)
   const heist = lastDrive && lastDrive.earned >= thresholds.S ? lastDrive.earned : undefined
   const dak = useStreetDak(city.dak, city.solid, !playing && !visit.page, heist)
   useEffect(() => {
     if (playing || (needsAds && !online)) dispatch('close')
   }, [playing, needsAds, online])
-  useFrame(() => {
-    if (!source.current) return
-    const { x, y, z } = getLocalMovement().position
-    source.current.worldToLocal(feet.set(x, y, z))
-    const next = lightStars(lit, feet, previous.current)
-    if (next !== lit) {
-      setLit(next)
-      setChime((i) => i + 1)
-    }
-    if (!previous.current) previous.current = new T.Vector3()
-    previous.current.copy(feet)
-  })
   const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
   useEffect(() => {
     if (profile.high >= thresholds.B) unlock('ignition')
@@ -317,7 +343,15 @@ function Rokku({ position, scale }: Required<WorldProps>) {
           </group>
         )}
       </group>
-      <StarLights lit={lit} />
+      <Footsteps
+        source={source}
+        updateStars={updateStars}
+        enabled={sound}
+        live={live || playing}
+        chime={chime}
+        online={online}
+        away={away}
+      />
       <CyberEye enabled={!playing} onFinish={() => dispatch('examined')} />
       <StreetRumors heist={heist} visit={visit} dispatch={dispatch} online={online} sound={sound} playing={playing} />
       <Contact geometry={city.contact} />
@@ -363,9 +397,6 @@ function Rokku({ position, scale }: Required<WorldProps>) {
       {!playing && !dak.reading && !visit.page && hud}
       <Beams live={live} />
       <AdDrone atlas={atlas} online={online} />
-      <Suspense fallback={null}>
-        <Sound enabled={sound} live={live || playing} chime={chime} online={online} away={away} />
-      </Suspense>
     </>
   )
 }

@@ -104,15 +104,16 @@ function sectionFlag(c: Pen, section: string, desk: string, highlight: string, x
   c.restore()
 }
 
-function body(c: Pen, copy: string, x: number, y: number, w: number, h: number) {
+function* body(c: Pen, copy: string, x: number, y: number, w: number, h: number) {
   const { size, step, lines } = typeset(copy, w, h)
-  c.save()
   c.textAlign = 'left'
   c.font = '500 ' + size + 'px ' + sans
   c.fillStyle = ink
   const first = y + (h - (lines.length - 1) * step) / 2
-  lines.forEach((line, i) => c.fillText(line, x, first + step * i, w))
-  c.restore()
+  for (const [i, line] of lines.entries()) {
+    yield
+    c.fillText(line, x, first + step * i, w)
+  }
 }
 
 function footer(c: Pen, via: string, x: number, bottom: number, w: number, reading: boolean, accent: string) {
@@ -151,7 +152,25 @@ export function readerSize(aspect: number) {
   return { w: width, h: Math.round(width / Math.max(0.57, Math.min(aspect, 1))) }
 }
 
-export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number; h: number; plate: HTMLImageElement }) {
+type ReaderLayout = { w: number; h: number; plate: HTMLImageElement }
+
+// The reader needs the whole page immediately. The street can prepare the
+// next issue a line at a time, using the same layout and drawing commands.
+export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: ReaderLayout) {
+  const parts = pageParts(c, page, atlas, reader)
+  while (!parts.next().done) continue
+}
+
+export function* pageParts(c: Pen, page: Page, atlas: Atlas, reader?: ReaderLayout) {
+  c.save()
+  try {
+    yield* content(c, page, atlas, reader)
+  } finally {
+    c.restore()
+  }
+}
+
+function* content(c: Pen, page: Page, atlas: Atlas, reader?: ReaderLayout) {
   const { article, issue } = page
   const [desk, highlight, accent] = desks[article.section]
   const { w, h } = reader ?? { w: width, h: width }
@@ -162,7 +181,6 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   const imageHeight = wide ? Math.min(542, Math.round(h * 0.43)) : Math.min(640, Math.round(h * 0.423))
   const edge = top + imageHeight + (wide ? 158 : 0)
   const margin = 52
-  c.save()
   c.textAlign = 'start'
   c.textBaseline = 'middle'
   c.fillStyle = '#f2efe6'
@@ -173,6 +191,7 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   }
   photograph(c, atlas, article.image, cover, imageHeight, top)
   masthead(c, issue, cover)
+  yield
 
   const headlineSize = wide ? 91 : 113
   sectionFlag(c, article.section, desk, highlight, margin, edge - headlineSize - 77)
@@ -183,6 +202,7 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   const start = edge + (wide ? 26 : 30)
   rule(c, margin, start, 8, title.length * step, wide ? highlight : accent)
   for (const [i, line] of title.entries()) {
+    yield
     text(c, line.trim(), margin + 34, start + (i + 0.5) * step, cover - margin * 2 - 34,
       'bold ' + Math.round(step * 0.82) + 'px ' + sans, wide ? ivory : accent)
   }
@@ -195,7 +215,7 @@ export function drawPage(c: Pen, page: Page, atlas: Atlas, reader?: { w: number;
   const x = wide ? cover + 68 : margin
   const y = wide ? 39 : start + title.length * step + 14
   const measure = w - x - margin
-  body(c, article.body, x, y, measure, h - 125 - y)
+  yield
   footer(c, article.via, x, h, measure, !!reader, accent)
-  c.restore()
+  yield* body(c, article.body, x, y, measure, h - 125 - y)
 }
