@@ -116,7 +116,7 @@ type Props = {
 }
 
 export function Launcher({ career, games, index, choose, mode, previewStyle, scores, bank, sound, start, z }: Props) {
-  const previewLabel = previewStyle && 'デバッグ　' + styles[previewStyle] + '（記録なし）'
+  const previewLabel = previewStyle && 'デバッグ　' + (previewStyle === 'chorus' ? '海底トンネル' : styles[previewStyle]) + '（記録なし）'
   const game = games[index]
   const theme = game.theme
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)

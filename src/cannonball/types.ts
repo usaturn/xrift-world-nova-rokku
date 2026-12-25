@@ -17,6 +17,8 @@ export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
 export const blakkHound = 'BLAKK HOUND'
 export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
+/** Length of the light show at the tunnel exit, in beats after the first downbeat. */
+export const midnightLightBeats = 24
 export const guardRadius = 1.8
 export const guardOffset = 4.5
 export const cityCopperMultiplier = 16

@@ -763,6 +763,26 @@ test('every recorded radio variant and job reply resolves to a nonempty audio fi
   }
 })
 
+test('the army warning waits for the port and the end of the light show, even if the chorus started late', async () => {
+  const { midnightBeat } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
+  const [entrance, exit] = marks.undersea
+  const run = launch({ from: entrance })
+  const { view } = run
+  view.cash = tumbler.minCash
+  const warning = radioVoice('armyRadio', 0, false)
+  const calls = () => view.feed.filter(line => line.voice === warning)
+  // The first frame at the exit has no audio clock yet.
+  cross(run, exit)
+  assert.equal(calls().length, 0)
+  view.midnightBeat = midnightBeat(1)
+  cross(run, marks.base[0] - 100)
+  assert.equal(calls().length, 0)
+  view.midnightBeat = midnightBeat(12)
+  tick(run, 5)
+  assert.equal(calls().length, 1)
+  assert.ok(view.s < marks.base[0])
+})
+
 test('simultaneous handover calls keep their own voices and each pilot answers a jam', () => {
   const pilots = new Set()
   for (const { run, unit } of [pursuit(), challenge()]) {

@@ -363,6 +363,29 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   assert.deepEqual(shop.controls.scores, scores)
 })
 
+test('the chorus preview triggers the warning without music and never banks its preview funds', async (t) => {
+  const shop = await cabinet(t, '?cannonball=chorus')
+  const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course, marks } = await shop.vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { radioVoice } = await shop.vite.ssrLoadModule('/src/cannonball/dialogue.ts')
+  shop.act(() => t.mock.timers.tick(3000))
+  const { bank, previewStyle } = shop.controls
+  const run = createRun(course, bank, undefined, () => {}, { previewStyle, from: marks.undersea[0], random: () => 0.4 })
+  run.begin()
+  const warning = radioVoice('armyRadio', 0, false)
+  const { view } = run
+  for (let i = 0; i < 1000 && view.s < marks.base[0] && !view.feed.some(line => line.voice === warning); i++) {
+    for (const car of run.cars) car.active = false
+    run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
+  }
+  assert.ok(view.feed.some(line => line.voice === warning))
+  assert.ok(view.s > marks.undersea[1] && view.s < marks.base[0])
+  run.quit()
+  assert.ok(view.result.earned > 0)
+  shop.act(c => c.report(view.result, false))
+  assert.equal(shop.controls.bank, bank)
+})
+
 async function convoyTags(t) {
   const { createElement: h } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')

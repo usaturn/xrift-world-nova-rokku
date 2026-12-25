@@ -28,6 +28,7 @@ import {
   darkTumbler,
   heatNames,
   keepRate,
+  midnightLightBeats,
   reach,
   sideGap,
   type ActionHint,
@@ -106,7 +107,7 @@ export type Cue =
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
 
-export type PreviewStyle = 'reverse' | 'fessler'
+export type PreviewStyle = 'reverse' | 'fessler' | 'chorus'
 
 export type RunOptions = {
   previewStyle?: PreviewStyle
@@ -637,7 +638,7 @@ export function createRun(
   const style = options.setup?.style ?? 'normal'
   const preview = import.meta.env.DEV ? options.previewStyle : undefined
   const unlocked = availableStyles(profile)
-  const selected = preview ?? (unlocked.includes(style) ? style : 'normal')
+  const selected = preview === 'chorus' ? 'normal' : preview ?? (unlocked.includes(style) ? style : 'normal')
   const gateUnlocked = selected === 'fessler' || (selected === 'normal' && unlocked.includes('fessler'))
   let cityActive = false
   let traversed = false
@@ -3905,6 +3906,7 @@ export function createRun(
       view.clock = 45
       if (course.fessler && from < mergeS) view.clock += detourSeconds
       if (options.previewTumbler) view.heat = 5
+      if (preview === 'chorus') view.cash = tumbler.minCash
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
       view.section = course.sectionAt(from)
@@ -4065,7 +4067,10 @@ export function createRun(
       view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
-    if (!duel && view.s > route.tunnelOut && view.s < route.baseTo && view.cash >= tumbler.minCash) {
+    // Keep the first kilometre out of the tunnel clear of the army warning, even at full boost.
+    // If the chorus started late, let its lights finish before airing the whole exchange.
+    const afterChorus = view.midnightBeat === undefined || view.midnightBeat >= midnightLightBeats
+    if (!duel && view.s >= route.tunnelOut + 1000 && view.s < route.baseTo && afterChorus && view.cash >= tumbler.minCash) {
       chatter('armyRadio')
       if (level === 5) {
         chatter('reiStandBy')
