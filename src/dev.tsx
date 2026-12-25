@@ -10,6 +10,7 @@ import { XRiftProvider } from '@xrift/world-components'
 import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
+import { VoicePreview } from './cannonball/VoicePreview'
 import xriftConfig from '../xrift.json'
 
 const rootElement = document.getElementById('root')
@@ -21,16 +22,20 @@ const worldConfig = xriftConfig.world as {
   outputBufferType?: string
 }
 
+const voice = new URLSearchParams(window.location.search).get('voices')
+
 createRoot(rootElement).render(
   <XRiftProvider baseUrl="/">
-    <DevEnvironment
-      physicsConfig={worldConfig.physics}
-      camera={{ ...worldConfig.camera, fov: 68 }}
-      spawnPosition={[0, 1.6, 11.6]}
-      shadows={false}
-      outputBufferType={worldConfig.outputBufferType}
-    >
-      <World />
-    </DevEnvironment>
+    {voice !== null ? <VoicePreview initial={voice} /> : (
+      <DevEnvironment
+        physicsConfig={worldConfig.physics}
+        camera={{ ...worldConfig.camera, fov: 68 }}
+        spawnPosition={[0, 1.6, 11.6]}
+        shadows={false}
+        outputBufferType={worldConfig.outputBufferType}
+      >
+        <World />
+      </DevEnvironment>
+    )}
   </XRiftProvider>,
 )

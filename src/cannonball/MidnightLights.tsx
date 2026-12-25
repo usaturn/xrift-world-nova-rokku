@@ -3,7 +3,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { AdditiveBlending, DoubleSide, type InstancedMesh, type ShaderMaterial } from 'three'
-import type { Course, RunView } from './types'
+import { midnightLightBeats, type Course, type RunView } from './types'
 
 const vertex = /* glsl */ `
 uniform float beat;
@@ -75,7 +75,7 @@ export function MidnightLights({ view, course }: { view: RunView; course: Course
     const lights = mesh.current
     if (!lights) return
     const beat = view.midnightBeat
-    if (beat === undefined || beat >= 24 || view.phase !== 'race' || view.paused || view.cut) {
+    if (beat === undefined || beat >= midnightLightBeats || view.phase !== 'race' || view.paused || view.cut) {
       lights.visible = false
       return
     }

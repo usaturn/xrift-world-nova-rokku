@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { statSync } from 'node:fs'
 import test from 'node:test'
 import { createCanvas } from '@napi-rs/canvas'
 import { createServer } from 'vite'
@@ -12,6 +13,8 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
+const { radioVoice, jobVoice } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
 const { createDriveKeys } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
@@ -221,6 +224,26 @@ test('the LIMITS gap, target and hold time follow the front rider until the last
   tick(run)
   assert.equal(view.limits.frontOffset, null)
   assert.deepEqual(encounterGaps(view), [])
+})
+
+test('a LIMITS member announces the nitro toll if the head has dropped out', () => {
+  for (const dropped of [false, true]) {
+    const run = encounter('limits')
+    const { view, cars } = run
+    if (dropped) cars.find(c => c.active && c.gang === 'head').job = -1
+    const nitro = view.nitro
+    for (let i = 0; i < 400 && view.limits?.phase !== 'toll'; i++) {
+      // Keep the wallet empty by clearing traffic before it can be skimmed.
+      for (const car of cars) if (car.role !== 'limits') car.active = false
+      view.feed.length = 0
+      tick(run)
+    }
+    assert.equal(view.limits?.phase, 'toll')
+    assert.ok(view.limits.amount === 0 && view.nitro < nitro)
+    tick(run, Math.ceil(tuning.feed.gap / 0.05) + 1)
+    const speaker = dropped ? chats.limitsCrew.who : chats.limitsHead.who
+    assert.equal(view.feed.findLast(line => line.side === speaker.side)?.who, speaker.name)
+  }
 })
 
 test('the wall gap stops tracking Hans when he leaves the formation to attack', () => {
@@ -640,6 +663,23 @@ test('the gap follows the leading escort even with a Hound farther ahead', () =>
   assert.equal(pursuitGap(mixed).offset, rear.s - view.s)
 })
 
+test('only a Hound reports a capture on police radio', () => {
+  const { run: convoy, guards } = hookConvoy()
+  convoy.view.heat = 0
+  const police = highway(1.5)
+  police.advance(4.1)
+  for (const [run, captor, side] of [[police.run, police.pursuing()[0], 'hound'], [convoy, guards[0], 'escort']]) {
+    const { view } = run
+    for (const car of run.cars) if (car !== captor) car.active = false
+    Object.assign(captor, { s: view.s - 6, x: view.x, speed: view.speed + 1, threat: 0.99 })
+    view.feed.length = 0
+    tick(run)
+    assert.equal(view.phase, 'busted')
+    assert.equal(view.result.capturedBy, side)
+    assert.equal(view.feed.some(line => line.side === 'hound'), side === 'hound')
+  }
+})
+
 test('hooking the convoy provokes both escorts and the final payout is included in the immediate settlement', () => {
   const { run, truck, guards } = hookConvoy()
   const { view, cars } = run
@@ -752,6 +792,61 @@ function challenge(mode, job) {
   watchIntros(run)
   return { run, unit }
 }
+
+test('every recorded radio variant and job reply resolves to a nonempty audio file', () => {
+  const ids = new Set(jobIds.map(jobVoice).filter(Boolean))
+  for (const [key, chat] of Object.entries(chats)) {
+    for (const duel of [false, true]) {
+      for (const index of chat.lines.keys()) {
+        const id = radioVoice(key, index, duel)
+        if (id) ids.add(id)
+      }
+    }
+  }
+  for (const id of ids) {
+    const file = statSync(`public/cannonball/voices/${id}.mp3`)
+    assert.ok(file.isFile() && file.size > 0, id)
+  }
+})
+
+test('the army warning waits for the port and the end of the light show, even if the chorus started late', async () => {
+  const { midnightBeat } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
+  const [entrance, exit] = marks.undersea
+  const run = launch({ from: entrance })
+  const { view } = run
+  view.cash = tumbler.minCash
+  const warning = radioVoice('armyRadio', 0, false)
+  const calls = () => view.feed.filter(line => line.voice === warning)
+  // The first frame at the exit has no audio clock yet.
+  cross(run, exit)
+  assert.equal(calls().length, 0)
+  view.midnightBeat = midnightBeat(1)
+  cross(run, marks.base[0] - 100)
+  assert.equal(calls().length, 0)
+  view.midnightBeat = midnightBeat(12)
+  tick(run, 5)
+  assert.equal(calls().length, 1)
+  assert.ok(view.s < marks.base[0])
+})
+
+test('simultaneous handover calls keep their own voices and each pilot answers a jam', () => {
+  const pilots = new Set()
+  for (const { run, unit } of [pursuit(), challenge()]) {
+    const { view } = run
+    const duel = unit.jet.narukami
+    const calls = view.feed.filter(line => line.urgent && line.age === 0)
+    assert.ok(calls.length > 1 && calls[0].side === 'hound')
+    assert.ok(calls.slice(0, -1).some(line => line.voice))
+    Object.assign(view, { target: -1, nitro: 1 })
+    Object.assign(unit, { s: view.s - 6, x: view.x, threat: 0.5 })
+    run.action()
+    const reply = view.feed.at(-1)
+    assert.ok(reply.voice && unit.jammed > 0)
+    assert.equal(reply.voice, radioVoice('tumblerJammed', 0, duel))
+    pilots.add(reply.voice)
+  }
+  assert.equal(pilots.size, 2)
+})
 
 test('the handover keeps transports, removes their escorts and releases only departed tether targets', () => {
   for (const keep of [false, true]) {
@@ -1194,6 +1289,10 @@ test('pursuit switches to the guard past the gate and back to police after mergi
   }
   assert.ok(view.guard && view.guard.left < view.s && view.guard.right < view.s)
   assert.ok(view.s >= enter && view.s < waypoints[1].s)
+  const gate = view.feed.find(line => line.who === chats.gateOpen.who.name)
+  const patrol = view.feed.find(line => line.who === chats.guardLaunch.who.name)
+  assert.ok(gate && patrol && gate.age > patrol.age)
+  assert.equal(gate.side, patrol.side)
   assert.deepEqual(watchIntros(run), ['guard'])
   const initialDamage = view.damage
   for (let i = 0; i < 2300 && view.s < leave; i++) {

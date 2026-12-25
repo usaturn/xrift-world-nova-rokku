@@ -863,7 +863,6 @@ const sideColors: Record<Exclude<Side, 'crew'>, string> = {
   limits: '#b6ff1f',
   shinsei: '#ff2e55',
   civilian: '#c9d3dc',
-  other: '#9fe0d0',
 }
 
 const pcRightY = 108
@@ -1696,7 +1695,7 @@ const endings: Record<Ending, [string, string, string]> = {
   goal: ['XYZ', '', cyan],
   job: ['特別依頼達成', '手持ちを全額精算', gold],
   wrecked: ['FLATLINE', '車両大破', red],
-  busted: ['BUSTED 確保', 'ブラックハウンド交通機動隊', red],
+  busted: ['BUSTED 確保', 'ブラックハウンド', red],
   timeup: ['TIME UP', '時間切れ', gold],
   quit: ['降車', '走行中止', steel],
 }
@@ -1716,6 +1715,7 @@ function ending(view: RunView, course: Course): [string, string, string] {
   if (view.chase && reason === 'goal') return ['AX5 確保', '任務完了', green]
   if (view.chase && reason === 'timeup') return ['逃走を許した', '滑走路に到達', red]
   const e = endings[reason] ?? endings.quit
+  if (reason === 'busted' && view.result?.capturedBy === 'escort') return [e[0], '紅蓮の護衛', e[2]]
   if (reason === 'busted' && view.result?.capturedBy === 'army') return [e[0], `N◎VA軍 試作高速装甲車「${view.setup?.style === 'duel' ? '鳴雷' : darkTumbler}」`, e[2]]
   return reason === 'goal' ? [e[0], goalCaption(course), e[2]] : e
 }

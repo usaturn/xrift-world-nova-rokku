@@ -363,6 +363,29 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   assert.deepEqual(shop.controls.scores, scores)
 })
 
+test('the chorus preview triggers the warning without music and never banks its preview funds', async (t) => {
+  const shop = await cabinet(t, '?cannonball=chorus')
+  const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course, marks } = await shop.vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { radioVoice } = await shop.vite.ssrLoadModule('/src/cannonball/dialogue.ts')
+  shop.act(() => t.mock.timers.tick(3000))
+  const { bank, previewStyle } = shop.controls
+  const run = createRun(course, bank, undefined, () => {}, { previewStyle, from: marks.undersea[0], random: () => 0.4 })
+  run.begin()
+  const warning = radioVoice('armyRadio', 0, false)
+  const { view } = run
+  for (let i = 0; i < 1000 && view.s < marks.base[0] && !view.feed.some(line => line.voice === warning); i++) {
+    for (const car of run.cars) car.active = false
+    run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
+  }
+  assert.ok(view.feed.some(line => line.voice === warning))
+  assert.ok(view.s > marks.undersea[1] && view.s < marks.base[0])
+  run.quit()
+  assert.ok(view.result.earned > 0)
+  shop.act(c => c.report(view.result, false))
+  assert.equal(shop.controls.bank, bank)
+})
+
 async function convoyTags(t) {
   const { createElement: h } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
@@ -658,6 +681,67 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   assert.equal(view.feed.at(-1).side, view.result.capturedBy)
   assert.notEqual(jam.text, view.radio.text)
   assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
+})
+
+test('Cannonball plays aired messages once, resumes mid-line and drops late radio at the tunnel and finish', async () => {
+  const { createDialogue } = await import('../src/cannonball/dialogue.ts')
+  const starts = []
+  const ctx = {
+    state: 'running', currentTime: 0,
+    createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
+    createBufferSource: () => ({
+      connect() {}, disconnect() {},
+      start(at, offset) { starts.push({ source: this, at, offset }) },
+      stop() { this.stopped = true },
+    }),
+  }
+  const loading = new Map()
+  const dialogue = createDialogue(ctx, {}, { setTargetAtTime() {} }, file => {
+    const { promise, resolve } = Promise.withResolvers()
+    loading.set(file, () => resolve({ file, duration: 4 }))
+    return promise
+  })
+  const view = { feed: [{ voice: 'order', age: 0, urgent: true }, { age: 0, urgent: true }] }
+  const tick = (tunnel = false) => dialogue.update(view, tunnel, view.result ? 0 : -1)
+  tick()
+  dialogue.hold(true)
+  loading.get('voices/order.mp3')()
+  await Promise.resolve()
+  tick()
+  assert.equal(starts.length, 0)
+  dialogue.hold(false)
+  tick()
+  tick()
+  assert.equal(starts.length, 1)
+  ctx.currentTime += 0.75
+  dialogue.hold(true)
+  assert.ok(starts[0].source.stopped)
+  ctx.currentTime += 10
+  dialogue.hold(false)
+  assert.equal(starts[1].offset, 0.75)
+  assert.equal(starts[1].source.buffer, starts[0].source.buffer)
+  view.feed.push({ voice: 'traffic', age: 0 })
+  tick()
+  tick(true)
+  assert.ok(starts[1].source.stopped)
+  loading.get('voices/traffic.mp3')()
+  await Promise.resolve()
+  tick()
+  assert.equal(starts.length, 2)
+
+  view.feed.push({ voice: 'finish', age: 0, urgent: true })
+  view.result = { reason: 'goal', ending: 'true' }
+  tick()
+  for (const resolve of loading.values()) resolve()
+  await Promise.resolve()
+  tick()
+  assert.equal(starts.length, 3)
+  const ending = starts.at(-1).source
+  assert.ok(readFileSync('public/cannonball/' + ending.buffer.file).length)
+  ending.onended()
+  tick()
+  assert.equal(starts.length, 3)
+  dialogue.dispose()
 })
 
 test('Cannonball advances each encounter once and holds the tunnel chorus until the exit', async (t) => {

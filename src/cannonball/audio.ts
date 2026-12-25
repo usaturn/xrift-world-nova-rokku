@@ -5,7 +5,9 @@ import { useWorldAudio, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo } from 'react'
 import { FileLoader } from 'three'
 import { marks } from './course'
+import { createDialogue, jobVoice, voiceFile } from './dialogue'
 import { toMain } from './fessler'
+import type { Job } from './jobs'
 import { tuning, type Cue, type Run } from './run'
 import { createSoundtrack } from './soundtrack'
 
@@ -142,7 +144,43 @@ type Voices = {
   /** Added by limits: the LIMITS pack's open exhausts, panned toward the nearest member */
   pack: { low: OscillatorNode; high: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
   music: ReturnType<typeof createSoundtrack>
+  dialogue: ReturnType<typeof createDialogue>
   started: Set<AudioScheduledSourceNode>
+}
+
+async function loadAudio(ctx: AudioContext, baseUrl: string, file: string) {
+  const loader = new FileLoader<ArrayBuffer>().setResponseType('arraybuffer')
+  const data = await loader.loadAsync(baseUrl + 'cannonball/' + file)
+  // decodeAudioData detaches its input. Three can share the file between simultaneous loads.
+  return ctx.decodeAudioData(data.slice(0))
+}
+
+/** The cabinet reveals the message only while inspecting a completed order. */
+export function useJobVoice(enabled: boolean, job: Job | undefined) {
+  const { getContext, getDestination } = useWorldAudio()
+  const { baseUrl } = useXRift()
+  const id = enabled && job ? jobVoice(job) : undefined
+  const ctx = id ? getContext() : null
+  const destination = id ? getDestination() : null
+  useEffect(() => {
+    if (!id || !ctx || !destination) return
+    const source = ctx.createBufferSource()
+    let closed = false
+    loadAudio(ctx, baseUrl, voiceFile(id)).then(
+      buffer => {
+        if (closed) return
+        source.buffer = buffer
+        source.connect(destination)
+        source.start()
+      },
+      error => console.warn('KAZEになれ の台詞を読み込めませんでした', id, error),
+    )
+    return () => {
+      closed = true
+      if (source.buffer) source.stop()
+      source.disconnect()
+    }
+  }, [ctx, destination, baseUrl, id])
 }
 
 export function useDriveAudio(enabled: boolean) {
@@ -176,7 +214,10 @@ export function useDriveAudio(enabled: boolean) {
     const data = noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
 
-    const gain = (value: number, to: AudioNode = out) => {
+    // Leave short feedback cues alone while the engine, traffic and music duck under a voice.
+    const backing = ctx.createGain()
+    backing.connect(out)
+    const gain = (value: number, to: AudioNode = backing) => {
       const node = ctx.createGain()
       node.gain.value = value
       node.connect(to)
@@ -220,7 +261,7 @@ export function useDriveAudio(enabled: boolean) {
     // Siren: 700 / 950 Hz alternating every 0.5 s, panned toward the nearest pursuer.
     const pan = ctx.createStereoPanner()
     const sirenGain = gain(0, pan)
-    pan.connect(out)
+    pan.connect(backing)
     const tone = ctx.createOscillator()
     tone.type = 'triangle'
     tone.frequency.value = 825
@@ -235,12 +276,12 @@ export function useDriveAudio(enabled: boolean) {
     const busFilter = ctx.createBiquadFilter()
     busFilter.type = 'lowpass'
     busFilter.frequency.value = 20000
-    busFilter.connect(out)
+    busFilter.connect(backing)
     const busGain = gain(1, busFilter)
     // LIMITS pack: two detuned sawtooths, a lowpass that opens as they close in, a slow wobble on the pitch.
     const packPan = ctx.createStereoPanner()
     const packGain = gain(0, packPan)
-    packPan.connect(out)
+    packPan.connect(backing)
     const packFilter = ctx.createBiquadFilter()
     packFilter.type = 'lowpass'
     packFilter.frequency.value = 300
@@ -258,6 +299,7 @@ export function useDriveAudio(enabled: boolean) {
       node.start()
       started.add(node)
     }
+    const load = (file: string) => loadAudio(ctx, baseUrl, file)
     const voices: Voices = {
       ctx,
       out,
@@ -267,12 +309,8 @@ export function useDriveAudio(enabled: boolean) {
       siren: { tone, gain: sirenGain, pan },
       bus: { gain: busGain, filter: busFilter },
       pack: { low: packLow, high: packHigh, filter: packFilter, gain: packGain, pan: packPan },
-      music: createSoundtrack(ctx, busGain, async (file) => {
-        const loader = new FileLoader<ArrayBuffer>().setResponseType('arraybuffer')
-        const data = await loader.loadAsync(baseUrl + 'cannonball/' + file)
-        // decodeAudioData detaches its input. Three can share the file between simultaneous loads.
-        return ctx.decodeAudioData(data.slice(0))
-      }),
+      music: createSoundtrack(ctx, busGain, load),
+      dialogue: createDialogue(ctx, out, backing.gain, load),
       started,
     }
     box.voices = voices
@@ -282,6 +320,7 @@ export function useDriveAudio(enabled: boolean) {
     wake(voices, box)
     return () => {
       voices.music.dispose()
+      voices.dialogue.dispose()
       if (import.meta.env.DEV && dev.cannonballAudio === box) delete dev.cannonballAudio
       box.voices = null
       box.held = false
@@ -617,6 +656,7 @@ export function useDriveAudio(enabled: boolean) {
       // Open on the first syllable at the portal, before the AR signal has fully recovered.
       const s = run.course.fessler ? toMain(view.s) : view.s
       const tunnel = s >= marks.undersea[0] && s < marks.undersea[1]
+      voices.dialogue.update(view, tunnel, run.ended)
       voices.bus.filter.frequency.setTargetAtTime(tunnel ? 1200 : view.cut ? 900 : 20000, t, tunnel || view.cut ? 0.2 : 0.03)
     },
     [box],
@@ -635,6 +675,7 @@ export function useDriveAudio(enabled: boolean) {
       out.gain.cancelScheduledValues(t)
       out.gain.setTargetAtTime(paused ? 0 : 1, t, 0.02)
       voices.music.hold(paused)
+      voices.dialogue.hold(paused)
     },
     [box],
   )

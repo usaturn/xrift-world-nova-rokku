@@ -87,6 +87,7 @@ function devOptions(previewStyle?: PreviewStyle) {
           t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296
         }
+  if (previewStyle === 'chorus') return { previewStyle, from: marks.undersea[0], random }
   // Approach the gate via the last DAK before the city. The chase starts at the base as usual.
   if (previewStyle) return { previewStyle, from: previewStyle === 'fessler' ? 4700 : undefined, random }
   return { from: previewTumbler ? marks.base[1] + 5 : from, random, previewTumbler }

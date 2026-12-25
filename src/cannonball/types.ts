@@ -17,6 +17,8 @@ export const playerCar = { maker: 'モンツァ', model: 'Model AX5' } as const
 export const blakkHound = 'BLAKK HOUND'
 export const darkTumbler = 'ダークタンブラー'
 export const ghostGate = 'ゴーストゲート'
+/** Length of the light show at the tunnel exit, in beats after the first downbeat. */
+export const midnightLightBeats = 24
 export const guardRadius = 1.8
 export const guardOffset = 4.5
 export const cityCopperMultiplier = 16
@@ -429,14 +431,13 @@ export type Radio = { who: string; text: string; age: number }
 
 /**
  * Added by messages: whose voice a comms log line is, for the speaker's color. 'crew' the Cannonball members,
- * 'hound' BLAKK HOUND, 'army' the Dark Tumbler pilot, 'guard' the Fessler border patrol,
- * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the
- * drivers of the traffic, 'other' anyone else (“鉄壁の”ミロワール)
+ * 'hound' BLAKK HOUND, 'army' N◎VA army, 'guard' the Fessler border patrol including “鉄壁の”ミロワール,
+ * 'limits' LIMITS, 'shinsei' 新星狂走會, 'civilian' the drivers of the traffic
  */
-export type Side = 'crew' | 'hound' | 'army' | 'guard' | 'limits' | 'shinsei' | 'civilian' | 'other'
+export type Side = 'crew' | 'hound' | 'army' | 'guard' | 'limits' | 'shinsei' | 'civilian'
 
 /** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
-export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean }
+export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean; voice?: string }
 
 /** A recent nitro gain for the HUD breakdown. `amount` is the actual gauge gain (0..1); `age` advances in run.tick */
 export type NitroGain = { source: string; amount: number; age: number }
@@ -457,7 +458,7 @@ export type Result = {
   /** Held copper lost (half on wrecked / quit, all on busted) */
   penalty: number
   reason: Ending
-  capturedBy?: 'hound' | 'army'
+  capturedBy?: 'hound' | 'army' | 'escort'
   distance: number
   /** Skims and tethers that took cash */
   snatches: number
