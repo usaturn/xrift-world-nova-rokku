@@ -245,9 +245,10 @@ async function cabinet(t, search) {
   const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
   await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {}, xr } })
   globalThis.window = { location: new URL('http://localhost/' + search) }
-  let controls
+  let controls, updateStars
   function Cabinet() {
-    const { arcade } = useHarpo(false, [0, 0, 0], 1, new Set())
+    const { arcade, updateStars: light } = useHarpo(false, [0, 0, 0], 1)
+    updateStars = light
     controls = Children.toArray(arcade.props.children).find(({ props }) => props.start || props.finish).props
     return null
   }
@@ -259,9 +260,35 @@ async function cabinet(t, search) {
   return {
     vite,
     get controls() { return controls },
+    light: (...steps) => flushSync(() => {
+      for (const indices of steps) updateStars(new Set(indices))
+    }),
     act: fn => flushSync(() => fn(controls)),
   }
 }
+
+test('ordinary steps leave the cabinet alone, but switching games picks up the lit stars', async (t) => {
+  const shop = await cabinet(t, '')
+  const { stars } = await shop.vite.ssrLoadModule('/src/stars.ts')
+  shop.act(() => {}) // Flush the initial score and career loads before stepping.
+  const { games, index } = shop.controls
+  const other = games.findIndex((_, i) => i !== index)
+  const indices = stars.flatMap((star, i) => star.name === games[other].guard.artist ? [i] : [])
+  const before = shop.controls
+  shop.light(indices.slice(0, 1))
+  assert.ok(shop.controls === before, 'an ordinary step re-rendered the cabinet')
+  shop.light(indices)
+  shop.act(c => c.choose(other))
+  const mode = shop.controls.mode
+  assert.ok(mode)
+  shop.act(c => c.start())
+  shop.light([])
+  assert.equal(shop.controls.mode, mode)
+  shop.act(c => c.finish(0))
+  assert.equal(shop.controls.mode, undefined)
+  shop.light(indices, [])
+  assert.equal(shop.controls.mode, undefined, 'the last change before the next frame must win')
+})
 
 test('the star mode stays on the storefront after a finish, even with no matching stars', async (t) => {
   const shop = await cabinet(t, '?harpo=kaze')
@@ -1269,6 +1296,43 @@ test('a single replacement loop plays at the arcade without the house band', asy
   }
 })
 
+test('DAK prepares the next page across frames and catches up after a skipped issue', async (t) => {
+  const vite = await worldServerWithSdk()
+  t.after(() => vite.close())
+  const { createDisplay } = await vite.ssrLoadModule('/src/dak/StreetDak.tsx')
+  const { broadcastAt, pageSeconds, fadeSeconds } = await vite.ssrLoadModule('/src/dak/programme.ts')
+  const atlas = await loadImage('public/neuro.webp')
+  const plate = await loadImage('public/dak-plate.webp')
+  const previous = globalThis.document
+  globalThis.document = { createElement: () => createCanvas(1, 1) }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  const display = createDisplay(atlas, plate)
+  t.after(() => display.dispose())
+  const { picture, following, fade } = display.material.uniforms
+  const version = () => picture.value.version + following.value.version
+  display.update(0)
+  const first = picture.value
+  const start = version()
+  const lead = pageSeconds - fadeSeconds
+  for (let frame = 1; frame < 60; frame++) display.update(lead * frame / 60)
+  assert.ok(version() > start, 'the full next page was drawn in the first frame')
+  const ready = following.value
+  const printed = version()
+  display.update(pageSeconds)
+  assert.equal(picture.value, ready)
+  assert.equal(following.value, first)
+  assert.equal(version(), printed, 'page turnover caused another full upload')
+  const late = 4 * pageSeconds - fadeSeconds / 4
+  const versions = [first.version, ready.version]
+  display.update(late)
+  assert.ok(fade.value > 0.5)
+  assert.equal(display.selected, broadcastAt(late).next)
+  assert.ok(first.version > versions[0] && ready.version > versions[1], 'both pages must be ready mid-fade')
+})
+
 test('each DAK slot shows one complete illustrated article on the street and in both reader layouts', async () => {
   const vite = await worldServer()
   try {
@@ -1776,7 +1840,11 @@ test('all district meshes have finite coordinates and valid surface indices', as
       const sheet = JSON.parse(readFileSync('src/boutique.json', 'utf8'))
       const atlas = new Texture()
       const root = createRoot({})
-      await root.configure({ frameloop: 'never', gl: { render() {}, setSize() {}, setPixelRatio() {} } })
+      const prepared = new Set()
+      await root.configure({
+        frameloop: 'never',
+        gl: { render() {}, setSize() {}, setPixelRatio() {}, initTexture(texture) { prepared.add(texture) } },
+      })
       const store = root.render(createElement(Outfits, { scene, atlas }))
       const { scene: display, advance } = store.getState()
       display.updateMatrixWorld()
@@ -1814,7 +1882,9 @@ test('all district meshes have finite coordinates and valid surface indices', as
       let transition = []
       try {
         for (let frame = 0; frame < 600 && runs.length < 3; frame++) {
+          const before = prepared.size
           advance(frame / 4)
+          assert.ok(prepared.size - before <= 1, 'several outfits uploaded in one frame')
           const shown = visible(display)
           assert.deepEqual(sample(visible(reflected)), sample(shown))
           const plates = shown.filter((m) => m.material.map === atlas)
@@ -1823,6 +1893,9 @@ test('all district meshes have finite coordinates and valid surface indices', as
             assert.equal(items.length, 6)
             const from = items.filter((item) => runs.at(-1).includes(item.name))
             const to = items.filter((item) => !from.includes(item))
+            if (runs.length === 1) {
+              assert.ok(to.every(item => prepared.has(item.material.uniforms.fabric.value)), 'cold textures at the first fade')
+            }
             const weight = opacity(to[0])
             assert.ok(weight > (transition.at(-1) ?? 0) && weight < 1)
             assert.ok(from.every((m) => Math.abs(opacity(m) + weight - 1) < 1e-6))

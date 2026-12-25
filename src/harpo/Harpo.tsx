@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { useTeleport, type TeleportDestination } from '@xrift/world-components'
 import { shopCenter, type Point } from '../layout'
 import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
@@ -111,7 +111,7 @@ function cannonballPreview(): { index: number; mode: StarMode; previewStyle?: Pr
 }
 
 // Game selection, wallet and placement belong to the arcade, outside individual runs.
-export function useHarpo(sound: boolean, position: Point, scale: number, lit: ReadonlySet<number>) {
+export function useHarpo(sound: boolean, position: Point, scale: number) {
   const { teleport } = useTeleport()
   const [bank, setBank] = useState(0)
   // A new run restores the last remaining special charges for the selected game.
@@ -130,7 +130,17 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   const activePreview = preview?.index === selected ? preview : undefined
   const previewStyle = activePreview?.previewStyle
   const reverse = game.id === 'cannonball' && (previewStyle ?? career.setup.style) === 'reverse'
-  const mode = reverse ? undefined : activePreview?.mode ?? starMode(lit, game.guard, game.modes)
+  // Most steps only change the pavement. Keep each game's mode ready for a switch
+  // without asking the whole street to render again for each individual star.
+  const [modes, setModes] = useState<StarMode[]>([])
+  const latestModes = useRef(modes)
+  const updateStars = useCallback((lit: ReadonlySet<number>) => {
+    const next = games.map((entry) => starMode(lit, entry.guard, entry.modes))
+    if (next.every((value, i) => value === latestModes.current[i])) return
+    latestModes.current = next
+    setModes(next)
+  }, [])
+  const mode = reverse ? undefined : activePreview?.mode ?? modes[selected]
   const [lastDrive, setLastDrive] = useState<Result>()
   const [run, play] = useState<{ mode: StarMode; attempt?: number; previewStyle?: PreviewStyle } | null>(null)
   const { scores, record } = useScores(game.id)
@@ -173,6 +183,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number, lit: Re
   }
   return {
     lastDrive,
+    updateStars,
     profile: career.profile,
     playing: !!run,
     away: !!run && !!game.away,
