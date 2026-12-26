@@ -48,7 +48,7 @@ import { complete, createRun, type Controls, type Cue, type PreviewStyle } from 
 import { createDriveKeys, watchDriveLock } from './secondaryInput'
 import { Traffic } from './Traffic'
 import { EncounterIntro } from './EncounterIntro'
-import { arLayer, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
+import { arLayer, carSize, cockpit, courseOrigin, cutTiming, cutVeil, roadPoint, type Look, type RoadFrame } from './types'
 
 complete(baseCourse)
 
@@ -107,7 +107,22 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   useEffect(() => {
     cue.current = audio.cue
   }, [audio.cue])
-  const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), { setup, profile, ...devOptions(previewStyle) }))
+  const track = useRef<Group>(null)
+  const getScene = useThree(state => state.get)
+  const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), {
+    setup, profile, ...devOptions(previewStyle),
+    inView(road, vehicle) {
+      if (!track.current) return false
+      const point = new Vector3()
+      roadPoint(road, vehicle.s, vehicle.x, carSize[vehicle.kind].height / 2, { x: 0, y: 0, z: 0, yaw: 0 }, point)
+      track.current.localToWorld(point)
+      const cameras = gl.xr.isPresenting ? gl.xr.getCamera().cameras : [getScene().camera]
+      return cameras.some(eye => {
+        const { x, y, z } = point.clone().project(eye)
+        return Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
+      })
+    },
+  }))
   const [course, setCourse] = useState(run.course)
   // Development: expose the run for browser checks. cannonballPeek(yaw°, pitch°, eyeY?) renders the view from the
   // driver's eye in the car group (+yaw turns left, -pitch looks down; eyeY replaces only the height) and returns it
@@ -443,7 +458,7 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   const sphere = gl.xr.isPresenting ? 1.3 : 1
   return (
     <group>
-      <group position={courseOrigin}>
+      <group position={courseOrigin} ref={track}>
         <CourseScene view={run.view} route={course} />
         <MidnightLights view={run.view} course={course} />
         <FesslerLinks unlocked={run.view.gateUnlocked} />
