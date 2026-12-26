@@ -64,7 +64,7 @@ const inputStale = 250
 const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
 /** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice */
-function devOptions(previewStyle?: PreviewStyle) {
+export function devOptions(previewStyle?: PreviewStyle) {
   if (!import.meta.env.DEV) return {}
   const query = new URLSearchParams(window.location.search)
   const at = query.get('cannonball')
@@ -87,6 +87,7 @@ function devOptions(previewStyle?: PreviewStyle) {
           t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296
         }
+  if (previewStyle === 'hound') return { previewStyle, from: baseCourse.sections.find(s => s.id === 'midnight')!.start, random }
   if (previewStyle === 'chorus') return { previewStyle, from: marks.undersea[0], random }
   // Approach the gate via the last DAK before the city. The chase starts at the base as usual.
   if (previewStyle) return { previewStyle, from: previewStyle === 'fessler' ? 4700 : undefined, random }

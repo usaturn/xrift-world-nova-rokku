@@ -1,31 +1,24 @@
 import type { Job } from './jobs'
-import type { ChatKey } from './radio'
+import { chats, voicedSpeakers, type ChatKey } from './radio.ts'
 import type { FeedLine, RunView } from './types'
 
 export const trueEnding = { voice: 'ending.true', text: 'いい走りだ、カゼ！　次は俺が止めてみせるよ！' }
+export const escapeEnding = { voice: 'ending.escape', text: '雷より速い奴がいるとはな。今夜からお前が、カゼだ' }
 
-// One-based take numbers match the script. A missing take stays text-only, even for the same speaker.
-const countdown = 'countdown.1'
-const recorded = new Set<string>([
-  countdown, 'airport.1', 'armyRadio.1', 'tumblerImpact.1', 'tumblerJammed.1',
-  'shinseiQueen.1', 'shinseiQueenGone.1', 'shinseiWrecked.1',
-  'reiFirst.1', 'reiWithdraw.1', 'reiBreakout.1', 'reiRoadblock.1',
-  'modeEscape.1', 'tutorial.1', 'nitroEmpty.1', 'nitroFull.1', 'damage.1', 'damage.2',
-  'dakClose.1', 'tunnel.1', 'duelWarning.1', 'wrecked.1',
-  'gateFork.1', 'gateClosed.1', 'trunk.1', 'gateApproach.1', 'gateOpen.1', 'guardAim.1', 'gateReturn.1',
-] satisfies `${ChatKey}.${number}`[])
-
+// The two pilots share a script except for the Dark Tumbler's launch.
 export function radioVoice(key: ChatKey, index: number, duel: boolean) {
-  const id = key + '.' + (index + 1)
-  if (!recorded.has(id)) return
-  return duel && key === 'tumblerJammed' ? 'narukamiJammed.1' : id
+  const { who, lines } = chats[key]
+  if (!voicedSpeakers.has(who) || !lines[index]) return
+  if (duel && key === 'tumblerLaunch') return
+  const take = duel && (key === 'tumblerJammed' || key === 'tumblerCapture') ? key.replace('tumbler', 'narukami') : key
+  return take + '.' + (index + 1)
 }
 
 export function jobVoice(job: Job) {
-  if (job === 'steel' || job === 'eco') return 'job.' + job
+  return 'job.' + job
 }
 
-// The two pilots and the impact call are louder than the rest of the radio masters.
+// The original jamming and impact calls are louder than the rest of the radio masters.
 const level: Record<string, number> = { 'tumblerJammed.1': 0.58, 'narukamiJammed.1': 0.72, 'tumblerImpact.1': 0.55 }
 export const voiceLevel = (id: string) => level[id] ?? 1
 export const voiceFile = (id: string) => 'voices/' + id + '.mp3'
@@ -37,7 +30,8 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
   channel.connect(output)
   let last: FeedLine | undefined
   let finished = false
-  let pending: Pick<FeedLine, 'voice' | 'age' | 'urgent'> | undefined
+  type Line = Pick<FeedLine, 'voice' | 'age' | 'urgent'>
+  let pending: { line: Line; id: string; interrupt: boolean }[] = []
   let live: AudioBufferSourceNode | undefined
   let started = 0
   let held = false
@@ -51,7 +45,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
       error => {
         // Drop this call. A later occurrence can retry without a request every frame.
         cache.delete(id)
-        if (pending?.voice === id) pending = undefined
+        pending = pending.filter(call => call.id !== id)
         console.warn('KAZEになれ の台詞を読み込めませんでした', id, error)
       },
     )
@@ -82,47 +76,73 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
     source.start(ctx.currentTime, offset)
   }
 
+  function enqueue(lines: Line[], interrupt = false) {
+    for (const line of lines) {
+      if (!line.voice) continue
+      prepare(line.voice)
+      pending.push({ line, id: line.voice, interrupt })
+      interrupt = false
+    }
+  }
+
+  function receive(feed: FeedLine[]) {
+    const first = last ? feed.indexOf(last) + 1 : 0
+    if (last && first === 0) stop() // The road changed and the log was cleared.
+    const calls = feed.slice(first).filter(line => line.voice && line.age <= 2.5)
+    const orders = calls.filter(line => line.urgent)
+    // The army handover can put three speakers on air in a single frame.
+    // The driving tips just after its cutscene should not cut the exchange short.
+    const followUp = orders[0]?.voice === 'tumblerHint.1' || orders[0]?.voice === 'tumblerLure.1'
+    if (orders.length && !followUp) {
+      pending.length = 0
+      enqueue(orders, true)
+    } else {
+      // A line that has scrolled off the log no longer ages. Only keep visible replies and the latest chatter.
+      pending = pending.filter(({ line }) => (line.urgent || !calls.length) && feed.some(entry => entry === line))
+      enqueue(orders.length ? orders : calls.slice(-1))
+    }
+  }
+
   function update(view: RunView, tunnel: boolean, ended: number) {
     if (held) return
-    // Several urgent calls can air in one tick. The last caption alone can hide a voiced order.
     const { feed, result } = view
     const newest = feed[feed.length - 1]
     if (result && !finished) {
       finished = true
       stop()
-      pending = undefined
-      if (result.ending === 'true') {
-        pending = { age: 0, voice: trueEnding.voice }
-      } else if (result.reason === 'wrecked') pending = newest
+      pending.length = 0
+      if (result.ending) {
+        const ending = result.ending === 'true' ? trueEnding : escapeEnding
+        enqueue([{ age: 0, voice: ending.voice }])
+      } else if (result.reason === 'busted') {
+        // Only a police arrest has two calls: Rei, then the crew.
+        enqueue(feed.slice(result.capturedBy === 'hound' ? -2 : -1))
+      } else if (result.reason === 'wrecked' || (result.reason === 'goal' && !view.chase)) {
+        enqueue(feed.slice(-1))
+      }
     } else if (!result && tunnel) {
       stop()
-      pending = undefined
+      pending.length = 0
     } else if (!result && newest !== last) {
-      if (last && !feed.includes(last)) {
-        pending = undefined
-        stop()
-      }
-      for (let i = feed.length - 1; i >= 0 && feed[i] !== last; i--) {
-        if (feed[i].voice) {
-          pending = feed[i]
-          break
-        }
-      }
+      receive(feed)
     }
     last = newest
-    if (!pending?.voice) return
-    if (pending.age > 2.5 || ended > 2.5) {
-      pending = undefined
-      return
+    // Give replies time to follow the first speaker. Drop routine chatter as soon as it goes stale.
+    while (pending.length) {
+      const { line, interrupt } = pending[0]
+      if (Math.max(line.age, ended) <= (line.urgent && !interrupt ? 7 : 2.5)) break
+      pending.shift()
     }
-    const id = pending.voice
-    prepare(id)
+    if (!pending.length || (live && !pending[0].interrupt)) return
+    // Keep the first bar of the chorus clear when the signal returns.
+    if (!result && view.midnightBeat !== undefined && view.midnightBeat < 4 && !pending[0].line.urgent) return
+    const { id } = pending[0]
     const buffer = cache.get(id)
-    if (!buffer || ctx.state !== 'running' || (live && !pending.urgent)) return
+    if (!buffer || ctx.state !== 'running') return
     stop()
     channel.gain.value = voiceLevel(id)
     start(buffer)
-    pending = undefined
+    pending.shift()
   }
 
   function hold(value: boolean) {
@@ -136,7 +156,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
     }
   }
 
-  prepare(countdown)
+  prepare('countdown.1')
   function dispose() {
     stop()
     channel.disconnect()

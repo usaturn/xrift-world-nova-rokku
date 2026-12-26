@@ -34,6 +34,7 @@ import { clockNow, swapClock, type Theme } from './theme'
 import type { Score } from './scores'
 import type { Game } from './Harpo'
 
+const previewNames = { ...styles, chorus: '海底トンネル', hound: 'ブラックハウンド' }
 const ink = '#120610'
 
 // The poster plane and its housing, in metres.
@@ -116,7 +117,7 @@ type Props = {
 }
 
 export function Launcher({ career, games, index, choose, mode, previewStyle, scores, bank, sound, start, z }: Props) {
-  const previewLabel = previewStyle && 'デバッグ　' + (previewStyle === 'chorus' ? '海底トンネル' : styles[previewStyle]) + '（記録なし）'
+  const previewLabel = previewStyle && 'デバッグ　' + previewNames[previewStyle] + '（記録なし）'
   const game = games[index]
   const theme = game.theme
   const portrait = useThree(({ size }) => size.width / size.height < 1.08)

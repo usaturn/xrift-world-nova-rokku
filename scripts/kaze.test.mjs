@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { statSync } from 'node:fs'
+import { globSync, statSync } from 'node:fs'
 import test from 'node:test'
 import { createCanvas } from '@napi-rs/canvas'
 import { createServer } from 'vite'
@@ -14,7 +14,7 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 test.after(() => vite.close())
 const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
 const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
-const { radioVoice, jobVoice } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
+const { radioVoice, jobVoice, trueEnding, escapeEnding, voiceFile } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
 const { createDriveKeys, watchDriveLock } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
 const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
@@ -854,19 +854,22 @@ function challenge(mode, job) {
   return { run, unit }
 }
 
-test('every recorded radio variant and job reply resolves to a nonempty audio file', () => {
-  const ids = new Set(jobIds.map(jobVoice).filter(Boolean))
+test('radio, jobs and endings account for every voice file and leave traffic unvoiced', () => {
+  const ids = new Set([trueEnding.voice, escapeEnding.voice, ...jobIds.map(jobVoice)])
   for (const [key, chat] of Object.entries(chats)) {
     for (const duel of [false, true]) {
       for (const index of chat.lines.keys()) {
         const id = radioVoice(key, index, duel)
+        if (chat.who.side === 'civilian') assert.equal(id, undefined, key)
         if (id) ids.add(id)
       }
     }
   }
-  for (const id of ids) {
-    const file = statSync(`public/cannonball/voices/${id}.mp3`)
-    assert.ok(file.isFile() && file.size > 0, id)
+  const files = globSync('voices/*.mp3', { cwd: 'public/cannonball' })
+  assert.deepEqual(new Set(files), new Set([...ids].map(voiceFile)))
+  for (const path of files) {
+    const file = statSync('public/cannonball/' + path)
+    assert.ok(file.isFile() && file.size > 0, path)
   }
 })
 

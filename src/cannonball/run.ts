@@ -107,7 +107,7 @@ export type Cue =
 /** What the driver asks for this frame. `look`: gaze yaw relative to the road (radians, + = right), or null */
 export type Controls = { forward: number; right: number; nitro: boolean; look: number | null }
 
-export type PreviewStyle = 'reverse' | 'fessler' | 'chorus'
+export type PreviewStyle = 'reverse' | 'fessler' | 'chorus' | 'hound'
 
 export type RunOptions = {
   previewStyle?: PreviewStyle
@@ -638,7 +638,7 @@ export function createRun(
   const style = options.setup?.style ?? 'normal'
   const preview = import.meta.env.DEV ? options.previewStyle : undefined
   const unlocked = availableStyles(profile)
-  const selected = preview === 'chorus' ? 'normal' : preview ?? (unlocked.includes(style) ? style : 'normal')
+  const selected = preview === 'chorus' || preview === 'hound' ? 'normal' : preview ?? (unlocked.includes(style) ? style : 'normal')
   const gateUnlocked = selected === 'fessler' || (selected === 'normal' && unlocked.includes('fessler'))
   let cityActive = false
   let traversed = false
@@ -2721,9 +2721,11 @@ export function createRun(
       } else if (kind === 'fortress') {
         const inside = view.s >= start && view.s <= end
         view.signal = approach(view.signal, inside ? 0 : 1, dt / (inside ? 0.3 : 0.6))
-        if (view.s > start - Math.max(250, 3.5 * view.speed) && view.s < start) {
-          chatter('tunnel')
-          if (view.heat >= 1) chatter('reiTunnel')
+        // Warn before the cut to the harbour, leaving time for Leon and the tuner's last call before signal loss.
+        const ahead = start - view.s
+        if (ahead > 0 && !spoken.has('tunnel')) {
+          if (ahead < Math.max(250, 3.5 * view.speed)) chatter('tunnel')
+          else if (view.heat >= 1 && ahead < Math.max(800, 12 * view.speed)) chatter('reiTunnel')
         }
         if (event.state === 0 && inside) {
           event.state = 1
@@ -3908,6 +3910,7 @@ export function createRun(
       view.clock = 45
       if (course.fessler && from < mergeS) view.clock += detourSeconds
       if (options.previewTumbler) view.heat = 5
+      if (preview === 'hound') view.heat = 1.5
       if (preview === 'chorus') view.cash = tumbler.minCash
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length

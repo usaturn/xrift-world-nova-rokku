@@ -390,6 +390,26 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   assert.deepEqual(shop.controls.scores, scores)
 })
 
+test('the Hound preview starts a real pursuit with its intro and leaves the driver record untouched', async (t) => {
+  const shop = await cabinet(t, '?cannonball=hound&seed=1')
+  const { devOptions } = await shop.vite.ssrLoadModule('/src/cannonball/Cannonball.tsx')
+  const { createRun, pursuingHound } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await shop.vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { bank, career } = shop.controls
+  shop.act(() => t.mock.timers.tick(3000))
+  const run = createRun(course, bank, undefined, () => {}, devOptions(shop.controls.previewStyle))
+  run.begin()
+  for (let i = 0; i < 200 && !run.intro; i++) {
+    run.tick(0.05, { forward: 0, right: 0, look: null, nitro: false })
+  }
+  assert.ok(run.cars.some(pursuingHound))
+  assert.equal(run.intro?.kind, 'hound')
+  assert.ok(run.view.feed.some(line => line.side === 'hound' && line.voice))
+  shop.act(c => c.report({ earned: 100 }, false))
+  assert.equal(shop.controls.bank, bank)
+  assert.deepEqual(shop.controls.career.profile, career.profile)
+})
+
 test('the chorus preview triggers the warning without music and never banks its preview funds', async (t) => {
   const shop = await cabinet(t, '?cannonball=chorus')
   const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
@@ -505,6 +525,32 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
   assert.notEqual(chasing[0], guarding[0])
   guard.active = false
   assert.equal(frames(4).length, 0)
+})
+
+test('the first Hound shot shows a car with flashing lights while its GLB is unavailable', async (t) => {
+  const vite = await worldServerWithSdk()
+  t.after(() => vite.close())
+  const { introVehicles } = await vite.ssrLoadModule('/src/cannonball/introVehicles.ts')
+  const previous = globalThis.document
+  globalThis.document = { createElement: () => createCanvas(1, 1) }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  const shot = introVehicles('hound', '/', false)
+  assert.ok(shot)
+  t.after(() => shot.dispose())
+  const meshes = []
+  const lights = []
+  shot.group.traverseVisible(node => {
+    if (node.isMesh) meshes.push(node)
+    if (node.isPointLight) lights.push(node)
+  })
+  assert.ok(meshes.some(mesh => mesh.geometry.attributes.position.count > 0))
+  shot.animate(0.1, 0, 0)
+  const before = lights.map(light => light.intensity)
+  shot.animate(0.15, 0, 1)
+  assert.notDeepEqual(lights.map(light => light.intensity), before)
 })
 
 test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and takes over only once', async (t) => {
@@ -710,7 +756,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   assert.ok(!view.feed.some((line) => line.side === 'hound' && line.age === 0))
 })
 
-test('Cannonball plays aired messages once, resumes mid-line and drops late radio at the tunnel and finish', async () => {
+async function dialoguePlayer() {
   const { createDialogue } = await import('../src/cannonball/dialogue.ts')
   const starts = []
   const ctx = {
@@ -728,8 +774,20 @@ test('Cannonball plays aired messages once, resumes mid-line and drops late radi
     loading.set(file, () => resolve({ file, duration: 4 }))
     return promise
   })
-  const view = { feed: [{ voice: 'order', age: 0, urgent: true }, { age: 0, urgent: true }] }
+  const view = { feed: [] }
   const tick = (tunnel = false) => dialogue.update(view, tunnel, view.result ? 0 : -1)
+  async function play() {
+    tick()
+    for (const resolve of loading.values()) resolve()
+    await Promise.resolve()
+    tick()
+  }
+  return { dialogue, view, ctx, loading, tick, play, starts }
+}
+
+test('Cannonball plays aired messages once, resumes mid-line and drops late radio at the tunnel and finish', async () => {
+  const { dialogue, view, ctx, loading, tick, play, starts } = await dialoguePlayer()
+  view.feed.push({ voice: 'order', age: 0, urgent: true }, { age: 0, urgent: true })
   tick()
   dialogue.hold(true)
   loading.get('voices/order.mp3')()
@@ -758,10 +816,7 @@ test('Cannonball plays aired messages once, resumes mid-line and drops late radi
 
   view.feed.push({ voice: 'finish', age: 0, urgent: true })
   view.result = { reason: 'goal', ending: 'true' }
-  tick()
-  for (const resolve of loading.values()) resolve()
-  await Promise.resolve()
-  tick()
+  await play()
   assert.equal(starts.length, 3)
   const ending = starts.at(-1).source
   assert.ok(readFileSync('public/cannonball/' + ending.buffer.file).length)
@@ -769,6 +824,63 @@ test('Cannonball plays aired messages once, resumes mid-line and drops late radi
   tick()
   assert.equal(starts.length, 3)
   dialogue.dispose()
+})
+
+test('simultaneous orders play in sequence, but a new emergency cuts off stale instructions', async () => {
+  const { dialogue, view, play, starts } = await dialoguePlayer()
+  const { voiceFile } = await import('../src/cannonball/dialogue.ts')
+  const orders = ['first', 'reply', 'last'].map(voice => ({ voice, age: 0, urgent: true }))
+  view.feed = [...orders]
+  await play()
+  assert.equal(starts[0].source.buffer.file, voiceFile(orders[0].voice))
+  for (const line of orders) line.age += starts[0].source.buffer.duration
+  view.feed.push({ voice: 'chatter', age: 0 })
+  starts[0].source.onended()
+  await play()
+  assert.equal(starts[1].source.buffer.file, voiceFile(orders[1].voice))
+  const emergency = { voice: 'emergency', age: 0, urgent: true }
+  view.feed.push(emergency)
+  await play()
+  assert.ok(starts[1].source.stopped)
+  assert.equal(starts[2].source.buffer.file, voiceFile(emergency.voice))
+  starts[2].source.onended()
+  await play()
+  assert.equal(starts.length, 3)
+  dialogue.dispose()
+})
+
+test('an expired order cannot give the next ordinary call permission to interrupt', async () => {
+  const { dialogue, view, tick, play, starts } = await dialoguePlayer()
+  view.feed.push({ voice: 'speaking', age: 0 })
+  await play()
+  const delayed = { voice: 'late', age: 0, urgent: true }
+  view.feed.push(delayed)
+  tick()
+  delayed.age = 3
+  view.feed.push({ voice: 'ordinary', age: 0 })
+  await play()
+  assert.equal(starts.length, 1)
+  assert.ok(!starts[0].source.stopped)
+  starts[0].source.onended()
+  tick()
+  assert.equal(starts.length, 2)
+  dialogue.dispose()
+})
+
+test('the finish plays the matching call or cinematic, never an old chase message', async () => {
+  const { escapeEnding, voiceFile } = await import('../src/cannonball/dialogue.ts')
+  for (const reason of ['goal', 'busted', 'escape', 'chase']) {
+    const { dialogue, view, play, starts } = await dialoguePlayer()
+    view.feed.push({ voice: 'earlier', age: 1, urgent: true })
+    view.chase = reason === 'chase' ? {} : undefined
+    view.result = { reason: reason === 'busted' ? 'busted' : 'goal', ending: reason === 'escape' ? 'escape' : undefined }
+    const line = { voice: 'closing', age: 0, urgent: true }
+    if (!view.chase) view.feed.push(line)
+    await play()
+    const expected = reason === 'escape' ? escapeEnding.voice : line.voice
+    assert.deepEqual(starts.map(s => s.source.buffer.file), view.chase ? [] : [voiceFile(expected)])
+    dialogue.dispose()
+  }
 })
 
 test('Cannonball advances each encounter once and holds the tunnel chorus until the exit', async (t) => {
