@@ -29,6 +29,7 @@ import { course as defaultCourse } from './course'
 import { actionButton, amber, blink, boxFor, canvasSize, cyan, escortColor, gold, green, hasCargoTag, hash, isTransport, landscapeTrackWidth, magenta, paintDrone, paintTag, pcCardTop, pcColumnWidth, policeColor, portraitFooterY, red, screenLayout, tagH, tagW } from './hudArt'
 import type { HudProps } from './ArHud'
 import type { Vehicle } from './run'
+import { allowsNitroBoost } from './jobs'
 import { acid, gild, paintBanner, paintGangTag, paintSign, signText } from './limitsArt'
 import { crewText, paintCrewBanner, paintCrewSign, paintCrewTag, riderColor } from './shinseiArt'
 import { arLayer, carSize, reach, roadPoint, sideGap, type Car, type Popup, type RoadFrame, type RunView } from './types'
@@ -581,11 +582,12 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // units so it lines up with the HUD columns. PC: a card in the right column under the wallet and the
     // multiplier. Phones held sideways: a strip right of the speedometer, under the rear warnings and left of
     // the platform's buttons. Upright phones: the strip over the wheel.
+    const canBoost = allowsNitroBoost(view.setup?.job)
     const gang = racing || view.limits ? view.limits : null
-    const headline = gang && signText(gang)?.[0]
+    const gangLines = gang && signText(gang, canBoost)
     // 新星狂走會 (added by shinsei): its sign takes the same place (the two never ride at once).
     const crew = racing || view.shinsei ? view.shinsei : null
-    const crewHeadline = crew && crewText(crew)?.[0]
+    const crewLines = crew && crewText(crew, canBoost)
     const screen = parts.screen
     if (screen.width !== size.width || screen.height !== size.height) {
       const [cw, ch] = canvasSize(Math.max(1, size.width), Math.max(1, size.height))
@@ -638,24 +640,24 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
     // the platform's buttons. Upright phones: the strip over the wheel.
     const sign = pc ? parts.card : parts.banner
     ;(pc ? parts.banner : parts.card).mesh.visible = false
-    sign.mesh.visible = !!headline
-    if (gang && headline) {
+    sign.mesh.visible = !!gangLines
+    if (gang && gangLines) {
       place(sign)
       const p = gang.pressure
-      const key = [headline, gang.age < 0.5 ? Math.floor(gang.age * 30) : 'o', gang.age < 2.6 && blink(t, 4), blink(t, 3), gang.left, Math.floor(p * 50), p > 0.65 && blink(t, 3 + p * 6)].join('|')
+      const key = [...gangLines, gang.age < 0.5 ? Math.floor(gang.age * 30) : 'o', gang.age < 2.6 && blink(t, 4), blink(t, 3), gang.left, Math.floor(p * 50), p > 0.65 && blink(t, 3 + p * 6)].join('|')
       if (key !== sign.key && t - sign.at >= 0.033) {
         sign.key = key
         sign.at = t
-        if (sign === parts.card) paintSign(sign.pen, gang, t)
-        else paintBanner(sign.pen, gang, t)
+        if (sign === parts.card) paintSign(sign.pen, gang, t, gangLines)
+        else paintBanner(sign.pen, gang, t, gangLines)
         sign.map.needsUpdate = true
       }
     }
     // 新星狂走會 sign: on a phone the strip sits where the LIMITS strip does.
     const crewSign = pc ? parts.crewCard : parts.crewBanner
     ;(pc ? parts.crewBanner : parts.crewCard).mesh.visible = false
-    crewSign.mesh.visible = !!crewHeadline
-    if (crew && crewHeadline) {
+    crewSign.mesh.visible = !!crewLines
+    if (crew && crewLines) {
       place(crewSign)
       const p = crew.harm
       const key = [
@@ -663,7 +665,7 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
         crew.age < 0.5 ? Math.floor(crew.age * 30) : 'o',
         crew.age < 2.6 && blink(t, 4),
         blink(t, 3),
-        crewHeadline,
+        ...crewLines,
         crew.ahead,
         crew.hans,
         crew.queen,
@@ -676,8 +678,8 @@ export function ArTags({ view, course = defaultCourse }: HudProps): ReactElement
       if (key !== crewSign.key && t - crewSign.at >= 0.033) {
         crewSign.key = key
         crewSign.at = t
-        if (crewSign === parts.crewCard) paintCrewSign(crewSign.pen, crew, t)
-        else paintCrewBanner(crewSign.pen, crew, t)
+        if (crewSign === parts.crewCard) paintCrewSign(crewSign.pen, crew, t, crewLines)
+        else paintCrewBanner(crewSign.pen, crew, t, crewLines)
         crewSign.map.needsUpdate = true
       }
     }

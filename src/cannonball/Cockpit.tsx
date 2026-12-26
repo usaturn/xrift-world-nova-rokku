@@ -17,6 +17,7 @@
 // outside while the cabin stays in sight. Layout rules (spec 6.4): nothing at z <= -0.5 rises above y = 1.03, the
 // A-pillars stay 5 cm thick, and nothing is added at the top centre where the HUD's clock is.
 import { paints } from './records'
+import { allowsNitroBoost } from './jobs'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as T from 'three'
@@ -1197,7 +1198,7 @@ export function Cockpit({ run }: { run: Run }) {
       else if (lit < 0) paint(L.led + i, palette.magenta, i === sweep ? 0.9 : 0.06)
       else paint(L.led + i, palette.led[i], i < lit ? 1 : 0.07)
     }
-    const nitro = view.nitro >= tuning.nitro.min
+    const nitro = allowsNitroBoost(view.setup?.job) && view.nitro >= tuning.nitro.min
     paint(L.nitro, palette.green, nitro ? (view.boosting ? 0.6 + 0.4 * Math.sin(t * 20) : 1) : 0.06)
     for (let k = 0; k < 3; k++) paint(L.signal + k, palette.cyan, view.signal >= 0.5 ? 0.9 : 0.04)
     for (let j = 0; j < repairs; j++) {

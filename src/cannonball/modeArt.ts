@@ -3,7 +3,8 @@
 // run.ts raises the marks (modeFlash: a popup of kind 'mode' with the reason as its sub); hudArt decides where these
 // go and calls them in its virtual units. The canvas transform does not scale shadows or letter spacing, so each
 // piece reads the pen's scale and applies it itself.
-import { cannonballModeInfo, invincibleInfo, isCannonballMode } from '../stars'
+import { cannonballBonuses, cannonballModeInfo, invincibleInfo, isCannonballMode, type CannonballMode } from '../stars'
+import { allowsNitroBoost, type Job } from './jobs'
 import type { Popup, RunView } from './types'
 
 type Pen = CanvasRenderingContext2D
@@ -59,6 +60,17 @@ export type ModeLook = {
   hidden: boolean
 }
 
+/** Keep the shop and the HUD consistent about which star bonuses the job permits. */
+export function modeEffect(mode: CannonballMode, job: Job | undefined, snatch: boolean) {
+  if (!allowsNitroBoost(job)) {
+    if (mode === 'escape') return '無給油特急のためニトロ加速不可'
+    if (mode === 'breakthrough') return '検問のバリケードを無傷で突破'
+    if (mode === 'judgment' && !snatch) return `コンボが ${cannonballBonuses.comboSeconds} 秒続く`
+  }
+  const info = cannonballModeInfo[mode]
+  return snatch && info.snatchLine ? info.snatchLine : info.line
+}
+
 /** The run's star mode for the HUD; null in a plain run (and in DEAD SIGNAL's modes, which do not work here) */
 export function modeLook(view: RunView): ModeLook | null {
   if (view.mode === 'invincible') {
@@ -68,7 +80,7 @@ export function modeLook(view: RunView): ModeLook | null {
   if (!isCannonballMode(view.mode)) return null
   const info = cannonballModeInfo[view.mode]
   const seal = info.flash.replace(/[《》]/g, '').charAt(0)
-  const line = view.snatch && info.snatchLine ? info.snatchLine : info.line
+  const line = modeEffect(view.mode, view.setup?.job, !!view.snatch)
   return { name: info.name, color: info.color, en: view.mode.toUpperCase(), seal, line, hidden: true }
 }
 

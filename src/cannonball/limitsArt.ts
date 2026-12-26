@@ -188,17 +188,19 @@ const hot = '#ff3156'
 const veil = '#05060770',
   veilBase = '#07080a80'
 
+export type SignText = [headline: string, detail: string, accent: string]
+
 /**
  * Sign lines for the pack's state: [headline, small line, accent], or null when the sign is down.
  * The small line splits at "  /  " when the sign is too narrow for one line.
  */
-export function signText(gang: GangView): [string, string, string] | null {
+export function signText(gang: GangView, canBoost: boolean): SignText | null {
   const a = gang.age
   switch (gang.phase) {
     case 'approach':
       return ['LIMITS 接近', gang.head ? 'STREET GANG  /  HEAD WITH THE GOLD EYE' : 'STREET GANG  /  TAILGATE WARNING', acid]
     case 'harass':
-      return ['LIMITS 襲来', 'NITRO で振り切れ  /  ぶつけさせろ  /  奪い返せ', acid]
+      return ['LIMITS 襲来', (canBoost ? 'NITRO で振り切れ  /  ' : '') + 'ぶつけさせろ  /  奪い返せ', acid]
     case 'shaken':
       return a < 3.5 ? ['SHAKE OFF', `LIMITS を振り切った  +${gang.amount} C`, '#5cff8a'] : null
     case 'crushed':
@@ -275,13 +277,10 @@ function name(c: Pen, text: string, x: number, y: number, size: number, color: s
  * name with the pack's pips, the headline, the small lines (two when long) and, while harassed, the pressure gauge.
  * It unrolls downward from its top edge and only uses the height it needs; the rest stays transparent.
  */
-export function paintSign(c: Pen, gang: GangView, t: number) {
+export function paintSign(c: Pen, gang: GangView, t: number, [big, small, accent]: SignText) {
   const w = c.canvas.width
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, c.canvas.height)
-  const text = signText(gang)
-  if (!text) return
-  const [big, small, accent] = text
   const color = gang.head ? gild : acid
   const harass = gang.phase === 'harass'
   const warn = gang.phase === 'approach' || harass
@@ -320,14 +319,11 @@ export function paintSign(c: Pen, gang: GangView, t: number) {
  * when held sideways. Emblem on the left, headline and small line in the middle, pips on the right, and the
  * pressure gauge along the bottom while harassed. It opens from the middle, within its own width.
  */
-export function paintBanner(c: Pen, gang: GangView, t: number) {
+export function paintBanner(c: Pen, gang: GangView, t: number, [big, small, accent]: SignText) {
   const w = c.canvas.width,
     h = c.canvas.height
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
-  const text = signText(gang)
-  if (!text) return
-  const [big, small, accent] = text
   const color = gang.head ? gild : acid
   const harass = gang.phase === 'harass'
   const warn = gang.phase === 'approach' || harass

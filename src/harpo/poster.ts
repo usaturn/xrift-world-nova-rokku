@@ -1,6 +1,7 @@
 import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { collection } from '../cannonball/collection'
 import { jobs } from '../cannonball/jobs'
+import { modeEffect } from '../cannonball/modeArt'
 import { styles, thresholds, type Profile, type Setup } from '../cannonball/records'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
@@ -16,8 +17,7 @@ function modeLine(game: Game, mode: StarMode, setup: Setup) {
   if (mode === 'invincible')
     return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
   if (isCannonballMode(mode)) {
-    const info = cannonballModeInfo[mode]
-    return info.name + '　' + (setup.style === 'normal' && info.snatchLine ? info.snatchLine : info.line)
+    return cannonballModeInfo[mode].name + '　' + modeEffect(mode, setup.job, setup.style === 'normal')
   }
   return specialHint(mode) + ' が発動'
 }
@@ -172,7 +172,7 @@ export function paintPoster(
   selected: number,
   setup: Setup,
   profile: Profile,
-  previewLabel?: string,
+  notice?: string,
   unread: ReadonlySet<string> = new Set(),
 ) {
   const theme = game.theme
@@ -281,8 +281,8 @@ export function paintPoster(
     text(c, '？遊び方', 0, -h * 0.1, h * (portrait ? 0.4 : 0.36), shop.amber, w - 26, true)
     text(c, 'ルール・操作', 0, h * 0.26, h * 0.2, shop.bulb, w - 26, true)
   })
-  text(c, previewLabel ?? modeLine(game, mode, setup), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2,
-    portrait ? 28 : 34, previewLabel ? gold : theme.text, L.line.w, true)
+  text(c, notice ?? modeLine(game, mode, setup), L.line.x + L.line.w / 2, L.line.y + L.line.h / 2,
+    portrait ? 28 : 34, notice ? gold : theme.text, L.line.w, true)
   board(c, rows, L.history, portrait ? 3 : 4, theme)
   return c.canvas
 }

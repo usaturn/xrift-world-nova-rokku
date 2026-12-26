@@ -456,6 +456,7 @@ export type Result = {
   /** The Dark Tumbler broke off pursuit, even if the driver later quit or wrecked. */
   escapedTumbler?: boolean
   completed?: import('./jobs').Job
+  failedJob?: { job: import('./jobs').Job; reason: string }
   duel?: 'chasing' | 'escaped' | 'down'
   titles?: import('./records').Title[]
   ending?: 'escape' | 'true'

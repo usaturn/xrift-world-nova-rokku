@@ -28,6 +28,7 @@ import type { PlayProps } from '../harpo/Harpo'
 import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
 import { discoveries } from './discoveries'
+import { allowsNitroBoost } from './jobs'
 import { freshProfile, settle } from './records'
 import { ChaseCars } from './ChaseCars'
 import { ArDash } from './ArDash'
@@ -161,7 +162,8 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   // One seat per visitor: a seat somebody sits on is unusable on everyone else's client.
   const seatId = 'cannonball-' + (localUser?.id ?? 'local')
   const [seated, setSeated] = useState(false)
-  const [hint, setHint] = useState('ニトロ')
+  const boostAllowed = allowsNitroBoost(run.view.setup?.job)
+  const [hint, setHint] = useState(boostAllowed ? 'ニトロ' : '待機')
   // A PC (a fine pointer, as the HUD's screenLayout tells it, and not in VR) fires nitro with Shift or Ctrl. A click
   // tethers, jams, resumes and skips, but never falls back to nitro. Phones (インタラクト) and VR (trigger) still do.
   const finePointer = useMemo(() => !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches), [])
@@ -314,9 +316,9 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
     try {
       await document.documentElement.requestFullscreen()
     } catch {
-      run.say('warning', '全画面に切り替えられません', 'ニトロは Shift 推奨')
+      run.say('warning', '全画面に切り替えられません', boostAllowed ? 'ニトロは Shift 推奨' : undefined)
     }
-  }, [pcClick, run])
+  }, [boostAllowed, pcClick, run])
   // XRift can handle Space first and stand the player up. Both onLeave and a direct Space press call leave().
   useGameKeys(useMemo(
     () => seated ? {
