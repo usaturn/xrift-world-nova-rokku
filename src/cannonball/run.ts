@@ -3,7 +3,7 @@ import {
   enabled as snatchEnabled, extraTake, fullTake, rushReward, scanned, snatch, snatchRecord, speedMemory,
   tiers as snatchTiers, type SnatchTier,
 } from './snatch'
-import { achievedAtGoal, comboTarget, jobs, type Job } from './jobs'
+import { achievedAtGoal, allowsNitroBoost, comboTarget, jobs, type Job } from './jobs'
 import { radioVoice } from './dialogue'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
@@ -674,12 +674,12 @@ export function createRun(
   const requestedJob = options.setup?.job
   const job = !chase && requestedJob && canAcceptJob(profile, requestedJob) && (requestedJob !== 'army' || duel)
     ? requestedJob : undefined
+  const boostAllowed = allowsNitroBoost(job)
   // Let the event pay out before settling the run. One input or collision can award several bonuses.
   let completed: Job | undefined
   function completeJob(id: Job) {
     if (job === id) completed = id
   }
-  let usedNitro = false
   let holds = 0
   const risk = () => [1, 1.25, 1.5, 2, 3, 4, 5][Math.min(6, holds)]
   const invincible = mode === 'invincible'
@@ -1137,7 +1137,7 @@ export function createRun(
     if (view.phase === 'race' && before < 1 - 1e-6 && view.nitro >= 1 - 1e-6 && run.t - nitroMaxAt >= 12) {
       nitroMaxAt = run.t
       popup('nitro', 'NITRO MAX', 'フル充填')
-      chatter('nitroFull')
+      if (boostAllowed) chatter('nitroFull')
     }
   }
 
@@ -1905,9 +1905,8 @@ export function createRun(
     // Nitro: taps bank burn time; Shift, Ctrl or B burns while held.
     burst = Math.max(0, burst - dt)
     if (!controls.nitro) holdAnnounced = false
-    const holding = racing && controls.nitro && view.nitro > 0
+    const holding = racing && boostAllowed && controls.nitro && view.nitro > 0
     if (holding) {
-      usedNitro = true
       // Holding nitro completes the practice step just like a tap.
       if (tutorial === 2) tutorial = 3
       view.nitro = Math.max(0, view.nitro - (tuning.nitro.hold / burnScale) * dt)
@@ -2240,7 +2239,7 @@ export function createRun(
               const impact = tumbler.impact[other.kind]
               cop.jet.phase = 'idle'
               if (!cop.jet.narukami) {
-                if (cop.jet.impactLock <= 0) chatter('tumblerImpact')
+                if (boostAllowed && cop.jet.impactLock <= 0) chatter('tumblerImpact')
                 cop.jet.impactLock = tumbler.impactLock
               }
               cop.speed = Math.min(cop.speed, impact.speed)
@@ -2410,9 +2409,10 @@ export function createRun(
     if (view.phase !== 'race' || cutFrozen(view.cut) || run.intro) return 'none'
     if (chase) return canPulse(chase, view.s) ? 'jam' : 'nitro'
     if (tetherable()) return 'tether'
-    // 《突破》: boxed in, the action fires nitro (breakout) rather than jamming one car. Phones have no nitro key.
-    if (jammable() && !(breakthrough && boxed())) return 'jam'
-    return 'nitro'
+    // Phones share one action button. Only prefer a breakout over jamming when boost is available.
+    if (boostAllowed && breakthrough && boxed()) return 'nitro'
+    if (jammable()) return 'jam'
+    return boostAllowed ? 'nitro' : 'none'
   }
 
   /** The BOXED IN warning's threshold */
@@ -2511,7 +2511,6 @@ export function createRun(
       return
     }
     const use = Math.min(tuning.nitro.tap, view.nitro)
-    usedNitro = true
     view.nitro -= use
     if (view.nitro < 1e-6) view.nitro = 0
     burst = Math.min(tuning.nitro.bank * burnScale, burst + (tuning.nitro.burn * burnScale * use) / tuning.nitro.tap)
@@ -2704,6 +2703,7 @@ export function createRun(
     }
     if (event.state === 1) view.hint = '光る車の横をかすめて抜け！'
     else if (event.state === 2) view.hint = 'アクセル全開！ テザーを打って追い抜け！'
+    else if (!boostAllowed) view.hint = 'アクセル全開のまま、次の車にもテザーを打て！'
     else view.hint = record.rush ? 'ニトロで300 km/h！ 次のテザーで2台分を奪え！' : `テザーで奪え！ ${record.window}秒以内に次の車で300 km/hを狙え！`
   }
 
@@ -2733,7 +2733,7 @@ export function createRun(
           if (tutorial === 0 && (snatchHint || view.s > 520)) tutorial = 1
           if (tutorial === 1 && view.s > 980) tutorial = 2
           if (tutorial === 2 && view.s > end) tutorial = 3
-          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んでテザー。張り付くほど多く吸える', 'ニトロで一気に加速しろ']
+          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んでテザー。張り付くほど多く吸える', boostAllowed ? 'ニトロで一気に加速しろ' : 'ニトロはジャミングに使え']
           view.hint = view.s < end ? (hints[tutorial] ?? null) : null
           // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
           if (view.s > 60 && event.state !== 9) chatter('tutorial')
@@ -2892,7 +2892,8 @@ export function createRun(
   // traffic, brake-check, shove into the barrier, lead them into a roadblock) or rob them (skim, tether).
 
   const gangTune = tuning.limits
-  const hints = ['ニトロで LIMITS を振り切れ', '前の車の直前で車線を変え、ぶつけさせろ', '横に並んだ LIMITS からテザーで奪い返せ']
+  const hints = ['前の車の直前で車線を変え、ぶつけさせろ', '横に並んだ LIMITS からテザーで奪い返せ']
+  if (boostAllowed) hints.unshift('ニトロで LIMITS を振り切れ')
 
   function riding(car: Vehicle) {
     return car.active && car.role === 'limits' && car.job >= 0
@@ -3393,7 +3394,8 @@ export function createRun(
   // satisfied. Their head 鬼道真也 speaks on his own plate (view.shinsei.boss).
 
   const crewTune = tuning.shinsei
-  const crewHints = ['揺れる壁のすき間を抜けろ', '寄ってくる車はフェイントでかわせ', '横から押し返せば転ぶ', 'ニトロなら突っ切れる']
+  const crewHints = ['揺れる壁のすき間を抜けろ', '寄ってくる車はフェイントでかわせ', '横から押し返せば転ぶ']
+  if (boostAllowed) crewHints.push('ニトロなら突っ切れる')
 
   function inWall(car: Vehicle) {
     return car.crew === 'wall' || (car.crew === 'hans' && car.stage === 0)
@@ -4040,7 +4042,7 @@ export function createRun(
     }
     if (!duel && army === 'escaped') view.result.escapedTumbler = true
     if (reason === 'goal') {
-      if (job && achievedAtGoal(job, earned, maxHeat, view.damage, usedNitro, pursued)) view.result.completed = job
+      if (job && achievedAtGoal(job, earned, maxHeat, view.damage, pursued)) view.result.completed = job
       if (chase) {
         view.result.race = timer.finish(view, view.result)
         emit('goal')

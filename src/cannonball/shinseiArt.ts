@@ -4,6 +4,7 @@
 // Original designs and lines for this game; only the names come from the setting. No real flags or crests.
 import { blink, cells, clamp01, coin, coinFor, ease, metals, popupColors, setFont, shine, white, write, type Pen } from './hudArt'
 import { tagH, tagW } from './hudArt'
+import type { SignText } from './limitsArt'
 import type { Car, CrewView, Popup } from './types'
 
 /** Union colors: violet on night black with white embroidery; crimson for the head and for ハンス, pink for キャサリン */
@@ -216,7 +217,7 @@ export function paintCrewTag(c: Pen, car: Car, popup: Popup | undefined, t: numb
  * Sign lines for the union's state: [headline, small line, accent], or null when the sign is down. The small line
  * splits at "  /  " when the sign is too narrow for one line. Endings stay while the head is still speaking.
  */
-export function crewText(crew: CrewView): [string, string, string] | null {
+export function crewText(crew: CrewView, canBoost: boolean): SignText | null {
   const a = crew.age
   const hold = a < 3.5 || !!crew.boss
   const wall = 'ローリング'
@@ -224,7 +225,7 @@ export function crewText(crew: CrewView): [string, string, string] | null {
     case 'approach':
       return [wall, 'BIKER UNION  /  全車線をふさいでいる', violet]
     case 'rolling':
-      return [wall, 'すき間を抜けろ  /  押し返して転ばせろ  /  NITRO で突っ切れ', violet]
+      return [wall, 'すき間を抜けろ  /  押し返して転ばせろ' + (canBoost ? '  /  NITRO で突っ切れ' : ''), violet]
     case 'breach':
       if (a < 3.5) return ['突破!', `狂走會の壁を抜けた  +${crew.amount} C`, okay]
       // キャサリン still after the player
@@ -327,13 +328,10 @@ function header(c: Pen, x: number, y: number, size: number, max: number) {
  * with the wall's pips, the headline, the small lines, the named riders and, while rolling, the damage gauge. The
  * head's lines go to the comms log. It unrolls downward and only uses the height it needs.
  */
-export function paintCrewSign(c: Pen, crew: CrewView, t: number) {
+export function paintCrewSign(c: Pen, crew: CrewView, t: number, [big, small, accent]: SignText) {
   const w = c.canvas.width
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, c.canvas.height)
-  const text = crewText(crew)
-  if (!text) return
-  const [big, small, accent] = text
   const chase = crew.phase === 'breach' && crew.age >= 3.5 && (crew.queen === 'coming' || crew.queen === 'riding')
   const live = crew.phase === 'approach' || crew.phase === 'rolling' || chase
   const rolling = crew.phase === 'rolling'
@@ -379,14 +377,11 @@ export function paintCrewSign(c: Pen, crew: CrewView, t: number) {
  * The same sign as one wide strip (1024×200) for phones: crest and headline over the small line, the wall's pips
  * on the right, the damage gauge along the bottom while rolling.
  */
-export function paintCrewBanner(c: Pen, crew: CrewView, t: number) {
+export function paintCrewBanner(c: Pen, crew: CrewView, t: number, [big, small, accent]: SignText) {
   const w = c.canvas.width,
     h = c.canvas.height
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
-  const text = crewText(crew)
-  if (!text) return
-  const [big, small, accent] = text
   const chase = crew.phase === 'breach' && crew.age >= 3.5 && (crew.queen === 'coming' || crew.queen === 'riding')
   const live = crew.phase === 'approach' || crew.phase === 'rolling' || chase
   const rolling = crew.phase === 'rolling'

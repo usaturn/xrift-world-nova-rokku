@@ -1245,16 +1245,33 @@ test('finish jobs still require the airport and award the normal bonus and time'
   }
 })
 
-test('holding boost disqualifies a no-nitro finish and one settlement cannot unlock an unselected job', () => {
-  const profile = settle(freshProfile(), { earned: 200 })
-  function finish(boost, job) {
-    const run = launch({ profile, setup: { job } })
-    tick(run, 4, { ...input, nitro: boost })
-    cross(run, course.length)
-    return settle(profile, run.view.result)
-  }
-  assert.equal(finish(true, 'eco').jobs.length, 0)
-  assert.equal(finish(false).jobs.length, 0)
+test('eco blocks tapped and held boosts but lets a boxed-in driver jam and finish the job', () => {
+  const { run, view, advance, pursuing } = highway(1.5, { ...order('eco'), mode: 'breakthrough' })
+  advance(4.1)
+  const fuel = view.nitro
+  assert.equal(view.action, 'none')
+  run.action()
+  assert.ok(!view.boosting)
+  tick(run, 4, { ...input, nitro: true })
+  assert.ok(!view.boosting)
+  assert.equal(view.nitro, fuel)
+
+  const [cop] = pursuing()
+  Object.assign(cop, { s: view.s - 6, x: view.x, threat: 0.6 })
+  tick(run)
+  assert.equal(view.action, 'jam')
+  run.action()
+  assert.ok(cop.jammed > 0)
+  assert.equal(view.nitro, fuel - tuning.nitro.jam)
+  cross(run, course.length)
+  assert.equal(view.result.completed, 'eco')
+})
+
+test('finishing without a boost cannot unlock an unselected job', () => {
+  const { profile } = order()
+  const run = launch({ profile })
+  cross(run, course.length)
+  assert.equal(settle(profile, run.view.result).jobs.length, 0)
 })
 
 test('the reverse HUD shows a positive shortfall until EMP can fire, then the actual recharge time', async () => {

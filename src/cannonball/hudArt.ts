@@ -1,4 +1,4 @@
-import { jobs } from './jobs'
+import { allowsNitroBoost, jobs } from './jobs'
 import { voices } from './radio'
 import { enabled as snatchEnabled, fullTake, scanned, speedBand, targetBand, tiers } from './snatch'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
@@ -1120,12 +1120,15 @@ function bodyBar(c: Pen, x: number, y: number, w: number, view: RunView, t: numb
   cells(c, x + 10, y + 31, w - 20, 15, body, 10, body < 0.25 && blink(t, 3) ? white : bodyColor, '#9fd8ff1c')
 }
 
-export type NitroState = 'BOOST' | 'MAX' | 'READY' | 'LOW' | 'EMPTY'
+export type NitroState = 'BOOST' | 'MAX' | 'READY' | 'LOW' | 'EMPTY' | '加速不可'
 
 /** Shared nitro count, state word and colours across PC, phone, VR dash and pause screens */
 export function nitroLook(view: RunView, t: number): { shots: number; state: NitroState; color: string; fill: string } {
   const n = clamp01(view.nitro)
   const shots = Math.min(nitroCells, Math.floor((n + 1e-6) / tuning.nitro.tap))
+  if (!allowsNitroBoost(view.setup?.job)) {
+    return { shots, state: '加速不可', color: amber, fill: magenta }
+  }
   if (view.boosting) {
     return { shots, state: 'BOOST', color: cyan, fill: blink(t, 8) ? white : cyan }
   }
@@ -1580,9 +1583,10 @@ function quitNote(c: Pen, x: number, y: number, kind: Layout, align: CanvasTextA
 function keyLockNote(c: Pen, { kind, w, h }: Box, view: RunView) {
   if (kind !== 'pc' && !(kind === 'portrait' && !touchControls())) return
   const locked = view.keyLock === 'locked'
+  const boost = allowsNitroBoost(view.setup?.job)
   const note = locked ? 'Ctrl+W 保護中　Esc で全画面解除'
-    : view.keyLock === 'available' ? 'ニトロは Shift 推奨　F で全画面にして Ctrl+W を保護'
-    : 'Ctrl+W は保護されていません　ニトロは Shift 推奨'
+    : view.keyLock === 'available' ? (boost ? 'ニトロは Shift 推奨　' : '') + 'F で全画面にして Ctrl+W を保護'
+    : 'Ctrl+W は保護されていません' + (boost ? '　ニトロは Shift 推奨' : '')
   const width = kind === 'portrait' ? w - 48 : w / 2 - 260
   shine(c, note, w - 24, h - 18, 18, locked ? green : amber, 'right', width, 0)
 }

@@ -1,6 +1,7 @@
 import { cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { collection } from '../cannonball/collection'
 import { jobs } from '../cannonball/jobs'
+import { modeEffect } from '../cannonball/modeArt'
 import { styles, thresholds, type Profile, type Setup } from '../cannonball/records'
 import { specialHint, specialTitles } from './night'
 import { weaponGrade } from './grades'
@@ -16,8 +17,7 @@ function modeLine(game: Game, mode: StarMode, setup: Setup) {
   if (mode === 'invincible')
     return game.id === 'cannonball' ? 'ジェニファーの加護 ── 大破も確保もされない' : '攻撃を無効化  /  下を向いて攻撃操作で終了'
   if (isCannonballMode(mode)) {
-    const info = cannonballModeInfo[mode]
-    return info.name + '　' + (setup.style === 'normal' && info.snatchLine ? info.snatchLine : info.line)
+    return cannonballModeInfo[mode].name + '　' + modeEffect(mode, setup.job, setup.style === 'normal')
   }
   return specialHint(mode) + ' が発動'
 }
