@@ -69,7 +69,8 @@ const tail = new T.Color('#ff1a2e'),
 const paints = {
   plain: new T.Color(1, 1, 1),
   military: new T.Color('#8f9a62'),
-  gold: new T.Color('#ffd35a').multiplyScalar(1.5),
+  // Compensate for the truck's dark grey texture under the night lighting.
+  gold: new T.Color('#ffa41b').multiplyScalar(32),
   tutorial: new T.Color('#fff0b8').multiplyScalar(1.25),
   escort: new T.Color(1, 1, 1),
   narukami: new T.Color('#bfceff').multiplyScalar(1.35),
@@ -256,10 +257,13 @@ export function Traffic({ run, sync }: { run: Run; sync: MutableRefObject<(() =>
           color.copy(amber).multiplyScalar(0.8 + pulse)
           for (const side of sides) addLamp(side * 0.78, roofs.armored + 0.12, 1.8, 1.1 + pulse * 0.65, color)
         }
-        if ((car.role === 'tutorial' || car.role === 'gold') && car.cash > 0) {
-          // Practice marks and the gold truck glow so they read from far away.
+        if (car.role === 'gold' && car.cash > 0) {
+          // Light the rear corners of the cargo bed even when the roof beacon dims.
+          for (const side of sides) addLamp(side * 1.28, 3, size.length / 2 + 0.05, 0.95, gold)
+          addLamp(0, roofs.truck + 0.6, 0, 3.5 + Math.sin(t * 4), gold)
+        } else if (car.role === 'tutorial' && car.cash > 0) {
           const pulse = 0.6 + 0.4 * Math.sin(t * 4 + car.id)
-          addLamp(0, roofs[car.kind] + 0.6, 0, (car.role === 'gold' ? 4.5 : 3.2) * pulse, gold)
+          addLamp(0, roofs[car.kind] + 0.6, 0, 3.2 * pulse, gold)
         }
       }
       for (const kind of kindList) {

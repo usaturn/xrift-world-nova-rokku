@@ -433,7 +433,7 @@ test('the chorus preview triggers the warning without music and never banks its 
   assert.equal(shop.controls.bank, bank)
 })
 
-async function convoyTags(t) {
+async function carTags(t, kind = 'convoy') {
   const { createElement: h } = await import('react')
   const { createRoot, extend } = await import('@react-three/fiber')
   extend(await import('three'))
@@ -450,13 +450,13 @@ async function convoyTags(t) {
   const { arLayer, roadPoint } = await vite.ssrLoadModule('/src/cannonball/types.ts')
   const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
   const { course } = await vite.ssrLoadModule('/src/cannonball/course.ts')
-  const from = course.events.find((event) => event.kind === 'convoy').start
+  const from = course.events.find((event) => event.kind === kind).start
   const run = createRun(course, 0, undefined, () => {}, { from, random: () => 0.5 })
   run.begin()
   for (let i = 0; i < 100 && run.view.phase === 'countdown'; i++)
     run.tick(0.05, { forward: 1, right: 0, look: null, nitro: false })
   const guard = run.cars.find((car) => car.active && car.role === 'escort')
-  const transport = run.cars[guard.ward]
+  const transport = guard && run.cars[guard.ward]
   const xr = { isPresenting: false, addEventListener() {}, removeEventListener() {} }
   await root.configure({
     size: { width: 1280, height: 720, top: 0, left: 0 },
@@ -464,23 +464,53 @@ async function convoyTags(t) {
     gl: { render() {}, setSize() {}, setPixelRatio() {}, xr },
   })
   globalThis.document = { createElement: () => createCanvas(1, 1) }
-  const render = (view) => root.render(h(ArTags, { view })).getState()
-  return { run, guard, transport, arLayer, roadPoint, course, render }
+  const render = (view) => {
+    const { scene, camera, advance } = root.render(h(ArTags, { view })).getState()
+    function labels(at) {
+      const frame = {}
+      roadPoint(course, view.s, view.x, 1.2, frame, camera.position)
+      camera.rotation.y = frame.yaw
+      camera.updateMatrixWorld()
+      advance(at)
+      const tags = []
+      scene.traverseVisible((node) => {
+        if (node.material?.map?.isCanvasTexture) tags.push(node)
+      })
+      return tags
+    }
+    return { scene, camera, advance, labels }
+  }
+  return { run, guard, transport, arLayer, render }
 }
 
+test('Cannonball marks the gold truck before scanning and keeps its tag larger than ordinary traffic on approach', async (t) => {
+  const { run, render } = await carTags(t, 'goldTruck')
+  const truck = run.cars.find((car) => car.active && car.role === 'gold')
+  assert.ok(truck.scan < 1)
+  const view = { ...run.view, cars: [truck] }
+  const { camera, labels } = render(view)
+  const [tag] = labels(0)
+  assert.ok(tag, 'the truck should be marked as soon as the race starts')
+  const { x, y, z } = tag.position.clone().project(camera)
+  assert.ok(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 1)
+
+  // Compare both trucks at the same spot, first at the event distance and then up close.
+  view.cars = [{ ...truck, role: 'traffic', paint: 'plain' }]
+  assert.equal(labels(0.2).length, 0)
+  view.s = truck.s - 60
+  const ordinaryWidth = labels(0.4)[0].scale.x
+  view.cars = [truck]
+  assert.ok(labels(0.6)[0].scale.x > ordinaryWidth)
+  truck.scan = 1
+  truck.cash = 0
+  assert.equal(labels(0.8)[0].scale.x, ordinaryWidth)
+})
+
 test('Cannonball lifts a loaded transport tag clear of the escort on approach and drops the emphasis when empty', async (t) => {
-  const { run, guard, transport, roadPoint, course, render } = await convoyTags(t)
+  const { run, guard, transport, render } = await carTags(t)
   const view = { ...run.view, s: transport.s - 100, cars: [guard, transport] }
-  const { scene, camera, advance } = render(view)
-  const frame = {}
-  roadPoint(course, view.s, view.x, 1.2, frame, camera.position)
-  camera.rotation.y = frame.yaw
-  camera.updateMatrixWorld()
-  advance(0)
-  const tags = []
-  scene.traverseVisible((node) => {
-    if (node.material?.map?.isCanvasTexture) tags.push(node)
-  })
+  const { camera, advance, labels } = render(view)
+  const tags = labels(0)
   assert.equal(tags.length, view.cars.length)
   // The escort trails the transport. Compare their projected edges in the driver's view.
   const distance = (tag) => camera.position.distanceTo(tag.position)
@@ -494,7 +524,7 @@ test('Cannonball lifts a loaded transport tag clear of the escort on approach an
 })
 
 test('Cannonball keeps an empty escort visible and changes its AR color when the transport is tethered', async (t) => {
-  const { run, guard, transport, arLayer, render } = await convoyTags(t)
+  const { run, guard, transport, arLayer, render } = await carTags(t)
   Object.assign(run.view, { s: transport.s - 24, x: guard.x, target: transport.id })
   guard.scan = 1
   // Compare with an ordinary sedan at the same distance after both scans finish.

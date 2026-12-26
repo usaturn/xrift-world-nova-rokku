@@ -175,6 +175,7 @@ export const tuning = {
   capacity: 56,
   spawnAhead: [410, 450] as [number, number],
   despawnBehind: 80,
+  goldTruckPay: 2,
   scan: { ahead: 120, behind: 10, side: 9.5, rate: 0.67, gaze: 2.5, drone: 0.5 },
   gazeCone: (15 * Math.PI) / 180,
   lock: { behind: 6, ahead: 80, side: 8, ratio: 1.3, hold: 0.3 },
@@ -2806,7 +2807,7 @@ export function createRun(
           if (car) {
             car.paint = 'gold'
             car.cash = car.full = 20
-            car.pay = 2
+            car.pay = tuning.goldTruckPay
             car.limit = tuning.tether.long
             chatter('goldTruck')
           }
