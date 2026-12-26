@@ -718,7 +718,17 @@ function nav(c: Pen, x: number, y: number, w: number, view: RunView, course: Cou
 
 function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: string, size: number, layout: Layout) {
   const low = view.clock < 10 && view.phase === 'race'
-  pair(c, '残り時間', 'TIME', cx, y, low ? red : tone, 'center', 14)
+  const job = view.setup?.job
+  // The clock stays on in the tunnel. Its heading has 256 units even in portrait.
+  const labelY = job ? y - 5 : y
+  pair(c, '残り時間', 'TIME', job ? cx - 128 : cx, labelY, low ? red : tone, job ? 'left' : 'center', 14)
+  if (job) {
+    chamfer(c, cx - 28, labelY - 11, 40, 22, 5)
+    c.fillStyle = gold
+    c.fill()
+    write(c, '依頼', cx - 8, labelY, 15, ink, 'center')
+    shine(c, jobs[job][0], cx + 18, labelY, 22, gold, 'left', 110, 5)
+  }
   shine(c, formatTime(view.clock), cx, y + size * 0.72, size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
   let extend: Popup | undefined
   for (const p of view.popups) if (p.kind === 'checkpoint' && p.age < 2.5) extend = p
