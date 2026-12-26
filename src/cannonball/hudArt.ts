@@ -1,4 +1,5 @@
 import { jobs } from './jobs'
+import { voices } from './radio'
 import { enabled as snatchEnabled, fullTake, scanned, speedBand, targetBand, tiers } from './snatch'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
@@ -2098,7 +2099,9 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     const compact = room < 650
     let y = Math.min(B.top, Math.max(86, room - 454))
     // Short portrait screens can only fit the objective, gauges and warnings above the road.
-    const latestOnly = gaps.length > 0 || atGate(view) || room < 460
+    // Leave room below the gauges for the gold truck's name and lock prompt.
+    const goldAhead = view.cars.some(car => car.active && car.role === 'gold' && car.cash > 0 && car.s > view.s)
+    const latestOnly = gaps.length > 0 || atGate(view) || goldAhead || room < 460
     const radioH = room < 420 ? 0 : latestOnly ? 42 : compact ? 130 : 162
     const coinSize = compact ? 21 : 28
     ar(() => wallet(c, 16, y, w - 304, view, memo, t, coinSize))
@@ -2606,15 +2609,25 @@ export function isTransport(car: Car) {
   return car.kind === 'armored' || car.role === 'jackpot'
 }
 
-/** A solid nameplate stands out among the outline-only escorts. Leave the upper strip for lock and tether hints. */
-function transportTag(c: Pen, car: Car, accent: string) {
+export function hasCargoTag(car: Car) {
+  return car.cash > 0 && (car.role === 'gold' || isTransport(car))
+}
+
+/** Leave the upper strip for lock and tether hints. Only armored transports reveal their cash without a scan. */
+function cargoTag(c: Pen, car: Car, accent: string) {
+  const truck = car.role === 'gold'
+  const color = truck ? gold : amber
   frame(c, 8, 46, tagW - 16, 63, accent, 10, ink)
   chamfer(c, 10, 48, tagW - 20, 36, 9)
-  c.fillStyle = amber
+  c.fillStyle = color
   c.fill()
-  write(c, '紅蓮の輸送車', tagW / 2, 68, 34, ink, 'center', tagW - 36)
-  cells(c, 18, 90, 146, 13, car.full ? car.cash / car.full : 1, 10, amber, '#ffb34044')
-  write(c, car.cash + ' C', tagW - 20, 97, 24, white, 'right', 68)
+  write(c, truck ? voices.gold : voices.armored, tagW / 2, 68, 34, ink, 'center', tagW - 36)
+  const scanning = truck && car.scan < 1
+  if (truck) write(c, '×' + tuning.goldTruckPay, 18, 97, 25, gold)
+  const progress = scanning ? car.scan : car.full ? car.cash / car.full : 1
+  const left = truck ? 58 : 18
+  cells(c, left, 90, 164 - left, 13, progress, 10, scanning ? cyan : color, scanning ? '#3ef4ff44' : '#ffb34044')
+  write(c, scanning ? 'SCAN' : car.cash + ' C', tagW - 20, 97, 24, scanning ? cyan : white, 'right', 68)
   // The tip points down to the roof and follows the colour of the lock.
   c.beginPath()
   c.moveTo(tagW / 2 - 26, 109)
@@ -2626,7 +2639,7 @@ function transportTag(c: Pen, car: Car, accent: string) {
 }
 
 /**
- * One tag board (256×128): scanning, the cash on board, police names and threat, the armored transport.
+ * One tag board (256×128): scanning, cash, police names and threat, or a cargo nameplate.
  * The upper strip carries a popup raised at this car, or else the lock note ('LOCK 48m' or the tether button).
  */
 export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, note = '', ready = false) {
@@ -2636,16 +2649,15 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
   const police = car.kind === 'police'
   const scanned = car.scan >= 1 || isTransport(car)
   const practice = car.role === 'tutorial'
-  const transport = isTransport(car) && car.cash > 0
-  const gold2 = car.role === 'gold'
+  const cargo = hasCargoTag(car)
   const rival = car.role === 'rival'
   const escort = escortColor(car)
   const accent =
-    escort ?? (police ? policeColor(car) : car.locked ? (ready ? green : magenta) : practice || gold2 ? gold : transport ? amber : rival ? red : cyan)
+    escort ?? (police ? policeColor(car) : car.locked ? (ready ? green : magenta) : practice || car.role === 'gold' ? gold : cargo ? amber : rival ? red : cyan)
   const top = 52
-  if (!transport) frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
-  if (transport) {
-    transportTag(c, car, accent)
+  if (!cargo) frame(c, 10, top, tagW - 20, 66, accent, 8, '#020f1fd8')
+  if (cargo) {
+    cargoTag(c, car, accent)
   } else if (escort) {
     write(c, '紅蓮 ESCORT', tagW / 2, top + 33, 34, escort, 'center', tagW - 40)
   } else if (car.role === 'patrol') {
@@ -2665,7 +2677,7 @@ export function paintTag(c: Pen, car: Car, popup: Popup | undefined, t: number, 
     const i = coinFor(amount)
     coin(c, 32, top + 24, 14, i)
     shine(c, '+' + amount + ' C', 54, top + 24, 28, metals[i], 'left', tagW - 80, 8, true)
-    write(c, multiplier > 1 ? '公国×' + multiplier : practice ? 'PRACTICE' : gold2 ? 'GOLD' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice || gold2 ? gold : rival ? red : steel, 'right', 90)
+    write(c, multiplier > 1 ? '公国×' + multiplier : practice ? 'PRACTICE' : rival ? 'RIVAL' : kindNames[car.kind][0], tagW - 22, top + 18, 13, practice ? gold : rival ? red : steel, 'right', 90)
     cells(c, 20, top + 46, tagW - 40, 8, car.full ? car.cash / car.full : 1, 10, metals[i], '#9fd8ff1a')
   } else {
     write(c, 'EMPTY', tagW / 2, top + 33, 26, '#8cb3cc', 'center')
