@@ -105,7 +105,7 @@ function cannonballPreview(): { index: number; mode: StarMode; previewStyle?: Pr
   const at = query.get('cannonball')
   return {
     index: games.findIndex((game) => game.id === 'cannonball'),
-    previewStyle: at === 'reverse' || at === 'fessler' || at === 'chorus' ? at : undefined,
+    previewStyle: at === 'reverse' || at === 'fessler' || at === 'chorus' || at === 'hound' ? at : undefined,
     mode: mode === 'invincible' || isCannonballMode(mode) ? mode : undefined,
   }
 }

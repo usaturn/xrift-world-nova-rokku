@@ -390,6 +390,26 @@ test('a route preview stays with Cannonball across retries, cabinet restarts and
   assert.deepEqual(shop.controls.scores, scores)
 })
 
+test('the Hound preview starts a real pursuit with its intro and leaves the driver record untouched', async (t) => {
+  const shop = await cabinet(t, '?cannonball=hound&seed=1')
+  const { devOptions } = await shop.vite.ssrLoadModule('/src/cannonball/Cannonball.tsx')
+  const { createRun, pursuingHound } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await shop.vite.ssrLoadModule('/src/cannonball/course.ts')
+  const { bank, career } = shop.controls
+  shop.act(() => t.mock.timers.tick(3000))
+  const run = createRun(course, bank, undefined, () => {}, devOptions(shop.controls.previewStyle))
+  run.begin()
+  for (let i = 0; i < 200 && !run.intro; i++) {
+    run.tick(0.05, { forward: 0, right: 0, look: null, nitro: false })
+  }
+  assert.ok(run.cars.some(pursuingHound))
+  assert.equal(run.intro?.kind, 'hound')
+  assert.ok(run.view.feed.some(line => line.side === 'hound' && line.voice))
+  shop.act(c => c.report({ earned: 100 }, false))
+  assert.equal(shop.controls.bank, bank)
+  assert.deepEqual(shop.controls.career.profile, career.profile)
+})
+
 test('the chorus preview triggers the warning without music and never banks its preview funds', async (t) => {
   const shop = await cabinet(t, '?cannonball=chorus')
   const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
@@ -505,6 +525,32 @@ test('Cannonball keeps an empty escort visible and changes its AR color when the
   assert.notEqual(chasing[0], guarding[0])
   guard.active = false
   assert.equal(frames(4).length, 0)
+})
+
+test('the first Hound shot shows a car with flashing lights while its GLB is unavailable', async (t) => {
+  const vite = await worldServerWithSdk()
+  t.after(() => vite.close())
+  const { introVehicles } = await vite.ssrLoadModule('/src/cannonball/introVehicles.ts')
+  const previous = globalThis.document
+  globalThis.document = { createElement: () => createCanvas(1, 1) }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  const shot = introVehicles('hound', '/', false)
+  assert.ok(shot)
+  t.after(() => shot.dispose())
+  const meshes = []
+  const lights = []
+  shot.group.traverseVisible(node => {
+    if (node.isMesh) meshes.push(node)
+    if (node.isPointLight) lights.push(node)
+  })
+  assert.ok(meshes.some(mesh => mesh.geometry.attributes.position.count > 0))
+  shot.animate(0.1, 0, 0)
+  const before = lights.map(light => light.intensity)
+  shot.animate(0.15, 0, 1)
+  assert.notDeepEqual(lights.map(light => light.intensity), before)
 })
 
 test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and takes over only once', async (t) => {

@@ -1,5 +1,6 @@
 // Vehicles in the tracking shot, facing -Z. Keep the traffic models, glow and crest shared.
 import * as T from 'three'
+import { Batch, type XYZ } from '../build'
 import { acid, gild } from './limitsArt'
 import { gangLooks, glowTexture, loadedModel, type Model } from './models'
 import type { IntroKind } from './run'
@@ -8,6 +9,60 @@ import { crimson, noboriText, paintNobori, violet } from './shinseiArt'
 const lead = { tumbler: 'dark-tumbler', hound: 'police', limits: 'limits-head', shinsei: 'sedan', guard: 'fessler-guard' } as const
 const sides = [-1, 1]
 const additive = { blending: T.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }
+
+// Close-up silhouette while police.glb decodes. Match the shot's hubs and lamps
+// so the same wheel motion and flashing lights continue when the GLB takes over.
+function houndSilhouette(): Model {
+  const car = new Batch()
+  function shell(paint: string, ...levels: [height: number, halfWidth: number, nose: number, tail: number][]) {
+    const color = new T.Color(paint)
+    const rings = levels.map(([y, x, front, back]): XYZ[] => [
+      [-x + 0.18, y, front], [x - 0.18, y, front], [x, y, front + 0.3], [x, y, back - 0.3],
+      [x - 0.18, y, back], [-x + 0.18, y, back], [-x, y, back - 0.3], [-x, y, front + 0.3],
+    ])
+    for (let i = 1; i < rings.length; i++) {
+      const low = rings[i - 1]
+      const high = rings[i]
+      for (let j = 0; j < low.length; j++) {
+        const next = (j + 1) % low.length
+        car.quad(low[j], high[j], high[next], low[next], color)
+      }
+    }
+    const top = rings[rings.length - 1]
+    car.quad(top[0], top[7], top[2], top[1], color)
+    car.quad(top[7], top[6], top[3], top[2], color)
+    car.quad(top[6], top[5], top[4], top[3], color)
+  }
+  shell('#202334', [0.22, 0.88, -2.06, 2.02], [0.76, 1, -2.16, 2.21], [1, 0.91, -1.1, 2.18])
+  shell('#101c32', [1, 0.9, -1.1, 1.98], [1.49, 0.72, -0.17, 1.08])
+  car.box(0, 0.55, -2.14, 1.14, 0.26, 0.08, '#070912')
+  car.box(0, 0.25, -2.05, 1.47, 0.06, 0.19, '#323947')
+  car.box(0, 0.51, 2.12, 0.47, 0.13, 0.06, '#535d69')
+  car.box(0, 1.04, 2.1, 1.56, 0.06, 0.21, '#191c26')
+  car.box(0, 1.5, 0.45, 1.36, 0.06, 1.22, '#202334')
+  car.box(0, 1.56, 0.2, 1.17, 0.06, 0.24, '#111727')
+  for (const side of sides) {
+    car.box(side * 0.31, 1.63, 0.2, 0.59, 0.09, 0.22, side < 0 ? '#ff183a' : '#286cff')
+    car.box(side * 0.58, 0.76, -2.1, 0.48, 0.065, 0.1, '#dcfcff')
+    car.box(side * 0.47, 0.98, 2.19, 0.65, 0.055, 0.06, '#ff183a')
+    car.box(side * 0.93, 0.39, 0.07, 0.025, 0.033, 2.09, '#fbd556')
+    car.rod([side * 0.9, 1, 0.44], [side * 0.72, 1.49, 0.55], 0.04, '#0a0c17')
+    for (const z of [-1.36, 1.5]) {
+      const hub = (x: number): XYZ => [side * x, 0.38, z]
+      car.rod(hub(0.78), hub(1.04), 0.38, '#10111a', 24)
+      car.rod(hub(1.04), hub(1.05), 0.27, '#626a7a', 24)
+      car.rod(hub(1.05), hub(1.06), 0.235, '#111421', 8)
+      for (let i = 0; i < 5; i++) {
+        const angle = i * 2 * Math.PI / 5
+        car.rod(hub(1.08), [side * 1.06, 0.38 + 0.24 * Math.cos(angle), z + 0.24 * Math.sin(angle)], 0.04, '#566174', 5, 0.018)
+      }
+    }
+  }
+  const geometry = car.finish()
+  geometry.computeVertexNormals()
+  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.36 })
+  return { geometry, material, loaded: false, scene: null }
+}
 
 // The traffic GLB is a single indexed mesh. Separate the tires at the hubs on a
 // local copy, so the camera can follow the rotating tread without changing Traffic.
@@ -44,7 +99,7 @@ function rollingCar({ geometry, material }: Model, kind: 'hound' | 'tumbler') {
 }
 
 export function introVehicles(kind: IntroKind, baseUrl: string, duel: boolean, crest?: T.Texture) {
-  const model = loadedModel(baseUrl, lead[kind])
+  const model = loadedModel(baseUrl, lead[kind]) ?? (kind === 'hound' ? houndSilhouette() : null)
   if (!model) return null
   const group = new T.Group()
   const motions: ((time: number, rear: number, travel: number) => void)[] = []
@@ -82,11 +137,24 @@ export function introVehicles(kind: IntroKind, baseUrl: string, duel: boolean, c
   }
 
   if (kind === 'hound' || kind === 'tumbler') {
-    const [body, ...wheels] = rollingCar(model, kind)
-    group.add(body, ...wheels)
-    for (const part of [body, ...wheels]) own(part.geometry)
+    const mount = (car: Model) => {
+      const [body, ...wheels] = rollingCar(car, kind)
+      group.add(body, ...wheels)
+      for (const part of [body, ...wheels]) own(part.geometry)
+      return { body, wheels, loaded: car.loaded }
+    }
+    if (!model.loaded) {
+      own(model.geometry)
+      own(model.material)
+    }
+    let car = mount(model)
     motions.push((_, __, travel) => {
-      for (const wheel of wheels) wheel.rotation.x = -travel / wheel.position.y
+      const ready = !car.loaded && loadedModel(baseUrl, lead[kind])
+      if (ready) {
+        group.remove(car.body, ...car.wheels)
+        car = mount(ready)
+      }
+      for (const wheel of car.wheels) wheel.rotation.x = -travel / wheel.position.y
     })
   }
   if (kind === 'tumbler') {
