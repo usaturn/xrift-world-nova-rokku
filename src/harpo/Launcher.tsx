@@ -104,6 +104,7 @@ const ignore = () => {}
 
 type Props = {
   career: Career
+  notice?: string
   games: readonly Game[]
   index: number
   choose: (index: number) => void
@@ -116,7 +117,7 @@ type Props = {
   z: number
 }
 
-export function Launcher({ career, games, index, choose, mode, previewStyle, scores, bank, sound, start, z }: Props) {
+export function Launcher({ career, notice, games, index, choose, mode, previewStyle, scores, bank, sound, start, z }: Props) {
   const previewLabel = previewStyle && 'デバッグ　' + previewNames[previewStyle] + '（記録なし）'
   const game = games[index]
   const theme = game.theme
@@ -164,7 +165,7 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
             index,
             setup,
             profile,
-            previewLabel,
+            previewLabel ?? notice,
             career.unread,
           )
         : paintGuide(game.title + '　' + game.subtitle, art.image, guide, shown, game.theme, {
@@ -174,7 +175,7 @@ export function Launcher({ career, games, index, choose, mode, previewStyle, sco
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     return texture
-  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile, previewLabel, career.unread])
+  }, [game, art, shopName, scores, bank, portrait, layout, mode, guide, shown, games, index, textures, urls, baseUrl, setup, profile, previewLabel, notice, career.unread])
   const selector = useMemo(() => selectorLayout(games.length, index, portrait), [games.length, index, portrait])
   const housing = useMemo(() => frame(theme), [theme])
   const leds = useMemo(() => ledColors(theme), [theme])

@@ -4,6 +4,7 @@ import { shopCenter, type Point } from '../layout'
 import { cannonballRules, deadSignalRules, isCannonballMode, starMode, type Guard, type StarMode, type StarRule } from '../stars'
 import { Launcher } from './Launcher'
 import { useCareer } from '../cannonball/useCareer'
+import { jobs } from '../cannonball/jobs'
 import type { PreviewStyle } from '../cannonball/run'
 import type { Profile, Setup } from '../cannonball/records'
 import type { Result } from '../cannonball/types'
@@ -142,7 +143,21 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
   }, [])
   const mode = reverse ? undefined : activePreview?.mode ?? modes[selected]
   const [lastDrive, setLastDrive] = useState<Result>()
+  const [interrupted, setInterrupted] = useState<Result['failedJob']>()
   const [run, play] = useState<{ mode: StarMode; attempt?: number; previewStyle?: PreviewStyle } | null>(null)
+  // Leaving the seat mid-run skips the results screen. Show the reason once on return to the cabinet.
+  const notice = interrupted && !run && game.id === 'cannonball' && career.setup.job === interrupted.job
+    ? `${jobs[interrupted.job][0]}　未達成（${interrupted.reason}）`
+    : undefined
+  useEffect(() => {
+    if (!interrupted) return
+    if (!notice) {
+      setInterrupted(undefined)
+      return
+    }
+    const timer = setTimeout(() => setInterrupted(undefined), 7000)
+    return () => clearTimeout(timer)
+  }, [interrupted, notice])
   const { scores, record } = useScores(game.id)
   function move({ position: [x, y, z], yaw }: TeleportDestination) {
     teleport({ position: [position[0] + x * scale, position[1] + y * scale, position[2] + z * scale], yaw })
@@ -166,6 +181,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
   function report(result: Result, retry: boolean) {
     if (!run?.previewStyle) {
       setLastDrive(result)
+      setInterrupted(result.reason === 'quit' ? result.failedJob : undefined)
       career.record(result)
     }
     finish(result.earned, undefined, retry)
@@ -196,6 +212,7 @@ export function useHarpo(sound: boolean, position: Point, scale: number) {
         ) : (
           <Launcher
             career={career}
+            notice={notice}
             games={games}
             index={selected}
             choose={select}

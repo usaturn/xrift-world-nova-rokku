@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createCanvas } from '@napi-rs/canvas'
 import { createServer } from 'vite'
 import { collection } from '../src/cannonball/collection.ts'
+import { discoveries } from '../src/cannonball/discoveries.ts'
 import { comboTarget, jobIds, jobs } from '../src/cannonball/jobs.ts'
 import { openings } from '../src/cannonball/openings.ts'
 import { waypoints, enter, leave, mergeS, turnS, cityFrame } from '../src/cannonball/fessler.ts'
@@ -535,6 +536,7 @@ function assertJobClear(run, job) {
   assert.equal(view.phase, 'job')
   assert.equal(result.reason, view.phase)
   assert.equal(result.completed, job)
+  assert.equal(result.failedJob, undefined)
   assert.equal(result.earned, view.cash)
   assert.equal(result.held, view.cash - view.sent)
   assert.equal(result.bonus, 0)
@@ -1240,6 +1242,7 @@ test('finish jobs still require the airport and award the normal bonus and time'
     cross(run, course.length, 2)
     const { result } = run.view
     assert.equal(result.reason, 'goal')
+    assert.equal(result.failedJob, undefined)
     assert.deepEqual(settle(freshProfile(), result).jobs, [job])
     assert.ok(result.race && result.bonus > 0)
   }
@@ -1271,7 +1274,77 @@ test('finishing without a boost cannot unlock an unselected job', () => {
   const { profile } = order()
   const run = launch({ profile })
   cross(run, course.length)
+  assert.equal(run.view.result.failedJob, undefined)
   assert.equal(settle(profile, run.view.result).jobs.length, 0)
+})
+
+function failureReason({ view: { setup, result } }) {
+  assert.equal(result.completed, undefined)
+  assert.equal(result.failedJob?.job, setup.job)
+  assert.ok(result.failedJob.reason.trim())
+  return result.failedJob.reason
+}
+
+test('a clean finish reports both a shortfall and a remaining pursuer when both apply', () => {
+  function finish(cash, heat) {
+    const run = launch({ ...order('clean'), from: course.length - 100 })
+    Object.assign(run.view, { cash, heat })
+    cross(run, course.length)
+    return failureReason(run)
+  }
+  const shortfall = finish(0, 0)
+  const pursued = finish(350, 4)
+  const both = finish(0, 4)
+  assert.notEqual(shortfall, pursued)
+  assert.ok(both.includes(shortfall) && both.includes(pursued))
+})
+
+test('a missed chain job reports the peak even after the combo has expired', () => {
+  const gate = course.checkpoints.at(-1).s
+  const run = launch({ ...order('chain'), from: gate - 100 })
+  Object.assign(run.view, { clock: 1, combo: 17, comboTime: 2 })
+  cross(run, gate)
+  const peak = run.view.combo
+  run.view.comboTime = 0
+  cross(run, course.length)
+  assert.ok(run.view.combo < peak)
+  assert.ok(failureReason(run).match(/\d+/g)?.includes(String(peak)))
+})
+
+test('an unfinished eco job distinguishes a wreck from running out of time', () => {
+  const wreck = launch(order('eco'))
+  Object.assign(wreck.view, { x: course.edge, damage: 0.999 })
+  tick(wreck, 1, { ...input, right: 1 })
+  const late = launch(order('eco'))
+  late.view.clock = 0.01
+  tick(late)
+  assert.equal(wreck.view.phase, 'wrecked')
+  assert.equal(late.view.phase, 'timeup')
+  assert.notEqual(failureReason(wreck), failureReason(late))
+})
+
+test('a new reward does not hide the missed job and its reason on the results screens', () => {
+  const options = order('chain')
+  const run = launch(options)
+  run.view.cash = thresholds.S
+  cross(run, course.length)
+  const { result } = run.view
+  result.discoveries = discoveries(options.profile, settle(options.profile, result))
+  assert.ok(result.discoveries.notices.length)
+  const layouts = [
+    ['pc', 1600, 900], ['portrait', 760, 1440], ['landscape', 1440, 720],
+    ['dash', 1024, 512], ['banner', 1024, 256],
+  ]
+  for (const [layout, w, h] of layouts) {
+    const pen = createCanvas(w, h).getContext('2d')
+    const memo = createMemo()
+    paintHud(pen, run.view, course, layout, run.t, memo)
+    const drawn = []
+    pen.fillText = text => { if (pen.globalAlpha > 0) drawn.push(text) }
+    paintHud(pen, run.view, course, layout, run.t + 3, memo)
+    assert.ok(drawn.some(text => text.includes(jobs[options.setup.job][0])), layout)
+    assert.ok(drawn.includes(result.failedJob.reason), layout)
+  }
 })
 
 test('the reverse HUD shows a positive shortfall until EMP can fire, then the actual recharge time', async () => {

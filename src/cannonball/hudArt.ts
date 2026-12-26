@@ -1732,6 +1732,11 @@ function jobCaption(result?: Result) {
   return result.reason === 'job' ? name : endings.job[0] + '　' + name
 }
 
+function failedJobNotice(c: Pen, failed: NonNullable<Result['failedJob']>, cx: number, y: number, w: number, size: number) {
+  shine(c, '特別依頼未達成　「' + jobs[failed.job][0] + '」', cx, y, size, amber, 'center', w, 8)
+  shine(c, failed.reason, cx, y + size * 1.15, size * 0.82, white, 'center', w, 0)
+}
+
 /** Title, caption and colour of an ending; the goal's caption names the course's last section */
 function ending(view: RunView, course: Course): [string, string, string] {
   const reason = (view.result?.reason ?? view.phase) as Ending
@@ -1960,15 +1965,24 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   }
   c.globalAlpha *= ease(a / 0.4)
   frame(c, x, y, pw, ph, color, 22, '#020c18f0')
-  spaced(c, 4)
-  const completed = jobCaption(r)
-  if (completed) shine(c, completed, w / 2, y + 26, 32, gold, 'center', pw - 60, 8)
-  else write(c, r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
-  c.letterSpacing = '0px'
-  const titleSize = completed ? 52 : title.length > 6 ? 58 : 76
-  shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
-  spaced(c, 5)
-  write(c, r?.race ? raceTime(r.race.times.total) + '　右操作で区間タイム ▶' : sub, w / 2, y + 128, 17, white, 'center', pw - 60)
+  const failed = r?.failedJob
+  if (failed) {
+    // A fixed title size leaves room for the second line throughout the fade-in.
+    failedJobNotice(c, failed, w / 2, y + 23, pw - 60, 27)
+    shine(c, title, w / 2, y + 92, 40, color, 'center', pw - 60, 16, true)
+  } else {
+    const completed = jobCaption(r)
+    spaced(c, 4)
+    if (completed) shine(c, completed, w / 2, y + 26, 32, gold, 'center', pw - 60, 8)
+    else write(c, r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
+    c.letterSpacing = '0px'
+    const titleSize = completed ? 52 : title.length > 6 ? 58 : 76
+    shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
+  }
+  const caption = r?.race ? raceTime(r.race.times.total) + '　右操作で区間タイム ▶' : sub
+  const includeEnding = failed && r?.ending && r.race
+  spaced(c, includeEnding ? 0 : 5)
+  write(c, includeEnding ? sub + '　' + caption : caption, w / 2, y + 128, 17, white, 'center', pw - 60)
   c.letterSpacing = '0px'
   if (reason === 'wrecked') flatline(c, x + 40, y + 160, pw - 80, a)
 
@@ -2290,8 +2304,10 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     if (r?.race) write(c, raceTime(r.race.times.total) + '　右操作で区間タイム ▶', (w - 320) / 2, 26, 22, cyan, 'center', w - 380)
     // Tally on the left, the reached point on the route map on the right
     const lx = (w - 320) / 2
-    shine(c, title, lx, 90, 64, color, 'center', w - 380, 18, true)
-    if (r?.completed) write(c, jobCaption(r), lx, 142, 26, gold, 'center', w - 380)
+    const failed = r?.failedJob
+    shine(c, title, lx, failed ? 67 : 90, failed ? 46 : 64, color, 'center', w - 380, 18, true)
+    if (failed) failedJobNotice(c, failed, lx, 111, w - 380, 27)
+    else if (r?.completed) write(c, jobCaption(r), lx, 142, 26, gold, 'center', w - 380)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
     write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 248, 34, magenta, 'center')
     if (r?.next) write(c, 'あと ' + r.next.need + ' C で ' + r.next.grade + '　' + rewards[r.next.grade], lx, 284, 20, white, 'center', w - 380)
@@ -2363,12 +2379,15 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
       return
     }
     // Title, its caption, and the way back under them
-    shine(c, title, w / 2, h * 0.3, 96, color, 'center', w - 40, 24, true)
+    const failed = r?.failedJob
+    shine(c, title, w / 2, failed ? 40 : h * 0.3, failed ? 64 : 96, color, 'center', w - 40, 24, true)
+    if (failed) failedJobNotice(c, failed, w / 2, 96, w - 40, 34)
+    const captionY = failed ? 170 : h * 0.59
     const completed = jobCaption(r)
     const gate = r?.discoveries?.gate ? styles.fessler + ' 解放' : ''
-    if (completed || gate) shine(c, [completed, gate].filter(Boolean).join('　／　'), w / 2, h * 0.59, completed ? 36 : 26, gold, 'center', w - 40, 8)
-    else if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, h * 0.59, 26, magenta, 'center', w - 40)
-    else write(c, sub, w / 2, h * 0.59, 26, white, 'center')
+    if (completed || gate) shine(c, [completed, gate].filter(Boolean).join('　／　'), w / 2, captionY, completed ? 36 : 26, gold, 'center', w - 40, 8)
+    else if (r?.unlocked) write(c, 'NEW TRACK UNLOCKED  ♪ ' + r.unlocked, w / 2, captionY, 26, magenta, 'center', w - 40)
+    else write(c, sub, w / 2, captionY, 26, white, 'center')
     if (t - memo.phaseAt > 0.8) backPrompt(c, w / 2, h * 0.83, 'banner', view, t, 28, w - 40)
     return
   }

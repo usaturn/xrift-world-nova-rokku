@@ -3,7 +3,7 @@ import {
   enabled as snatchEnabled, extraTake, fullTake, rushReward, scanned, snatch, snatchRecord, speedMemory,
   tiers as snatchTiers, type SnatchTier,
 } from './snatch'
-import { achievedAtGoal, allowsNitroBoost, comboTarget, jobs, type Job } from './jobs'
+import { allowsNitroBoost, comboTarget, jobs, unmetJobCondition, type Job } from './jobs'
 import { radioVoice } from './dialogue'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
@@ -677,6 +677,9 @@ export function createRun(
   const boostAllowed = allowsNitroBoost(job)
   // Let the event pay out before settling the run. One input or collision can award several bonuses.
   let completed: Job | undefined
+  // The encounter is cleared long before the tally. Keep the count at the end of the fight.
+  let remainingRivals: number | undefined
+  let goldBlocked = false
   function completeJob(id: Job) {
     if (job === id) completed = id
   }
@@ -2801,7 +2804,10 @@ export function createRun(
         } else if (event.state === 0 && view.s > end) event.state = 9
       } else if (kind === 'roadblock') roadblock(event)
       else if (kind === 'goldTruck') {
-        if (event.state === 0 && army !== 'chasing' && view.s >= start - 300 && view.s < end) {
+        if (event.state === 0 && view.s >= start - 300 && view.s < end) {
+          // Escaping after the spawn window closes is too late for the truck to appear.
+          goldBlocked = army === 'chasing'
+          if (goldBlocked) continue
           event.state = 1
           const car = spawn('truck', Math.max(start, view.s + 300), integer([0, course.lanes - 1]), 'gold', 22)
           if (car) {
@@ -3246,6 +3252,7 @@ export function createRun(
   }
 
   function finish(p: Pack, phase: GangView['phase']) {
+    if (job === 'limits') remainingRivals = p.members.length - p.defeated
     p.phase = phase
     p.age = 0
     p.amount = 0
@@ -3724,6 +3731,7 @@ export function createRun(
   }
 
   function finishCrew(c: Crew, phase: CrewView['phase']) {
+    if (job === 'crew') remainingRivals = c.members.length - c.downs
     c.phase = phase
     c.age = 0
     c.amount = 0
@@ -4040,9 +4048,15 @@ export function createRun(
       title,
       next: higher ? { grade: higher[0], need: higher[1] - earned } : undefined,
     }
+    if (job && !completed && view.countdown === 0) {
+      const failure = unmetJobCondition(job, view.result, {
+        maxHeat, damage: view.damage, pursued, escapedArmy: army === 'escaped', goldBlocked, wallBroken, remainingRivals,
+      })
+      if (failure !== null) view.result.failedJob = { job, reason: failure }
+      else view.result.completed = job
+    }
     if (!duel && army === 'escaped') view.result.escapedTumbler = true
     if (reason === 'goal') {
-      if (job && achievedAtGoal(job, earned, maxHeat, view.damage, pursued)) view.result.completed = job
       if (chase) {
         view.result.race = timer.finish(view, view.result)
         emit('goal')
