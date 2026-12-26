@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useXRift } from '@xrift/world-components'
-import { jobVoice, radioVoice, trueEnding, voiceFile, voiceLevel } from './dialogue'
+import { escapeEnding, jobVoice, radioVoice, trueEnding, voiceFile, voiceLevel } from './dialogue'
 import { jobIds, jobs } from './jobs'
 import { chats, type ChatKey } from './radio'
 import './VoicePreview.css'
 
 type Take = { id: string; speaker: string; text: string }
 
-// Enumerate the same choices as the run, including calls with only one recorded variant.
+// Enumerate the same choices as the run, including the two pilots' distinct takes.
 const takes: Take[] = []
 for (const key of Object.keys(chats) as ChatKey[]) {
   const { who, lines } = chats[key]
@@ -19,9 +19,9 @@ for (const key of Object.keys(chats) as ChatKey[]) {
   })
 }
 for (const job of jobIds) {
-  const id = jobVoice(job)
-  if (id) takes.push({ id, speaker: '特別依頼　' + jobs[job][0], text: jobs[job][2] })
+  takes.push({ id: jobVoice(job), speaker: '特別依頼　' + jobs[job][0], text: jobs[job][2] })
 }
+takes.push({ id: escapeEnding.voice, speaker: chats.goal.who.name + '　KAZE', text: escapeEnding.text })
 takes.push({ id: trueEnding.voice, speaker: chats.gateOpen.who.name + '　TRUE END', text: trueEnding.text })
 
 function cue(audio: HTMLAudioElement, baseUrl: string, take: Take) {

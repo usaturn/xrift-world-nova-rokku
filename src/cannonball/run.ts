@@ -2721,9 +2721,11 @@ export function createRun(
       } else if (kind === 'fortress') {
         const inside = view.s >= start && view.s <= end
         view.signal = approach(view.signal, inside ? 0 : 1, dt / (inside ? 0.3 : 0.6))
-        if (view.s > start - Math.max(250, 3.5 * view.speed) && view.s < start) {
-          chatter('tunnel')
-          if (view.heat >= 1) chatter('reiTunnel')
+        // Warn before the cut to the harbour, leaving time for Leon and the tuner's last call before signal loss.
+        const ahead = start - view.s
+        if (ahead > 0 && !spoken.has('tunnel')) {
+          if (ahead < Math.max(250, 3.5 * view.speed)) chatter('tunnel')
+          else if (view.heat >= 1 && ahead < Math.max(800, 12 * view.speed)) chatter('reiTunnel')
         }
         if (event.state === 0 && inside) {
           event.state = 1

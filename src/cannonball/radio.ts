@@ -2,7 +2,7 @@
 // speaks, for which side, and the lines. All lines are written for this game; none are taken from the sourcebooks.
 // At most 24 characters per line. run.ts decides when a key speaks (chatter) and keeps the queue.
 import type { CannonballMode } from '../stars'
-import { cityCopperMultiplier, darkTumbler, ghostGate, type SectionId, type Side } from './types'
+import { cityCopperMultiplier, darkTumbler, ghostGate, type SectionId, type Side } from './types.ts'
 
 export type Speaker = { name: string; side: Side }
 
@@ -42,6 +42,9 @@ const period: Speaker = { name: 'アフター・ピリオド', side: 'crew' },
   queen: Speaker = { name: '“スピードクィーン”キャサリン', side: 'shinsei' },
   oni: Speaker = { name: '鬼道“鬼の”真也', side: 'shinsei' },
   driver: Speaker = { name: '一般車', side: 'civilian' }
+
+// Each of these roles has a recording for every line. Background radio and traffic stay text-only.
+export const voicedSpeakers = new Set([period, leon, tuner, destruct, miroir, rei, pilot, head, hans, queen, oni])
 
 /** The driver's name shown for each kind of traffic car */
 export const voices: Record<Voice, string> = {
