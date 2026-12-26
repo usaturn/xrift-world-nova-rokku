@@ -436,8 +436,16 @@ export type Radio = { who: string; text: string; age: number }
  */
 export type Side = 'crew' | 'hound' | 'army' | 'guard' | 'limits' | 'shinsei' | 'civilian'
 
-/** Added by messages: one line of the comms log. `age`: seconds since it went on the air (advanced in run.tick) */
-export type FeedLine = { who: string; text: string; side: Side; age: number; urgent?: boolean; voice?: string }
+/** One comms line. `age` starts when the subtitle appears. `voiceWindow` limits how many seconds later audio may start. */
+export type FeedLine = {
+  who: string
+  text: string
+  side: Side
+  age: number
+  urgent?: boolean
+  voice?: string
+  voiceWindow?: number
+}
 
 /** A recent nitro gain for the HUD breakdown. `amount` is the actual gauge gain (0..1); `age` advances in run.tick */
 export type NitroGain = { source: string; amount: number; age: number }

@@ -826,6 +826,21 @@ test('Cannonball plays aired messages once, resumes mid-line and drops late radi
   dialogue.dispose()
 })
 
+test('a takedown call must finish loading within the time left when its subtitle appeared', async () => {
+  const { radioVoice } = await import('../src/cannonball/dialogue.ts')
+  const voice = radioVoice('reiTakedown', 0, false)
+  for (const voiceWindow of [0.75, 0.25]) {
+    const { dialogue, view, tick, play, starts } = await dialoguePlayer()
+    const line = { voice, age: 0, voiceWindow }
+    view.feed.push(line)
+    tick()
+    line.age = 0.5
+    await play()
+    assert.equal(starts.length, line.age < voiceWindow ? 1 : 0)
+    dialogue.dispose()
+  }
+})
+
 test('simultaneous orders play in sequence, but a new emergency cuts off stale instructions', async () => {
   const { dialogue, view, play, starts } = await dialoguePlayer()
   const { voiceFile } = await import('../src/cannonball/dialogue.ts')

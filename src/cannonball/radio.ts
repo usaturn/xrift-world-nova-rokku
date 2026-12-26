@@ -72,7 +72,7 @@ export const chats = {
   modeJudgment: { who: destruct, lines: ['連鎖が切れない。根こそぎ行け'], once: true },
   modeOracle: { who: leon, lines: ['吸い放題だ。輸送車も丸ごと行ける'], once: true },
   tutorial: { who: tuner, lines: ['横をかすめるだけで財布は抜ける'], once: true },
-  dak: { who: leon, lines: ['受け取った。足が付かないようにしておく', 'いい額だ。今夜のうちに換金しておく'] },
+  dak: { who: leon, lines: ['受け取った。足が付かないようにしておく', 'いい額だ。今夜のうちに洗っておく'] },
   dakTime: { who: period, lines: ['時間を買った。無駄にするな'] },
   dakClose: { who: tuner, lines: ['心臓に悪いって。次はもう少し早く来て'] },
   midnight: { who: leon, lines: ['ここから先は交通機動隊の縄張りだ'], once: true },
@@ -108,7 +108,7 @@ export const chats = {
   jackpot: { who: destruct, lines: ['紅蓮の荷は全部頂いた。最高だ'] },
   goldTruck: { who: leon, lines: ['金色のトラックだ。荷は倍の値がつく'], once: true },
   houndDown: { who: destruct, lines: ['ハウンドが一台転がった。いい音だ'], cool: 25 },
-  houndGone: { who: leon, lines: ['追手は消えた。今のうちに稼げ'], cool: 25 },
+  houndGone: { who: leon, lines: ['振り切ったな。今のうちに稼げ'], cool: 25 },
   // Added by kaze: a pursuer still close as a cut ends, so it reads as having chased the car over the road skipped
   cutChase: { who: destruct, lines: ['まだ食らいついてくる。しつこいね'], cool: 20 },
   tumblerHint: { who: leon, lines: ['速さじゃ負ける。紅蓮の輸送車を探せ！'], urgent: true, once: true },

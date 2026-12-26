@@ -30,7 +30,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
   channel.connect(output)
   let last: FeedLine | undefined
   let finished = false
-  type Line = Pick<FeedLine, 'voice' | 'age' | 'urgent'>
+  type Line = Pick<FeedLine, 'voice' | 'age' | 'urgent' | 'voiceWindow'>
   let pending: { line: Line; id: string; interrupt: boolean }[] = []
   let live: AudioBufferSourceNode | undefined
   let started = 0
@@ -88,7 +88,7 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
   function receive(feed: FeedLine[]) {
     const first = last ? feed.indexOf(last) + 1 : 0
     if (last && first === 0) stop() // The road changed and the log was cleared.
-    const calls = feed.slice(first).filter(line => line.voice && line.age <= 2.5)
+    const calls = feed.slice(first).filter(line => line.voice && line.age <= (line.voiceWindow ?? 2.5))
     const orders = calls.filter(line => line.urgent)
     // The army handover can put three speakers on air in a single frame.
     // The driving tips just after its cutscene should not cut the exchange short.
@@ -130,7 +130,8 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
     // Give replies time to follow the first speaker. Drop routine chatter as soon as it goes stale.
     while (pending.length) {
       const { line, interrupt } = pending[0]
-      if (Math.max(line.age, ended) <= (line.urgent && !interrupt ? 7 : 2.5)) break
+      const maxAge = line.voiceWindow ?? (line.urgent && !interrupt ? 7 : 2.5)
+      if (line.voice && Math.max(line.age, ended) <= maxAge) break
       pending.shift()
     }
     if (!pending.length || (live && !pending[0].interrupt)) return

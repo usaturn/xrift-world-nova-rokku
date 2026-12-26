@@ -115,6 +115,8 @@ export type RunOptions = {
   profile?: Profile
   now?: () => number
   random?: () => number
+  /** The cockpit camera can rule out crashes outside the driver's field of view. */
+  inView?: (course: Course, car: Car) => boolean
   /** Development: start the race at this distance instead of the garage, with 45 s on the clock */
   from?: number
   /** Development preview starting just after a successful military checkpoint. */
@@ -202,6 +204,8 @@ export const tuning = {
   heatDecay: 0.08,
   /** Driving seconds before BLAKK HOUND can replace a lost unit or start another chase. */
   houndDelay: { replacement: 4, restart: 6 },
+  /** Report a nearby crash within one driving second, including both the subtitle and audio queues. */
+  houndCall: { ahead: 60, window: 1 },
   jackpot: 40,
   /** Skim gap in 《神の御言葉》, or in 《天罰》 while boosting */
   wideSkim: 2.4,
@@ -797,6 +801,7 @@ export function createRun(
   const introduced = new Set<IntroKind>()
   function introduce(kind: IntroKind) {
     if (introduced.has(kind)) return
+    clearCrashReports()
     introduced.add(kind)
     intros.push({ kind, progress: 0 })
   }
@@ -931,7 +936,9 @@ export function createRun(
   // The comms log: lines waiting for the air in order (the traffic's lines behind the others; stale ones are dropped,
   // and an event's ending drops its side's taunts), when each key last spoke, the line each key picked last, and when
   // the last line (and the last traffic line) went on the air.
-  type Waiting = FeedLine & { low: boolean; at: number }
+  type HoundCall = 'reiTakedown' | 'houndDown'
+  let nextHoundCall: HoundCall = 'reiTakedown'
+  type Waiting = FeedLine & { low: boolean; expires: number; houndCall?: { key: HoundCall; index: number } }
   const feedQueue: Waiting[] = []
   const spoken = new Map<ChatKey, number>()
   const picked = new Map<ChatKey, number>()
@@ -989,12 +996,16 @@ export function createRun(
     const low = !!chat.low
     if (low && (feedQueue.length >= 2 || feedQueue.some((w) => w.low) || run.t - lowAt < tuning.feed.lowGap)) return null
     if (car) car.voiced |= bit
-    spoken.set(key, run.t)
     let index = Math.floor(random() * lines.length)
     if (lines.length > 1 && index === picked.get(key)) index = (index + 1) % lines.length
-    picked.set(key, index)
+    const houndCall = key === 'reiTakedown' || key === 'houndDown' ? { key, index } : undefined
+    if (!houndCall) {
+      spoken.set(key, run.t)
+      picked.set(key, index)
+    }
     const line: Waiting = {
-      who, text: lines[index], side: chat.who.side, age: 0, urgent: !!chat.urgent, low, at: run.t,
+      who, text: lines[index], side: chat.who.side, age: 0, urgent: !!chat.urgent, low, houndCall,
+      expires: run.t + (houndCall ? tuning.houndCall.window : low ? tuning.feed.stale : tuning.feed.wait),
       voice: car ? undefined : radioVoice(key, index, duel),
     }
     if (chat.urgent) air(line)
@@ -1012,9 +1023,23 @@ export function createRun(
     for (let i = feedQueue.length - 1; i >= 0; i--) if (feedQueue[i].side === side) feedQueue.splice(i, 1)
   }
 
+  // The driving clock freezes during a camera cut. Keep the log, but cancel any report still waiting to start.
+  function clearCrashReports() {
+    for (let i = feedQueue.length - 1; i >= 0; i--) if (feedQueue[i].houndCall) feedQueue.splice(i, 1)
+    for (const line of view.feed) if (line.voiceWindow !== undefined) line.voice = undefined
+  }
+
   /** Puts a line on the air: the newest of view.feed (at most tuning.feed.max) and view.radio */
   function air(line: Waiting) {
     const shown: FeedLine = { who: line.who, text: line.text, side: line.side, age: 0, urgent: line.urgent, voice: line.voice }
+    // Expired reports neither consume a speaker's turn nor start their cooldown.
+    if (line.houndCall) {
+      const { key, index } = line.houndCall
+      shown.voiceWindow = line.expires - run.t
+      spoken.set(key, run.t)
+      picked.set(key, index)
+      nextHoundCall = key === 'reiTakedown' ? 'houndDown' : 'reiTakedown'
+    }
     view.feed.push(shown)
     while (view.feed.length > tuning.feed.max) view.feed.shift()
     view.radio = shown
@@ -1803,7 +1828,7 @@ export function createRun(
     emit('takedown')
   }
 
-  function takedown(car: Vehicle) {
+  function takedown(car: Vehicle, cause?: 'breakthrough') {
     if (car.role === 'down') return
     if (car.jet?.narukami && car.jet.armor) {
       car.jet.armor = false
@@ -1830,7 +1855,7 @@ export function createRun(
       army = 'down'
       hush('army')
     }
-    // Only a crash the player can see counts as their takedown.
+    // Reward nearby crashes even when the driver couldn't see them.
     if (view.phase !== 'race' || Math.abs(car.s - view.s) > 150) return
     const paid = payout(6)
     chain(2)
@@ -1839,9 +1864,11 @@ export function createRun(
     popup('takedown', `TAKEDOWN +${paid} C`, undefined, car.id)
     recordTakedown()
     if (car.tier === 2) chatter('tumblerDown')
-    else if (car.kind === 'police') {
-      chatter('reiTakedown')
-      chatter('houndDown')
+    else if (hound && !view.cut && !run.intro) {
+      const ahead = car.s - view.s
+      // A direct 《突破》 hit is deliberate even when the pursuer is just behind the bumper.
+      if (cause === 'breakthrough' || (ahead >= 0 && ahead <= tuning.houndCall.ahead && (options.inView?.(course, car) ?? true)))
+        chatter(nextHoundCall)
     }
   }
 
@@ -2406,7 +2433,7 @@ export function createRun(
       // Use each gang's own defeat rules so pack bonuses, loot and named riders still count.
       if (car.role === 'limits') crush(car, 'NITRO RAM')
       else if (car.role === 'shinsei') crewDown(car, 'NITRO RAM')
-      else takedown(car)
+      else takedown(car, 'breakthrough')
     }
     if (surrounded) {
       shielded = true
@@ -4094,6 +4121,7 @@ export function createRun(
     // A cut (added by kaze): the run stops here for the blackout. The rest of the frame waits, so the new section's
     // banner, its sound and its line come on the first frame after it (view.section still holds the old one).
     if (nextCut < course.cuts.length && view.s >= course.cuts[nextCut].s && run.ended < 0) {
+      clearCrashReports()
       view.cut = { index: nextCut, age: 0, length: cutLength(course.cuts[nextCut]) }
       nextCut++
       emit('cut')
@@ -4334,7 +4362,7 @@ export function createRun(
     // Discard stale calls before airing the next one.
     if (view.phase === 'race') {
       for (let i = feedQueue.length - 1; i >= 0; i--)
-        if (run.t - feedQueue[i].at > (feedQueue[i].low ? tuning.feed.stale : tuning.feed.wait)) feedQueue.splice(i, 1)
+        if (run.t > feedQueue[i].expires) feedQueue.splice(i, 1)
       if (feedQueue.length && run.t - airedAt >= tuning.feed.gap) air(feedQueue.shift()!)
     }
     if (view.phase === 'countdown') {

@@ -403,6 +403,94 @@ test('losing one pursuer delays its replacement and leaves only one armored inte
   assert.ok(pursuing().filter(c => c !== unit).every(c => c.s < view.s))
 })
 
+function takedownCalls(view) {
+  return view.feed.filter(line => /^(reiTakedown|houndDown)\./.test(line.voice))
+}
+
+function crashHound({ run, view, pursuing }, distance) {
+  const [cop] = pursuing()
+  const slot = run.cars.findIndex(c => !c.active && !c.withdrawing)
+  const sedan = aheadOf(run, slot, distance + 5, 'sedan')
+  Object.assign(cop, { s: view.s + distance, x: sedan.x, speed: 65 })
+  tick(run)
+  assert.equal(cop.role, 'down')
+}
+
+test('Hound crashes behind the player, too far ahead or outside the camera still pay without a takedown call', () => {
+  for (const [distance, visible] of [[-45, true], [100, true], [20, false]]) {
+    const road = highway(2.6, { inView: () => visible })
+    road.advance(8)
+    const before = road.view.cash
+    crashHound(road, distance)
+    assert.ok(road.view.cash > before)
+    road.advance(3)
+    assert.equal(takedownCalls(road.view).length, 0)
+  }
+})
+
+test('a takedown call expires if the first pursuit announcement still occupies the radio', () => {
+  const road = highway(2.6)
+  road.advance(4.05)
+  assert.equal(road.view.radio.side, 'hound')
+  assert.ok(road.view.radio.age < 0.1)
+  crashHound(road, 20)
+  road.advance(3)
+  assert.equal(takedownCalls(road.view).length, 0)
+})
+
+test('a queued takedown subtitle leaves only the rest of the original second for audio', () => {
+  const road = highway(2.6)
+  road.advance(4.6)
+  crashHound(road, 20)
+  const crashTime = road.run.t
+  assert.equal(takedownCalls(road.view).length, 0)
+  road.advance(1)
+  const [call] = takedownCalls(road.view)
+  const wait = road.run.t - crashTime - call.age
+  assert.ok(wait > 0 && call.voiceWindow > 0)
+  assert.ok(Math.abs(wait + call.voiceWindow - tuning.houndCall.window) < 1e-6)
+})
+
+test('a course cut cancels a pending takedown voice while leaving the subtitle in the log', () => {
+  const road = highway(2.6)
+  road.advance(8)
+  crashHound(road, 20)
+  const [report] = takedownCalls(road.view)
+  assert.ok(report.voice)
+  road.view.s = course.cuts.find(c => c.s > road.view.s).s - 1
+  tick(road.run)
+  assert.ok(road.view.cut)
+  assert.ok(road.view.feed.includes(report))
+  assert.ok(!report.voice)
+})
+
+test('visible Hound crashes get one takedown call each, alternating speakers', () => {
+  const road = highway(2.6)
+  function report() {
+    road.advance(8)
+    road.view.feed.length = 0
+    crashHound(road, 20)
+    road.advance(2)
+    const calls = takedownCalls(road.view)
+    assert.equal(calls.length, 1)
+    return calls[0].who
+  }
+  assert.notEqual(report(), report())
+})
+
+test('a breakthrough behind the player gets a takedown call only for a pursuing Hound', () => {
+  for (const chasing of [false, true]) {
+    const { run, view, pursuing, advance, patrol } = highway(chasing ? 2.6 : 0, { mode: 'breakthrough' })
+    advance(8)
+    const cop = chasing ? pursuing()[0] : patrol(-8)
+    Object.assign(cop, { x: view.x, s: view.s - 8 })
+    run.action()
+    assert.equal(cop.role, 'down')
+    advance(2)
+    assert.equal(takedownCalls(view).length, chasing ? 1 : 0)
+  }
+})
+
 test('taking down the last Hound holds off patrol conversions and reinforcements for six driving seconds', () => {
   const { run, view, pursuing, advance, patrol } = highway(5, { mode: 'breakthrough' })
   advance(4.1)
