@@ -516,6 +516,19 @@ function order(job) {
   return { profile, setup: selectJob(profile, baseSetup, job) }
 }
 
+test('the driving HUD shows only the accepted job after the opening popup fades, even without AR', () => {
+  const pen = createCanvas(1600, 900).getContext('2d')
+  for (const job of ['crew', 'eco', undefined]) {
+    const run = launch(order(job))
+    run.view.signal = 0
+    const drawn = []
+    pen.fillText = text => drawn.push(text)
+    paintHud(pen, run.view, course, 'pc', run.t, createMemo())
+    const shown = jobIds.filter(id => drawn.some(text => text.includes(jobs[id][0])))
+    assert.deepEqual(shown, job ? [job] : [])
+  }
+})
+
 function assertJobClear(run, job) {
   const { view } = run
   const { result } = view
