@@ -1,6 +1,6 @@
 import { thresholds } from './cannonball/records'
 import { Wanted } from './harpo/Wanted'
-import { unlock } from './unlocks'
+import { syncIgnition } from './unlocks'
 import { StarLights } from './StarLights'
 import { useStreetDak } from './dak/StreetDak'
 import { lightStars } from './stars'
@@ -254,9 +254,7 @@ function Rokku({ position, scale }: Required<WorldProps>) {
     if (playing || (needsAds && !online)) dispatch('close')
   }, [playing, needsAds, online])
   const { live, face, hud } = useStreamPlayer(sound && !playing, () => setSound(true))
-  useEffect(() => {
-    if (profile.high >= thresholds.B) unlock('ignition')
-  }, [profile.high])
+  useEffect(() => syncIgnition(profile), [profile])
   const beep = () => setChime((i) => i + 1)
   const material = { toneMapped: false, vertexColors: true, side: T.DoubleSide }
   return (

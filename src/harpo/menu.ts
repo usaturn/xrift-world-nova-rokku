@@ -2,7 +2,8 @@ import { collection } from '../cannonball/collection'
 import { openings } from '../cannonball/openings'
 import { jobs, jobIds, type Job } from '../cannonball/jobs'
 import {
-  availableStyles, canAcceptJob, divisions, formatTime, paints, selectJob, selectStyle, styles, thresholds, type Setup,
+  availableStyles, canAcceptJob, divisions, formatTime, hasCleared, paints, playsIgnition,
+  selectJob, selectStyle, styles, thresholds, type Setup,
 } from '../cannonball/records'
 import { tumbler } from '../cannonball/tumbler'
 import { darkTumbler } from '../cannonball/types'
@@ -207,10 +208,11 @@ export function paintMenu(menu: Menu) {
       action('paint', '塗装　' + paint.name + '  ▶', paintRect,
         () => configure({ ...setup, paint: (setup.paint + 1) % paintsCount }), paint.color)
     } else action('paint', `塗装　Cランク（${thresholds.C} C）で解放`, paintRect)
-    if (profile.high >= thresholds.B) {
-      action('music', 'BGM　' + openings[setup.remix ? 'ignition' : 'run'].shortTitle + '  ▶', musicRect,
-        () => configure({ ...setup, remix: !setup.remix }))
-    } else action('music', `BGM　${openings.run.shortTitle}　Bランク（${thresholds.B} C）で変更可`, musicRect)
+    if (hasCleared(profile)) {
+      const remix = playsIgnition(profile, setup)
+      action('music', 'BGM　' + openings[remix ? 'ignition' : 'run'].shortTitle + '  ▶', musicRect,
+        () => configure({ ...setup, remix: !remix }))
+    } else action('music', `BGM　${openings.run.shortTitle}　完走で変更可`, musicRect)
     if (unread.has('garage/paint')) newBadge(x + w - 82, paintRect.y + 8)
     if (unread.has('garage/music')) newBadge(x + w - 82, musicRect.y + 8)
     if (unread.has('garage/titles')) newBadge(912, 532)

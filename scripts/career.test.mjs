@@ -221,7 +221,7 @@ test('new badges survive a visit, clearing one page leaves others, and repeats d
   let unread
   const visit = () => openCareer(player, memory(), entry.id, 1, (_, __, marks) => { unread = marks })
   const first = visit()
-  const result = { earned: thresholds.A, escapedTumbler: true }
+  const result = { ...race(entry.ms, 3800), earned: thresholds.A, escapedTumbler: true }
   await first.record(result, [])
   assert.ok(unread.has('modes/duel'))
   assert.ok(!unread.has('garage/paint'))
