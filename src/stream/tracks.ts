@@ -47,7 +47,7 @@ export const tracks: Track[] = [
     id: 'kaze-ignition',
     title: openings.ignition.title,
     lockedTitle: 'KAZEになれ　隠し走行曲',
-    story: '真夜中の強奪行、もうひとつのスタート。店頭の走行設定でこの曲を選び、AX5に乗り込もう。',
+    story: '初めて空港まで走り切ったら、次の夜はこの曲でスタート。もう一度、AX5に乗り込もう。',
     path: 'cannonball/' + openings.ignition.file,
     lyrics: [],
   },

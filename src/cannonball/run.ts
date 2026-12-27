@@ -11,7 +11,9 @@ import { radioVoice } from './dialogue'
 import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode } from '../stars'
 import { cityCourse, inCity, enter, leave, gateS, fromMain, detourSeconds, mergeS, entryCue, exitCue, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
-import { availableStyles, canAcceptJob, trial, freshProfile, thresholds, baseSetup, type Setup, type Profile } from './records'
+import {
+  availableStyles, baseSetup, canAcceptJob, freshProfile, playsIgnition, thresholds, trial, type Profile, type Setup,
+} from './records'
 import { marks } from './course'
 import { armyRewards, escapeGap, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
 import type { Skin } from './models'
@@ -756,7 +758,7 @@ export function createRun(
     chase,
     setup: {
       ...(options.setup ?? baseSetup), style: selected, job,
-      remix: profile.high >= thresholds.B && !!options.setup?.remix,
+      remix: playsIgnition(profile, options.setup),
     },
     countdown: tuning.countdown,
     elapsed: 0,

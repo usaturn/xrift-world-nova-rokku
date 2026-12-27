@@ -290,14 +290,43 @@ test('ordinary steps leave the cabinet alone, but switching games picks up the l
   assert.equal(shop.controls.mode, undefined, 'the last change before the next frame must win')
 })
 
+const airportRace = { divisions: ['ANY%'], times: { total: 9000, gates: [], sectors: [9000] } }
+
+test('the first finish changes the opening on retry until the player chooses another track', async (t) => {
+  const shop = await cabinet(t, '?harpo=kaze')
+  const { paintMenu } = await shop.vite.ssrLoadModule('/src/harpo/menu.ts')
+  const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await shop.vite.ssrLoadModule('/src/cannonball/course.ts')
+  const previous = globalThis.document
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  globalThis.document = { createElement: () => createCanvas(1, 1) }
+  const music = () => paintMenu({ ...shop.controls.career, page: 'garage' }).buttons.find(b => b.id === 'music')
+  function remix() {
+    const { bank, profile, setup } = shop.controls
+    return createRun(course, bank, undefined, () => {}, { profile, setup }).view.setup.remix
+  }
+  shop.act(c => c.start())
+  shop.act(c => c.report({ earned: 120, reason: 'timeup' }, false))
+  assert.equal(music(), undefined)
+  shop.act(c => c.start())
+  shop.act(c => c.report({ earned: 40, reason: 'goal', race: airportRace }, true))
+  assert.ok(remix())
+  shop.act(c => c.report({ earned: 0, reason: 'quit' }, false))
+  shop.act(() => music().act())
+  shop.act(c => c.start())
+  assert.ok(!remix())
+})
+
 test('the star mode stays on the storefront after a finish, even with no matching stars', async (t) => {
   const shop = await cabinet(t, '?harpo=kaze')
   const { paintPoster } = await shop.vite.ssrLoadModule('/src/harpo/poster.ts')
   const { posterLayout } = await shop.vite.ssrLoadModule('/src/harpo/howto.ts')
   const { cannonballModeInfo } = await shop.vite.ssrLoadModule('/src/stars.ts')
   shop.act(c => c.start())
-  const race = { divisions: ['ANY%'], times: { total: 9000, gates: [], sectors: [9000] } }
-  shop.act(c => c.report({ earned: 100, race }, false))
+  shop.act(c => c.report({ earned: 100, race: airportRace }, false))
   const { games, index, career, scores, bank } = shop.controls
   const game = games[index]
   const art = createCanvas(1, 1)
@@ -1103,15 +1132,22 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   const alternate = starts.at(-1)
   assert.notEqual(alternate.source.buffer, launch.source.buffer)
   const { tracks } = await vite.ssrLoadModule('/src/stream/tracks.ts')
-  const { lockHint, unlock, openVisit } = await vite.ssrLoadModule('/src/unlocks.ts')
+  const { lockHint, isFresh, syncIgnition, openVisit } = await vite.ssrLoadModule('/src/unlocks.ts')
+  const { readProfile, thresholds } = await vite.ssrLoadModule('/src/cannonball/records.ts')
   const leave = openVisit()
   const listed = (start) => tracks.find(track => track.path.endsWith('/' + start.source.buffer.file))
   assert.equal(listed(launch).title, openingTitle)
   assert.equal(lockHint(openingTitle), undefined)
   assert.equal(listed(alternate).title, alt.title)
   assert.ok(lockHint(alt.title))
-  assert.ok(unlock('ignition'))
+  const finisher = readProfile({ best: { 'ANY%': airportRace.times } }, 0)
+  syncIgnition(finisher)
   assert.equal(lockHint(alt.title), undefined)
+  assert.ok(isFresh(alt.title))
+  syncIgnition(readProfile({ high: thresholds.B }, 0))
+  assert.ok(lockHint(alt.title))
+  assert.ok(!isFresh(alt.title))
+  syncIgnition(finisher)
   leave()
   assert.ok(lockHint(alt.title))
   replay.shinsei = { phase: 'approach' }

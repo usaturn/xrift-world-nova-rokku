@@ -7,7 +7,7 @@ export type Division = typeof divisions[number]
 export type Times = { total: number; gates: number[]; sectors: number[] }
 export const thresholds = { NEURO: 450, S: 300, A: 180, B: 90, C: 30, D: 0 }
 export const rewards = {
-  C: 'AX5 塗装', B: '走行BGM', A: '特別依頼', S: '街頭DAKで報道', NEURO: '隠しコース条件', D: '',
+  C: 'AX5 塗装', B: '', A: '特別依頼', S: '街頭DAKで報道', NEURO: '隠しコース条件', D: '',
 }
 export const militaryPaint = { name: '軍用オリーブ', color: '#93a569' }
 export const paints = [
@@ -24,9 +24,10 @@ export type Setup = {
   style: keyof typeof styles
   job?: Job
   paint: number
-  remix: boolean
+  /** Unset until the driver chooses a song in the garage. */
+  remix?: boolean
 }
-export const baseSetup: Setup = { paint: 0, remix: false, style: 'normal' }
+export const baseSetup: Setup = { paint: 0, style: 'normal' }
 
 export type Profile = {
   played: boolean
@@ -41,6 +42,15 @@ export const freshProfile = (): Profile => ({
   played: false, escapedTumbler: false, trueEnding: false,
   best: {}, high: 0, titles: [], jobs: [],
 })
+
+export function hasCleared(profile: Profile) {
+  // Every airport finish counts for ANY%. Titles and the true ending survive changes to the gate count.
+  return !!profile.best['ANY%'] || profile.trueEnding || profile.titles.length > 0
+}
+
+export function playsIgnition(profile: Profile, setup?: Setup) {
+  return hasCleared(profile) && (setup?.remix ?? true)
+}
 
 export function availableStyles(profile: Profile) {
   const choices: Setup['style'][] = ['normal']

@@ -1,7 +1,7 @@
 import { jobIds, jobs } from './jobs.ts'
 import { openings } from './openings.ts'
 import { ghostGate } from './types.ts'
-import { canAcceptJob, militaryPaint, thresholds, titles, type Profile, type Title } from './records.ts'
+import { canAcceptJob, hasCleared, militaryPaint, thresholds, titles, type Profile, type Title } from './records.ts'
 
 const titleHints: Record<Title, string> = {
   生還者: '鳴雷に追跡されたまま完走',
@@ -20,7 +20,7 @@ export function collection(profile: Profile) {
   const earned = (title: Title) => profile.titles.includes(title)
   const rank = `Aランク（${thresholds.A} C）`
   const slots = [
-    slot(`Bランク（${thresholds.B} C）`, profile.high >= thresholds.B, 'BGM', openings.ignition.shortTitle, 'garage/music'),
+    slot('空港まで完走', hasCleared(profile), 'BGM', openings.ignition.shortTitle, 'garage/music'),
     ...jobIds.map(id => {
       const done = profile.jobs.includes(id)
       const hint = id === 'army' ? rank + '＋決戦解放' : rank

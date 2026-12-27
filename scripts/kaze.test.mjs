@@ -157,17 +157,17 @@ test('a refused or obsolete lock never advertises Ctrl protection', async () => 
   leave()
 })
 
-test('the collection reveals usable rewards even when skipping ranks or bringing stale settings', () => {
+test('the collection and the opening track follow airport finishes independently of rank', () => {
   const names = profile => collection(profile).slots.flatMap(({ reward }) => reward ? [reward.name] : [])
-  const drive = profile => launch({ profile, setup: { ...baseSetup, remix: true } }).view.setup
-  const low = settle(freshProfile(), { earned: thresholds.B - 1 })
-  assert.deepEqual(names(low), [])
-  assert.ok(!drive(low).remix)
-  const music = settle(low, { earned: thresholds.B })
-  assert.ok(drive(music).remix)
+  const stale = { ...baseSetup, remix: true }
+  const rankOnly = settle(freshProfile(), { earned: thresholds.B })
+  assert.deepEqual(names(rankOnly), [])
+  assert.ok(!launch({ profile: rankOnly, setup: stale }).view.setup.remix)
+  const music = readProfile({ best: { 'ANY%': { total: 9000, gates: [4000], sectors: [4000, 5000] } } }, 1)
+  assert.ok(launch({ profile: music, setup: baseSetup }).view.setup.remix)
   assert.deepEqual(names(music), [openings.ignition.shortTitle])
 
-  const ranked = settle(low, { earned: thresholds.A })
+  const ranked = settle(music, { earned: thresholds.A })
   const duel = settle(ranked, { earned: 0, escapedTumbler: true })
   for (const profile of [ranked, duel]) {
     const available = jobIds.filter(id => selectJob(profile, baseSetup, id).job === id)
@@ -1169,8 +1169,8 @@ test('Narukami requires a continuous lead and the airport before awarding the es
   assert.ok(escaped.titles.includes('KAZE'))
   // A single escape grants its ending alongside the titles, once each.
   const saved = settle(escaped, run.view.result)
-  const rankOnly = settle(freshProfile(), { earned: saved.high })
-  assert.equal(collection(saved).count - collection(rankOnly).count, saved.titles.length + 1)
+  const nonMusic = profile => collection(profile).slots.filter(({ reward }) => reward && reward.name !== openings.ignition.shortTitle).length
+  assert.equal(nonMusic(saved) - nonMusic({ ...saved, titles: [] }), saved.titles.length + 1)
   const quit = challenge()
   quit.run.quit()
   assert.equal(quit.run.view.result.duel, undefined)
