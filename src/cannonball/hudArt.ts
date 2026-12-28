@@ -522,7 +522,7 @@ function remember(view: RunView, memo: Memo, t: number) {
     if (view.phase === 'race') memo.sectionAt = t + goTime
     if (view.phase === 'boarding' || view.phase === 'countdown') memo.held = heldOf(view)
   }
-  // Once playback starts, wait for the beat near 6.73 s when the sun clears the terminal.
+  // Once playback starts, keep the sunrise in view until the beat near 6.73 s.
   if (view.dawn && t < memo.reportAt) memo.reportAt = view.dawn < 0.56 ? Infinity : t
   const held = heldOf(view)
   const diff = held - memo.held

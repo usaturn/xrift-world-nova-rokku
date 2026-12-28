@@ -1368,7 +1368,7 @@ test('the report leaves the windshield clear for a late sunrise and still opens 
   assert.ok(!covered(late, 5, 0.1))
   assert.ok(!covered(late, 8, 0.32), 'a late sunrise still gets its moment')
   covered(late, 9, 0.42)
-  assert.ok(!covered(late, 10, 0.5), 'the sun should clear the terminal before the tally opens')
+  assert.ok(!covered(late, 10, 0.5), 'the tally should leave the sunrise visible halfway through dawn')
   covered(late, 11, 0.6)
   assert.ok(covered(late, 12, 0.7))
 
