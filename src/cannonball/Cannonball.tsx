@@ -39,6 +39,7 @@ import { useDriveAudio } from './audio'
 import { Principality } from './Principality'
 import { course as baseCourse, marks } from './course'
 import { CourseScene } from './CourseScene'
+import { courseAtmosphere } from './CourseSky'
 import { CutVeil } from './CutVeil'
 import { Hazards } from './Hazards'
 import { BorderGuard } from './BorderGuard'
@@ -381,12 +382,8 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       look.density = course.atmosphere.density
     } else course.lookAt(Math.max(0, cut && cut.age < cutTiming.out && dark <= 0.9 ? course.cuts[cut.index].s - 0.01 : view.s), look)
     const fortress = course.events.some((e) => e.kind === 'fortress' && view.s >= e.start && view.s <= e.end)
-    const density = fortress ? 0.008 : look.density * (view.boosting ? 0.8 : 1)
-    if (scene.fog instanceof FogExp2) {
-      scene.fog.color.set(look.fog)
-      scene.fog.density = density
-    }
-    if (scene.background instanceof Color) scene.background.set(look.background)
+    look.density = fortress ? 0.008 : look.density * (view.boosting ? 0.8 : 1)
+    courseAtmosphere(scene, look, view.dawn)
     arLayer.value = view.signal * (1 - dark)
 
     if (performance.now() - lastInput.current > inputStale) {

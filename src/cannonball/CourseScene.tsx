@@ -8,13 +8,13 @@ import { course, guideSigns } from './course'
 import { CourseSky, cameraLocal, type Tracker } from './CourseSky'
 import { enter, leave } from './fessler'
 import { Flights } from './Flights'
-import { Hideout, type SceneView } from './Hideout'
+import { Hideout } from './Hideout'
 import { Oncoming } from './Oncoming'
 import { Props } from './Props'
 import { Builder, buildGround, buildRoad, kinds, type Kind } from './road'
 import { buildScenery } from './scenery'
 import { drawSigns, spotTexture } from './signArt'
-import { arLayer, type Course } from './types'
+import { arLayer, type Course, type RunView } from './types'
 
 /** Chunks further than this (beyond their bounding sphere) are hidden. Camera far is 600 m. */
 const DRAW = 620
@@ -75,7 +75,7 @@ function makeMaterials(atlas: T.Texture, spot: T.Texture): Record<Kind, T.Materi
  * Mounted by core inside <group position={courseOrigin}>. `view` is the run (s, phase, countdown):
  * it opens the hideout shutter and drives the start lamps. Culling and the sky follow the camera.
  */
-export function CourseScene({ view, route = course }: { view?: SceneView; route?: Course }) {
+export function CourseScene({ view, route = course }: { view?: RunView; route?: Course }) {
   // The main road and the seconds printed on its gates are shared by both routes.
   const built = useMemo(buildCourse, [])
   const { art, chunks } = built
@@ -108,6 +108,10 @@ export function CourseScene({ view, route = course }: { view?: SceneView; route?
       if (g) g.visible = track.active && sphere.distanceToPoint(cam) < DRAW
     })
     const t = clock.elapsedTime
+    // Road and buildings use baked vertex colours, so the sunrise has to light them here.
+    const dawn = view?.dawn ?? 0
+    const solid = materials.solid as T.MeshBasicMaterial
+    solid.color.setRGB(1 + 3 * dawn, 1 + 1.8 * dawn, 1 + dawn)
     const blink = materials.blink as T.MeshBasicMaterial
     blink.color.setScalar(Math.sin(t * 3.4) > 0.3 ? 1 : 0.12)
     const holo = materials.holo as T.MeshBasicMaterial
@@ -119,7 +123,7 @@ export function CourseScene({ view, route = course }: { view?: SceneView; route?
 
   return (
     <group ref={root}>
-      <CourseSky track={sky} />
+      <CourseSky track={sky} view={view} />
       {chunks.map(({ parts }, i) => (
         <group
           key={i}

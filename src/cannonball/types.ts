@@ -517,6 +517,8 @@ export interface RunView {
   musicTitle?: string
   /** Beat of the west portal chorus, negative during its pickup. Absent when it isn't playing. */
   midnightBeat?: number
+  /** Goal sky, from night (0) to daylight (1). Absent on all other phases. */
+  dawn?: number
   /** Seconds left on the countdown (phase 'countdown') */
   countdown: number
   /** Seconds since the race started */

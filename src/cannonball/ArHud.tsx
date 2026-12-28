@@ -25,6 +25,7 @@ export function ArHud({ view, course = defaultCourse }: HudProps): ReactElement 
       glitch: { value: 0 },
       boot: { value: 0 },
       lines: { value: 300 },
+      dawn: { value: 0 },
     }),
     [],
   )
@@ -53,6 +54,7 @@ export function ArHud({ view, course = defaultCourse }: HudProps): ReactElement 
     const u = mesh.current.material.uniforms
     u.panel.value = hud.map
     u.lines.value = hud.lines
+    u.dawn.value = view.dawn ?? 0
     u.time.value = t
     u.boot.value = Math.min(1, (t - born.current) / 0.9)
     u.glitch.value = glitchLevel(view, memo, t)
@@ -78,7 +80,7 @@ export function ArHud({ view, course = defaultCourse }: HudProps): ReactElement 
             gl_Position = vec4(position.xy,0.,1.);
           }`}
         fragmentShader={`uniform sampler2D panel;
-          uniform float time, glitch, boot, lines;
+          uniform float time, glitch, boot, lines, dawn;
           varying vec2 st;
           float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           void main(){
@@ -101,11 +103,13 @@ export function ArHud({ view, course = defaultCourse }: HudProps): ReactElement 
             if (c.a < .004 && st.y > edge + .03) discard;
             float gap = (fract(time * .11) * 1.4 - .2 - st.y) * 28.;
             float sweep = exp(-gap * gap) * .22;
-            c.rgb += sweep * c.a;
+            // Keep fine text readable against the brightening sky.
+            float scan = 1. - .85 * smoothstep(0., .4, dawn);
+            c.rgb += sweep * c.a * scan;
             float rim = 1. - smoothstep(0., .03, st.y - edge);
             c.rgb = mix(c.rgb, vec3(.5, 1., 1.), rim * (1. - boot));
             c.a = max(c.a, rim * .5 * (1. - boot));
-            c.a *= (.86 + .14 * sin(st.y * lines * 3.14159)) * (.96 + .04 * sin(time * 47.));
+            c.a *= mix(1., (.86 + .14 * sin(st.y * lines * 3.14159)) * (.96 + .04 * sin(time * 47.)), scan);
             gl_FragColor = c;
             #include <colorspace_fragment>
           }`}

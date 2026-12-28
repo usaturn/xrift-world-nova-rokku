@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import * as T from 'three'
+import { course } from './course'
+import { courseAtmosphere, skyMaterial, sunBearing, updateSky } from './CourseSky'
 import { escapeEnding, trueEnding } from './dialogue'
 import { useFesslerCrest } from './FesslerCrest'
 import { introVehicles } from './introVehicles'
@@ -164,8 +166,12 @@ const cargoModel = ['cargo']
 // The jet and AX5 are already in memory for the airfield. Shoot the rendezvous from a tracking camera.
 function pickup(car: Model, cargo: PropModel, finale: boolean) {
   const scene = new T.Scene()
-  scene.background = new T.Color(finale ? '#144a72' : '#392342')
-  scene.fog = new T.FogExp2(finale ? '#ffd494' : '#e3776b', 0.011)
+  const look = { ...course.sectionAt(course.length).look, density: 0.011 }
+  scene.fog = new T.FogExp2(look.fog, look.density)
+  const sky = new T.Mesh(new T.SphereGeometry(160, 48, 24), skyMaterial())
+  sky.renderOrder = -1000
+  // The runway points along -Z in this shot. Frame the rising sun beside the jet.
+  scene.add(sky)
   const camera = new T.PerspectiveCamera(48, 1, 0.05, 240)
   const target = new T.WebGLRenderTarget()
   const quad = new T.PlaneGeometry(2, 2)
@@ -209,7 +215,7 @@ function pickup(car: Model, cargo: PropModel, finale: boolean) {
   return {
     kind: 'ending' as const,
     screen,
-    draw(gl: T.WebGLRenderer, time: number) {
+    draw(gl: T.WebGLRenderer, time: number, dawn = 0) {
       const vr = gl.xr.isPresenting
       const aspect = vr ? 16 / 9 : gl.domElement.width / Math.max(1, gl.domElement.height)
       const h = Math.min(900, 1600 / aspect)
@@ -231,11 +237,17 @@ function pickup(car: Model, cargo: PropModel, finale: boolean) {
       if (finale) camera.position.set(-9 - time * 21, 18 - time * 14, -15 + time * 58)
       else camera.position.set(5 + 16 * time, 1.65 + 6 * time, 6 - 16 * time)
       camera.lookAt(0, 1.6 + 12 * climb, ax5.position.z - 5 - 32 * climb)
+      courseAtmosphere(scene, look, dawn)
+      const bearing = aspect < 1 ? (finale ? -0.17 : 0.32) : 0.05
+      sky.rotation.y = bearing - sunBearing
+      sky.position.copy(camera.position)
+      updateSky(sky.material, scene, time * 6, dawn)
+      sun.intensity = 1 + 4 * T.MathUtils.smoothstep(dawn, 0, 0.4)
       renderShot(gl, target, scene, camera)
     },
     dispose() {
       screen.removeFromParent()
-      for (const resource of [target, screen.material, title, quad, asphalt, stripe]) resource.dispose()
+      for (const resource of [target, screen.material, title, quad, asphalt, stripe, sky.geometry, sky.material]) resource.dispose()
     },
   }
 }
@@ -372,7 +384,7 @@ export function EncounterIntro({ run }: { run: Run }) {
       anchor.current.add(shot.current.screen)
     }
     shot.current.screen.visible = !run.paused
-    if (!run.paused) shot.current.draw(gl, intro ? intro.progress : run.ended / 6)
+    if (!run.paused) shot.current.draw(gl, intro ? intro.progress : run.ended / 6, run.view.dawn)
   })
   return <group ref={anchor} />
 }
