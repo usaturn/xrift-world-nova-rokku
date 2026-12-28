@@ -472,6 +472,7 @@ export type Memo = {
   comboTop: number
   phase: Phase
   phaseAt: number
+  reportAt: number
   signal: number
   restoredAt: number
   frame: RoadFrame
@@ -498,6 +499,7 @@ export function createMemo(): Memo {
     comboTop: 1,
     phase: 'boarding',
     phaseAt: 0,
+    reportAt: 0,
     signal: 1,
     restoredAt: -9,
     frame: { x: 0, y: 0, z: 0, yaw: 0 },
@@ -514,10 +516,14 @@ function remember(view: RunView, memo: Memo, t: number) {
   if (view.phase !== memo.phase) {
     memo.phase = view.phase
     memo.phaseAt = t
+    // Leave the windshield clear for sunrise. Even a stalled download must not hold back the tally.
+    memo.reportAt = view.phase === 'goal' ? t + 6 : t
     // Announce the first section just after GO.
     if (view.phase === 'race') memo.sectionAt = t + goTime
     if (view.phase === 'boarding' || view.phase === 'countdown') memo.held = heldOf(view)
   }
+  // Once playback starts, keep the sunrise in view until the beat near 6.73 s.
+  if (view.dawn && t < memo.reportAt) memo.reportAt = view.dawn < 0.56 ? Infinity : t
   const held = heldOf(view)
   const diff = held - memo.held
   if (diff > 0) {
@@ -1804,7 +1810,7 @@ function backPrompt(c: Pen, cx: number, cy: number, kind: Layout, view: RunView,
   c.save()
   c.translate(cx, cy)
   if (bw > maxW) c.scale(maxW / bw, maxW / bw)
-  frame(c, -bw / 2, -bh / 2, bw, bh, on ? white : cyan, 10, on ? '#3ef4ff3c' : '#020f1fe8')
+  frame(c, -bw / 2, -bh / 2, bw, bh, on ? white : cyan, 10, on && view.phase !== 'goal' ? '#3ef4ff3c' : '#020f1fe8')
   let x = -bw / 2 + pad
   const kh = size * 1.2
   chamfer(c, x, -kh / 2, kw, kh, size * 0.2)
@@ -1933,7 +1939,8 @@ function splits(c: Pen, B: Box, race: Attempt, view: RunView, t: number) {
 }
 
 function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
-  const a = t - memo.phaseAt
+  const age = t - memo.phaseAt
+  const a = Math.max(0, t - memo.reportAt)
   const r = view.result
   if (r?.race && r.details) return splits(c, B, r.race, view, t)
   const reason = (r?.reason ?? view.phase) as Ending
@@ -1947,7 +1954,9 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
     c.fillRect(0, 0, w, h)
     c.restore()
   }
-  c.fillStyle = `rgba(1, 6, 14, ${0.6 * ease(a / 0.5)})`
+  const reveal = reason === 'goal' ? ease(a / 0.6) : 1
+  const shade = reason === 'goal' ? 0.1 * reveal : 0.6 * ease(a / 0.5)
+  c.fillStyle = `rgba(1, 6, 14, ${shade})`
   c.fillRect(0, 0, w, h)
   const portrait = B.kind === 'portrait'
   // On phones held sideways XRift's VR and menu buttons take the top-right corner (from about 78% of the width).
@@ -1963,8 +1972,8 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
     c.scale(1, available / ph)
     c.translate(0, -y)
   }
-  c.globalAlpha *= ease(a / 0.4)
-  frame(c, x, y, pw, ph, color, 22, '#020c18f0')
+  c.globalAlpha *= ease(age / 0.4)
+  frame(c, x, y, pw, 152 + (ph - 152) * reveal, color, 22, '#020c18f0')
   const failed = r?.failedJob
   if (failed) {
     // A fixed title size leaves room for the second line throughout the fade-in.
@@ -1977,7 +1986,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
     else write(c, r?.ending ? sub : `${gameName.title}  //  RUN REPORT`, w / 2, y + 26, 13, steel, 'center')
     c.letterSpacing = '0px'
     const titleSize = completed ? 52 : title.length > 6 ? 58 : 76
-    shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(a / 0.3))), color, 'center', pw - 60, 24, true)
+    shine(c, title, w / 2, y + 80, titleSize * (1 + 0.3 * (1 - ease(age / 0.3))), color, 'center', pw - 60, 24, true)
   }
   const caption = r?.race ? raceTime(r.race.times.total) + '　右操作で区間タイム ▶' : sub
   const includeEnding = failed && r?.ending && r.race
@@ -1987,6 +1996,27 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   if (reason === 'wrecked') flatline(c, x + 40, y + 160, pw - 80, a)
 
   const earned = r?.earned ?? 0
+  const grade = r?.grade ?? gradeOf(earned)
+  // Return and retry stay available on their usual schedule, even before the tally opens.
+  if (reason !== 'quit') {
+    c.save()
+    c.globalAlpha *= ease((age - 0.8) / 0.3)
+    backPrompt(c, w / 2, portrait ? y + ph - 44 : y + ph - 36, B.kind, view, t, portrait ? 34 : 30, pw - 40)
+    c.restore()
+  }
+  if (reveal < 1) {
+    c.save()
+    c.globalAlpha *= (1 - reveal) * ease((age - 0.4) / 0.4)
+    const cy = y + ph - 116
+    frame(c, w / 2 - 182, cy - 26, 364, 52, gold, 12, '#140d02e8')
+    shine(c, 'RANK ' + grade + '   /   ' + earned + ' C', w / 2, cy, 26, gold, 'center', 336, 8)
+    c.restore()
+    if (!reveal) {
+      c.restore()
+      return
+    }
+  }
+  c.globalAlpha *= reveal
   const sent = r?.sent ?? view.sent ?? 0
   const kept = r?.held ?? 0
   const bonus = r?.bonus ?? 0
@@ -2059,7 +2089,6 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const my = portrait ? statsEnd + 10 : y + 172
   // The bottom strip of the panel is kept for the way back (backPrompt).
   const mh = portrait ? Math.max(150, Math.min(340, y + ph - 86 - my)) : ph - 172 - 244
-  const grade = r?.grade ?? gradeOf(earned)
   const gx = portrait ? col + colW * 0.8 : mx + mw / 2
   const gw = portrait ? colW * 0.38 : mw
   const gy = portrait ? my + mh / 2 - 60 : my + mh + 12
@@ -2083,13 +2112,6 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   const next = r?.next ?? (above ? { grade: above[0], need: above[1] - earned } : undefined)
   if (next) write(c, 'あと ' + next.need + ' C で ' + next.grade + '　' + rewards[next.grade], gx, gy + (r?.title ? 128 : 106), 16, white, 'center', gw)
   c.restore()
-  // No countdown: the result stays until the player leaves it. Quitting mid-run hands back at once.
-  if (reason !== 'quit') {
-    c.save()
-    c.globalAlpha *= ease((a - 0.8) / 0.3)
-    backPrompt(c, w / 2, portrait ? y + ph - 44 : y + ph - 36, B.kind, view, t, portrait ? 34 : 30, pw - 40)
-    c.restore()
-  }
   c.restore()
 }
 
@@ -2498,7 +2520,7 @@ export function screenLayout(canvasWidth: number, canvasHeight: number): Layout 
 export function repaintGap(view: RunView, memo: Memo, t: number) {
   // A cut's card moves all along (added by kaze)
   if (view.cut) return 1 / 30
-  if (ended(view.phase)) return t - memo.phaseAt < 2.6 ? 1 / 30 : 1 / 8
+  if (ended(view.phase)) return t - memo.reportAt < 2.6 ? 1 / 30 : 1 / 8
   const moving =
     view.phase === 'countdown' ||
     (t - memo.sectionAt > -0.1 && t - memo.sectionAt < 3) ||
@@ -2530,13 +2552,15 @@ export function boxFor(kind: Layout, cw: number, ch: number): Box {
   return { kind, w: (h * cw) / ch, h, top: 0 }
 }
 
-function pursuitReport(c: Pen, B: Box, view: RunView, course: Course, t: number) {
+function pursuitReport(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: number) {
   const [title, sub, color] = ending(view, course)
   const race = view.result?.race
   const w = Math.min(B.w * 0.9, 780)
-  const h = Math.min(B.h * 0.94, 400)
+  const board = B.kind === 'dash' || B.kind === 'banner'
+  const reveal = view.phase === 'goal' && !board ? ease((t - memo.reportAt) / 0.6) : 1
+  const h = Math.min(B.h * (0.28 + 0.66 * reveal), 260 + 140 * reveal)
   const mid = B.w / 2
-  const y = B.kind === 'portrait' ? B.top + 20 : (B.h - h) / 2
+  const y = B.kind === 'portrait' ? B.top + 20 : (B.h - h) * (0.07 + 0.43 * reveal)
   frame(c, mid - w / 2, y, w, h, color, 14, '#020c18f5')
   write(c, '鳴雷   /   REVERSE RTA', mid, y + h * 0.12, h * 0.08, steel, 'center')
   shine(c, title, mid, y + h * 0.33, h * 0.16, color, 'center', w - 32)
@@ -2604,7 +2628,7 @@ export function paintHud(c: Pen, view: RunView, course: Course, layout: Layout, 
   if (view.chase && view.phase === 'race' && !paused) {
     pursuitPanel(c, B, view, t)
   } else if (view.chase && ended(view.phase)) {
-    pursuitReport(c, B, view, course, t)
+    pursuitReport(c, B, view, course, memo, t)
   } else if (cutting) {
     if (layout !== 'banner' || !paused) paintCut(c, B, view, course, t)
   } else if (layout === 'dash') paintDash(c, B, view, course, memo, t)

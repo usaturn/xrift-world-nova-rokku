@@ -27,6 +27,14 @@ export function midnightBeat(seconds: number) {
   return (seconds - 0.77) * (178.2 / 60)
 }
 
+/** Both the piano intro and the chorus bring up the sun over twelve seconds. */
+export function dawnProgress(view: RunView, ended: number, music?: ReturnType<typeof createSoundtrack>) {
+  if (view.phase !== 'goal') return
+  // Silent play uses the result clock. A change of clock must never take the sky back to night.
+  const seconds = music?.dawnSeconds ?? ended
+  return Math.min(1, Math.max(view.dawn ?? 0, seconds / 12))
+}
+
 const recording = (cue: Cue): Song => (cue === 'tunnel' ? 'midnight' : cue)
 
 /** Each encounter advances the score once. Its later phases and disappearance never cue another start. */
@@ -64,6 +72,8 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
   // Keep progress separate from playback: the next track may still be loading or need a fallback.
   let raceCue: RaceCue = 'opening'
   let tunnelEnteredAt = 0
+  // Keep the actual start time across onended. The recording offset depends on the grade.
+  let dawnAt: number | undefined
   let current: Cue | null = null
   let live: Player | null = null
   let paused = false
@@ -136,6 +146,7 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
       gain.gain.setTargetAtTime(0, t + Math.max(duration / 2, duration - 0.22), 0.045)
       source.start(t, offset, duration)
     } else source.start(t, offset)
+    if (cue === 'dawn') dawnAt = t
   }
 
   function update(view: RunView) {
@@ -207,6 +218,11 @@ export function createSoundtrack(ctx: AudioContext, bus: GainNode, load: (file: 
     },
     get midnightBeat() {
       return live && current === 'midnight' ? midnightBeat(ctx.currentTime - live.at - tracks.midnight.from) : undefined
+    },
+    get dawnSeconds() {
+      if (dawnAt !== undefined) return ctx.currentTime - dawnAt
+      // Wait for decoding unless the recording failed or was too short to start.
+      if (!failed.has('dawn') && current !== 'dawn') return 0
     },
   }
 }

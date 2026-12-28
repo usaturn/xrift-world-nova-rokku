@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { globSync, statSync } from 'node:fs'
 import test from 'node:test'
-import { createCanvas } from '@napi-rs/canvas'
+import { createCanvas, Path2D } from '@napi-rs/canvas'
+import { Color, FogExp2, Scene } from 'three'
 import { createServer } from 'vite'
 import { collection } from '../src/cannonball/collection.ts'
 import { discoveries } from '../src/cannonball/discoveries.ts'
@@ -1321,6 +1322,59 @@ test('an unfinished eco job distinguishes a wreck from running out of time', () 
   assert.equal(wreck.view.phase, 'wrecked')
   assert.equal(late.view.phase, 'timeup')
   assert.notEqual(failureReason(wreck), failureReason(late))
+})
+
+test('the sun rises over the airport and the night colours return on a fresh drive', async (t) => {
+  const { courseAtmosphere, skyMaterial, updateSky } = await vite.ssrLoadModule('/src/cannonball/CourseSky.tsx')
+  const scene = new Scene()
+  scene.background = new Color()
+  scene.fog = new FogExp2()
+  const sky = skyMaterial()
+  t.after(() => sky.dispose())
+  const look = course.sectionAt(course.length).look
+  function draw(dawn) {
+    courseAtmosphere(scene, look, dawn)
+    const sun = updateSky(sky, scene, 0, dawn ?? 0)
+    return { height: sun.y, background: scene.background.getHex(), fog: scene.fog.color.getHex() }
+  }
+  const night = draw()
+  const rising = draw(0.5)
+  const late = draw(0.8)
+  const morning = draw(1)
+  assert.ok(night.height < 0 && rising.height > 0)
+  assert.ok(rising.height < late.height && late.height < morning.height, 'the sun keeps climbing as the sky turns blue')
+  assert.notEqual(night.background, morning.background)
+  assert.notEqual(night.fog, morning.fog)
+  assert.deepEqual(draw(0.5), rising, 'colour follows the music independently of the previous frame')
+  assert.deepEqual(draw(), night)
+})
+
+test('the report leaves the windshield clear for a late sunrise and still opens if the recording stalls', (t) => {
+  if (!globalThis.Path2D) {
+    globalThis.Path2D = Path2D
+    t.after(() => { delete globalThis.Path2D })
+  }
+  const run = launch()
+  cross(run, course.length)
+  const pen = createCanvas(1280, 720).getContext('2d')
+  function covered(memo, seconds, dawn) {
+    run.view.dawn = dawn
+    paintHud(pen, run.view, course, 'pc', run.t + seconds, memo)
+    const { width, height } = pen.canvas
+    return pen.getImageData(width / 2, height / 2, 1, 1).data[3] > 127
+  }
+  const late = createMemo()
+  covered(late, 0, 0)
+  assert.ok(!covered(late, 5, 0.1))
+  assert.ok(!covered(late, 8, 0.32), 'a late sunrise still gets its moment')
+  covered(late, 9, 0.42)
+  assert.ok(!covered(late, 10, 0.5), 'the tally should leave the sunrise visible halfway through dawn')
+  covered(late, 11, 0.6)
+  assert.ok(covered(late, 12, 0.7))
+
+  const stalled = createMemo()
+  covered(stalled, 0, 0)
+  assert.ok(covered(stalled, 10, 0), 'a stalled recording must not block the report')
 })
 
 test('a new reward does not hide the missed job and its reason on the results screens', () => {

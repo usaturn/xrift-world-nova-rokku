@@ -20,8 +20,9 @@ import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
 import { ArTags } from './ArTags'
 import { CourseScene } from './CourseScene'
+import { courseAtmosphere } from './CourseSky'
 import { MidnightLights } from './MidnightLights'
-import { midnightBeat } from './soundtrack'
+import { dawnProgress, midnightBeat } from './soundtrack'
 import { course } from './course'
 import { CutVeil } from './CutVeil'
 import { chats } from './radio'
@@ -51,7 +52,7 @@ const go = 7
 const raceLength = 44
 const bustedAt = 31
 /** The real result stays until the player leaves it; the preview loops after this long */
-const resultLength = 12
+const resultLength = 16
 
 type State = 'all' | 'boarding' | 'countdown' | 'race' | 'fortress' | 'busted' | 'result' | 'cut'
 
@@ -238,6 +239,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
       target: -1,
       section: section0,
       result: undefined,
+      dawn: undefined,
       sent: 0,
       next: nextIndex(),
       tether: null,
@@ -341,6 +343,7 @@ function createRun(s0: number, ending: Ending, mode: StarMode) {
     }
     if (t >= end) {
       if (view.phase === 'race') finish()
+      view.dawn = dawnProgress(view, t - end)
       view.action = t - end >= 2 ? 'skip' : 'none'
       return
     }
@@ -609,6 +612,7 @@ export function HudPreview() {
   }, [s0])
   // The player may not exist yet on the first frames: repeat the teleport while the camera is off the road.
   const placed = useRef({ tries: 0, last: -9 })
+  const look = useMemo(() => course.lookAt(s0, { background: '', fog: '', density: 0, accent: '' }), [s0])
   useEffect(() => {
     placed.current = { tries: 0, last: -9 }
   }, [stand])
@@ -616,7 +620,6 @@ export function HudPreview() {
   useEffect(() => {
     const background = scene.background
     const fog = scene.fog
-    const look = course.lookAt(s0, { background: '#000000', fog: '#000000', density: 0, accent: '#ffffff' })
     scene.background = new Color(look.background)
     scene.fog = new FogExp2(look.fog, look.density)
     return () => {
@@ -624,7 +627,7 @@ export function HudPreview() {
       scene.fog = fog
       arLayer.value = 1
     }
-  }, [scene, s0])
+  }, [scene, look])
   const eye = useMemo(() => new Vector3(), [])
   const spot = useMemo(() => new Vector3(), [])
   useFrame(({ clock, camera }) => {
@@ -638,6 +641,7 @@ export function HudPreview() {
       view.cut = { index: cutIndex, age: cutAge ?? clock.elapsedTime % (length + 0.8), length }
       arLayer.value = view.signal * (1 - cutVeil(view.cut))
     } else run.advance(from + (freeze ?? clock.elapsedTime % (to - from)))
+    courseAtmosphere(scene, look, run.view.dawn)
     if (fixedNitro !== undefined && Number.isFinite(fixedNitro)) run.view.nitro = Math.min(1, Math.max(0, fixedNitro))
     if (forcedBoost) run.view.boosting = true
     run.view.paused = pause && (run.view.phase === 'countdown' || run.view.phase === 'race')

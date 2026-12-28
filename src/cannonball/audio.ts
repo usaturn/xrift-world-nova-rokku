@@ -9,7 +9,7 @@ import { createDialogue, jobVoice, voiceFile } from './dialogue'
 import { toMain } from './fessler'
 import type { Job } from './jobs'
 import { tuning, type Cue, type Run } from './run'
-import { createSoundtrack } from './soundtrack'
+import { createSoundtrack, dawnProgress } from './soundtrack'
 
 // Frequency sweep, duration, gain, start offset and waveform for each note.
 type Note = [number, number, number, number, number?, OscillatorType?]
@@ -581,11 +581,13 @@ export function useDriveAudio(enabled: boolean) {
     (run: Run) => {
       const voices = box.voices
       const { view } = run
-      if (!voices) {
-        view.musicTitle = undefined
-        view.midnightBeat = undefined
-        return
-      }
+      if (voices && !box.held) wake(voices, box)
+      voices?.music.update(view)
+      const music = voices?.ctx.state === 'running' ? voices.music : undefined
+      view.musicTitle = music?.title
+      view.midnightBeat = music?.midnightBeat
+      view.dawn = dawnProgress(view, run.ended, music)
+      if (!voices) return
       const t = voices.ctx.currentTime
       const v = view.speed
       let gear = 1
@@ -642,11 +644,6 @@ export function useDriveAudio(enabled: boolean) {
       pack.filter.frequency.setTargetAtTime(250 + gang * 1100, t, 0.1)
       pack.gain.gain.setTargetAtTime(ended ? 0 : gang * gang * 0.12, t, 0.15)
       pack.pan.pan.setTargetAtTime(gangSide * 0.8, t, 0.1)
-      if (!box.held) wake(voices, box)
-      voices.music.update(view)
-      const playing = voices.ctx.state === 'running'
-      view.musicTitle = playing ? voices.music.title : undefined
-      view.midnightBeat = playing ? voices.music.midnightBeat : undefined
       // Ease back under the clock warning and the goal fanfare.
       const duck = ended ? (run.ended < 1.4 ? 0.4 : 0.85) : view.phase === 'race' && view.clock < 10 ? 0.6 : 1
       if (duck !== box.duck) {

@@ -960,7 +960,7 @@ test('the finish plays the matching call or cinematic, never an old chase messag
 test('Cannonball advances each encounter once and holds the tunnel chorus until the exit', async (t) => {
   const vite = await worldServer()
   t.after(() => vite.close())
-  const { createSoundtrack } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
+  const { createSoundtrack, dawnProgress } = await vite.ssrLoadModule('/src/cannonball/soundtrack.ts')
   const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
   const { boostTop } = await vite.ssrLoadModule('/src/cannonball/run.ts')
   const starts = []
@@ -1089,9 +1089,15 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   assert.equal(starts.length, beforeGoal + 1, 'go directly to the finish song')
   assert.ok(pursuit.source.stopAt > goal.at, 'fade out the finale as the finish song starts')
   assert.equal(new Set([launch, crew, gang, theme, pursuit, goal].map((s) => s.source.buffer)).size, 6)
+  assert.equal(dawnProgress(view, 0, music), 0, 'starting at the chorus still starts in darkness')
+  ctx.currentTime += 3
+  const sky = dawnProgress(view, 0, music)
+  assert.ok(sky > 0 && sky < 1, 'the sky follows the audio clock while the car stands still')
+  ctx.currentTime = goal.at + goal.source.buffer.duration - goal.offset
   goal.source.onended()
   assert.equal(await step(), goal, 'the ending is not replayed while the result stays open')
   assert.equal(music.title, undefined)
+  assert.equal(dawnProgress(view, 0, music), 1, 'the result stays in daylight after the song ends')
   music.dispose()
 
   // A delayed load may finish during a pause or after the driver leaves.
@@ -1155,6 +1161,19 @@ test('Cannonball advances each encounter once and holds the tunnel chorus until 
   await Promise.resolve()
   alt.update(replay)
   assert.equal(starts.at(-1).source.buffer, crew.source.buffer)
+  Object.assign(replay, { phase: 'goal', result: { grade: 'B' } })
+  alt.update(replay)
+  ctx.currentTime += 5
+  assert.equal(dawnProgress(replay, 5, alt), 0, 'wait for a late recording')
+  await Promise.resolve()
+  alt.update(replay)
+  assert.ok(starts.at(-1).offset < goal.offset)
+  ctx.currentTime += 3
+  replay.dawn = dawnProgress(replay, 8, alt)
+  assert.ok(Math.abs(replay.dawn - sky) < 1e-6, 'the intro and chorus bring up the sun at the same pace')
+  assert.equal(dawnProgress(replay, 1), replay.dawn, 'losing sound cannot turn the clock back')
+  assert.ok(dawnProgress(replay, 8) > replay.dawn, 'silent play advances on the result clock')
+  assert.equal(dawnProgress({ phase: 'timeup' }, 8), undefined)
   alt.dispose()
 })
 
