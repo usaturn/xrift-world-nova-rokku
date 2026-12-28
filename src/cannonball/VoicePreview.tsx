@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useXRift } from '@xrift/world-components'
+import { adviceLines } from './advice'
 import { escapeEnding, jobVoice, radioVoice, trueEnding, voiceFile, voiceLevel } from './dialogue'
 import { jobIds, jobs } from './jobs'
 import { chats, type ChatKey } from './radio'
@@ -18,6 +19,7 @@ for (const key of Object.keys(chats) as ChatKey[]) {
     if (duel && duel !== id) takes.push({ id: duel, speaker: '鳴雷', text })
   })
 }
+takes.push(...adviceLines)
 for (const job of jobIds) {
   takes.push({ id: jobVoice(job), speaker: '特別依頼　' + jobs[job][0], text: jobs[job][2] })
 }

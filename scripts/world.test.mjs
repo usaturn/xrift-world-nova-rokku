@@ -887,6 +887,83 @@ test('Cannonball plays aired messages once, resumes mid-line and drops late radi
   dialogue.dispose()
 })
 
+test('driving advice waits for live speech, precedes chatter and yields to an emergency without repeating', async () => {
+  const { dialogue, view, ctx, tick, play, starts } = await dialoguePlayer()
+  const { voiceFile } = await import('../src/cannonball/dialogue.ts')
+  view.feed.push({ voice: 'speaking', age: 0 })
+  await play()
+  const tip = 'advice.example'
+  view.adviceVoice = tip
+  view.feed.push({ voice: 'chatter', age: 0 })
+  await play()
+  assert.equal(starts.length, 1)
+  assert.ok(!starts[0].source.stopped)
+  starts[0].source.onended()
+  tick()
+  assert.equal(starts[1].source.buffer.file, voiceFile(tip))
+  ctx.currentTime += 0.5
+  dialogue.hold(true)
+  assert.ok(starts[1].source.stopped)
+  dialogue.hold(false)
+  assert.equal(starts[2].offset, 0.5)
+  const order = { voice: 'urgent', age: 0, urgent: true }
+  view.feed.push(order)
+  await play()
+  assert.ok(starts[2].source.stopped)
+  assert.equal(starts[3].source.buffer.file, voiceFile(order.voice))
+  starts[3].source.onended()
+  view.adviceVoice = undefined
+  tick()
+  view.adviceVoice = tip
+  await play()
+  assert.equal(starts.length, 4)
+  dialogue.dispose()
+})
+
+test('driving advice follows the visible tip even if a download finishes late or the signal cuts out', async () => {
+  const { dialogue, view, loading, tick, play, starts } = await dialoguePlayer()
+  const { voiceFile } = await import('../src/cannonball/dialogue.ts')
+  view.adviceVoice = 'advice.old'
+  tick()
+  assert.ok(loading.has(voiceFile(view.adviceVoice)))
+  view.adviceVoice = undefined
+  await play()
+  assert.equal(starts.length, 0)
+  // A download can also arrive with the hint still visible, but too late to finish before the gate.
+  view.adviceVoice = 'advice.gate'
+  view.adviceRemaining = 0.2
+  await play()
+  assert.equal(starts.length, 0)
+  view.adviceRemaining = undefined
+  view.adviceVoice = 'advice.current'
+  view.cut = {}
+  await play()
+  view.cut = null
+  view.midnightBeat = 1
+  await play()
+  assert.equal(starts.length, 0)
+  view.midnightBeat = undefined
+  const order = { voice: 'urgent', age: 0, urgent: true }
+  view.feed.push(order)
+  await play()
+  assert.equal(starts[0].source.buffer.file, voiceFile(order.voice))
+  starts[0].source.onended()
+  tick()
+  assert.equal(starts[1].source.buffer.file, voiceFile(view.adviceVoice))
+  view.adviceVoice = 'advice.next'
+  await play()
+  assert.ok(starts[1].source.stopped)
+  assert.equal(starts[2].source.buffer.file, voiceFile(view.adviceVoice))
+  tick(true)
+  assert.ok(starts[2].source.stopped)
+  view.adviceVoice = 'advice.last'
+  tick()
+  view.result = { reason: 'quit' }
+  await play()
+  assert.equal(starts.length, 3)
+  dialogue.dispose()
+})
+
 test('a takedown call must finish loading within the time left when its subtitle appeared', async () => {
   const { radioVoice } = await import('../src/cannonball/dialogue.ts')
   const voice = radioVoice('reiTakedown', 0, false)

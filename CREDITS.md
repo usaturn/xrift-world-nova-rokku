@@ -82,8 +82,8 @@ Copyright (c) 2020 Microsoft. [MIT License](public/people/LICENSE-Rocketbox.md) 
 | 初完走後の発進曲（初期設定） | IGNITION － 夜を盗め | `IGNITION.ogg` |
 | 新星狂走會の登場から LIMITS の登場まで | 鬼神乱舞 － BREAK THE WALL | `kishin_ranbu.ogg` |
 | LIMITS の登場から海底トンネルの出口まで | NO LIMIT, NO MERCY | `NO_LIMIT_NO_MERCY.ogg` |
-| 海底トンネルの出口から軍の出動またはゴールまで | KAZEになれ － Beyond the Midnight | `kaze_ni_nare_Beyond_the_Midnight.ogg` |
-| ダークタンブラーの出動からゴールまで | KAZEになれ － NARUKAMI OVERDRIVE | `kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg` |
+| 海底トンネルの出口から次の曲まで | KAZEになれ － Beyond the Midnight | `kaze_ni_nare_Beyond_the_Midnight.ogg` |
+| 終盤の特別な展開からゴールまで | KAZEになれ － NARUKAMI OVERDRIVE | `kaze_ni_nare_NARUKAMI_OVERDRIVE.ogg` |
 | 完走 | 夜明けのキャノンボール | `yoake_no_cannonball.ogg` |
 
 初完走までの発進時には、Sunoで生成した「[真夜中の弾丸行 – Midnight Cannonball](https://suno.com/song/2fd53392-5e0b-430d-8093-d3e700137cbf)」が流れます。走行曲の読み込みに失敗したときも、この曲か「[館山港最終区間 – Final Stretch to Tateyama](https://suno.com/song/f41a7a7e-3baf-4bd9-b2c4-b61c83b80e6d)」を使います。どちらも64小節をループ用に切り出し、`public/cannonball/run.mp3` と `public/cannonball/final.mp3` に収録しました。
@@ -92,7 +92,12 @@ Copyright (c) 2020 Microsoft. [MIT License](public/people/LICENSE-Rocketbox.md) 
 
 自車・一般車・トラック・現金輸送車・追跡車・バイク・リムジンの3Dモデル（`public/cannonball/*.glb`）は、[Meshy](https://www.meshy.ai/) の Text to 3D と Retexture を使って、このワールドのために生成しました。生成したモデルは Blender で向き・大きさ・原点を整え、テクスチャを縮小しています。
 
+<details>
+<summary>特別な車両の制作情報（ネタバレあり）</summary>
+
 N◎VA軍のダークタンブラー（`public/cannonball/dark-tumbler.glb`）は Meshy の Text to 3D で新たに生成しました。Blender で車体の向きと大きさ、車輪の形を調整し、テクスチャを縮小してジェットの発光を加えました。
+
+</details>
 
 フェスラー国境警備隊のホバー車（`public/cannonball/fessler-guard.glb`）は Meshy の Text to 3D で生成しました。Blender で車体の向きと大きさを調整し、後部に2基の噴射ノズルを取り付け、警光灯と噴射口に発光を加えました。両側のドアなどにあしらったフェスラー公国の紋章（`public/cannonball/fessler-crest.png`）には、制作者から提供された画像を使用しています。
 

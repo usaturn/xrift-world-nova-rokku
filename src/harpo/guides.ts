@@ -1,6 +1,5 @@
 import { heatLimit } from '../cannonball/jobs.ts'
-import { tumbler } from '../cannonball/tumbler.ts'
-import { cityCopperMultiplier, darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
+import { cityCopperMultiplier, ghostGate, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
 
 /** One paragraph of a how-to page: plain text, or a highlighted label followed by its text */
@@ -131,15 +130,6 @@ export const cannonballGuide: GuideSection[] = [
     ],
   },
   {
-    heading: `軍の単独追跡　${darkTumbler}`,
-    items: [
-      `館山基地の検問を通る時に、今回の手持ちと送金済みの合計が ${tumbler.minCash} C 以上で HEAT 5 なら、水素プラントへの場面転換後に軍の試作高速装甲車が来る。`,
-      ['逃走', `点火予告から ${tumbler.warning} 秒で急加速する。ほかに走っているのは紅蓮の輸送車だけだ。追い抜いて奴を輸送車に追突させろ。${tumbler.impactLock} 秒間はジェットを使えない。ニトロで ${tumbler.escape} m 引き離せば「決戦　鳴雷」が解放される。`],
-      ['撃破', `ジャミングで確保の度合いが半減する。妨害中の ${tumbler.jam} 秒間に輸送車に追突させると撃破できる。撃破では決戦は解放されない。`],
-      ['完走ボーナス', '追跡中なら +50 C、振り切れば +100 C、撃破すれば +150 C。最も高い 1 件だけが付く。'],
-    ],
-  },
-  {
     heading: ghostGate,
     items: [
       '左の緑で手持ちを送金すると車体を修理し、HEAT が 1 下がる。右の赤は送金を保留して次の区間の強奪倍率を上げる。連続保留で最大 5 倍、送金でリセット。どちらでも時間は延長される。',
@@ -164,7 +154,7 @@ export const cannonballGuide: GuideSection[] = [
     items: [
       '1 回走ると店頭に「走行モード」「特別依頼」などが出る。「解放一覧」で番号を選ぶと条件を確認できる。C ランクで塗装、A ランクで特別依頼を解放。初完走で発進時の曲が変わり、店頭で選べるようになる。',
       ['自己ベスト', 'GO から空港まで、一時停止や区間演出を含めて計測。完走後に右操作で区間比較、左操作で精算に戻る。前進しながらアクションで再挑戦。'],
-      ['決戦', 'ダークタンブラーを振り切ると解放。鳴雷の追跡中も紅蓮の輸送車だけが残る。突進をかわし、排熱中にニトロで 50 m 以上離して 2 秒保て。撃破には装甲を破ってもう一撃。「軍への挑戦」を受けていれば撃破で走行終了。'],
+      ['決戦', '鳴雷の追跡中は紅蓮の輸送車だけが残る。突進をかわし、排熱中にニトロで 50 m 以上離して 2 秒保て。撃破には装甲を破ってもう一撃。「軍への挑戦」を受けていれば撃破で走行終了。'],
       ['追う者', '鳴雷を振り切って完走すると解放。鳴雷で AX5 に迫り、55 m 以内でアクションを押して EMP を使え。味方と挟んで確保しろ。'],
       ['公国正門', `NEURO と全 10 件の依頼達成で開通。3 番目のゲートを抜けたら右操作で正門へ。直進なら本線だ。公国内はテザーもかすめ取りも通常の ${cityCopperMultiplier} 倍。出口で右に切って本線に戻れ。`],
     ],

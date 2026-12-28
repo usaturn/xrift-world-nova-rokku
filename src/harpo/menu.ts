@@ -5,8 +5,6 @@ import {
   availableStyles, canAcceptJob, divisions, formatTime, hasCleared, paints, playsIgnition,
   selectJob, selectStyle, styles, thresholds, type Setup,
 } from '../cannonball/records'
-import { tumbler } from '../cannonball/tumbler'
-import { darkTumbler } from '../cannonball/types'
 import type { Career } from '../cannonball/useCareer'
 import { aqua, ice, ink, mist, plate, surface, text } from '../stream/art'
 import { menuTitles, posterSize, type MenuPage, type Rect } from './howto'
@@ -31,7 +29,7 @@ const details: Record<Setup['style'], string> = {
   fessler: '第3ゲートの先で右折、出口も右折',
 }
 const unlock: Partial<Record<Setup['style'], string>> = {
-  duel: `${darkTumbler}を${tumbler.escape} m引き離す`,
+  duel: '解放条件　？？？',
   reverse: '決戦で鳴雷を振り切って完走',
   fessler: `NEURO（${thresholds.NEURO} C）＋ 全依頼達成`,
 }
@@ -189,7 +187,7 @@ export function paintMenu(menu: Menu) {
     if (locked) {
       const needDuel = job === 'army' && !profile.escapedTumbler
       const requirement = needDuel
-        ? (profile.high < thresholds.A ? 'Aランク ＋ ' : '') + darkTumbler + 'から逃走'
+        ? (profile.high < thresholds.A ? 'Aランク ＋ ' : '') + '決戦解放'
         : `Aランク（${thresholds.A} C）で受注　${high}`
       action('accept', requirement, accept)
     } else if (active) {

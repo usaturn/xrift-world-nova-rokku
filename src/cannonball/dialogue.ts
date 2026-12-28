@@ -32,6 +32,9 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
   let finished = false
   type Line = Pick<FeedLine, 'voice' | 'age' | 'urgent' | 'voiceWindow'>
   let pending: { line: Line; id: string; interrupt: boolean }[] = []
+  const heardAdvice = new Set<string>()
+  let advice: string | undefined
+  let playingAdvice = false
   let live: AudioBufferSourceNode | undefined
   let started = 0
   let held = false
@@ -127,6 +130,13 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
       receive(feed)
     }
     last = newest
+    // Advice belongs to the current HUD hint, never to the radio backlog.
+    const tip = result || tunnel || view.cut ? undefined : view.adviceVoice
+    if (tip !== advice) {
+      if (playingAdvice) stop()
+      advice = tip
+      if (tip) prepare(tip)
+    }
     // Give replies time to follow the first speaker. Drop routine chatter as soon as it goes stale.
     while (pending.length) {
       const { line, interrupt } = pending[0]
@@ -134,16 +144,23 @@ export function createDialogue(ctx: AudioContext, output: AudioNode, backing: Au
       if (line.voice && Math.max(line.age, ended) <= maxAge) break
       pending.shift()
     }
-    if (!pending.length || (live && !pending[0].interrupt)) return
+    const next = pending[0]
+    if (live && !next?.interrupt) return
     // Keep the first bar of the chorus clear when the signal returns.
-    if (!result && view.midnightBeat !== undefined && view.midnightBeat < 4 && !pending[0].line.urgent) return
-    const { id } = pending[0]
+    if (!result && view.midnightBeat !== undefined && view.midnightBeat < 4 && !next?.line.urgent) return
+    // Leave the channel to chatter if a download fails or the driver would pass the gate mid-sentence.
+    const useAdvice = !!advice && !next?.line.urgent && !heardAdvice.has(advice) && cache.has(advice)
+      && (cache.get(advice)?.duration ?? 0) <= (view.adviceRemaining ?? Infinity)
+    const id = useAdvice ? advice : next?.id
+    if (!id) return
     const buffer = cache.get(id)
     if (!buffer || ctx.state !== 'running') return
     stop()
     channel.gain.value = voiceLevel(id)
     start(buffer)
-    pending.shift()
+    playingAdvice = useAdvice
+    if (useAdvice) heardAdvice.add(id)
+    else pending.shift()
   }
 
   function hold(value: boolean) {
