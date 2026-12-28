@@ -453,6 +453,8 @@ export type NitroGain = { source: string; amount: number; age: number }
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'S' | 'NEURO'
 
 export type Result = {
+  /** Longest streak of Ghost Gates passed with a successful stealth theft. */
+  stealthBest?: number
   /** The Dark Tumbler broke off pursuit, even if the driver later quit or wrecked. */
   escapedTumbler?: boolean
   completed?: import('./jobs').Job
@@ -547,6 +549,10 @@ export interface RunView {
   multiplier: number
   /** 0..5 wanted level (police pressure) */
   heat: number
+  /** Seconds before HEAT drops, zero while cooling, absent at the local floor. */
+  cooldown?: number
+  /** Peak is for the whole run. Eligibility and actual tether theft reset at each Ghost Gate. */
+  stealth?: { peak: number; eligible: boolean; stolen: boolean; streak: number; best: number }
   /** All traffic and police. Check `active` */
   cars: Car[]
   /** Current snatch target id, or -1 */

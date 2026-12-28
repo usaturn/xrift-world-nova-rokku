@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { openCareer } from '../src/cannonball/careerStorage.ts'
 import { jobIds } from '../src/cannonball/jobs.ts'
 import { discoveries } from '../src/cannonball/discoveries.ts'
-import { baseSetup, freshProfile, readProfile, selectJob, selectStyle, settle, thresholds } from '../src/cannonball/records.ts'
+import { baseSetup, freshProfile, readProfile, selectJob, selectStyle, settle, stealthTitle, thresholds } from '../src/cannonball/records.ts'
 
 function memory(value) {
   return {
@@ -143,6 +143,23 @@ test('a first zero-copper settlement unlocks the menu for this player across vis
   assert.equal(other.played, false)
   returning.close()
   newcomer.close()
+})
+
+test('a shorter streak on a later visit preserves the stealth title and best consecutive gates', async () => {
+  const previous = { high: thresholds.A, jobs: ['eco'] }
+  const player = memory(previous)
+  const run = { earned: 30, stealthBest: 4, titles: [stealthTitle] }
+  const visit = () => openCareer(player, memory(), entry.id, run.stealthBest, () => {})
+  const first = visit()
+  await first.record(run, [])
+  first.close()
+  const next = visit()
+  await next.record({ earned: 50, stealthBest: run.stealthBest - 1 }, [])
+  next.close()
+  const saved = readProfile(player.value, run.stealthBest)
+  assert.equal(saved.stealthBest, run.stealthBest)
+  assert.deepEqual(saved.titles, run.titles)
+  assert.deepEqual(saved.jobs, previous.jobs)
 })
 
 test('legacy settlements include complete zero-copper saves but exclude empty and corrupt records', () => {

@@ -1,4 +1,4 @@
-import { allowsNitroBoost, jobs } from './jobs'
+import { allowsNitroBoost, heatLimit, jobs } from './jobs'
 import { voices } from './radio'
 import { enabled as snatchEnabled, fullTake, scanned, speedBand, targetBand, tiers } from './snatch'
 import { enter, entryCue, exitCue, gateS, inCity, mergeS, turnS } from './fessler'
@@ -530,7 +530,7 @@ function remember(view: RunView, memo: Memo, t: number) {
     memo.held = Math.min(held, memo.held + Math.max(1, Math.ceil(diff * Math.min(1, dt * 7))))
     memo.gainAt = t
   } else if (diff < 0) memo.held = held
-  const level = Math.floor(view.heat + 1e-6)
+  const level = Math.floor(view.heat)
   if (level > memo.heat) memo.heatAt = t
   memo.heat = level
   if (view.section.id !== memo.section) {
@@ -638,34 +638,66 @@ function wallet(c: Pen, x: number, y: number, w: number, view: RunView, memo: Me
   return h
 }
 
-/** Multiplier, combo with its draining bar, wanted stars and the stage name */
+/** Keep the displayed tenths on the same side of the threshold as the actual HEAT. */
+export function heatReadout(view: RunView) {
+  const { heat, cooldown } = view
+  const warning = heat >= heatLimit - 0.5 && heat < heatLimit
+  return {
+    value: 'HEAT ' + (Math.floor(heat * 10) / 10).toFixed(1),
+    stage: warning ? `HEAT ${heatLimit}目前` : heatName(view, Math.floor(heat)),
+    color: warning || heat >= heatLimit ? red : amber,
+    timer: cooldown === undefined ? '' : cooldown === 0 ? '▼ 冷却中' : `冷却まで ${Math.ceil(cooldown)}秒`,
+    timerColor: cooldown === 0 ? green : steel,
+  }
+}
+
+function stealthStatus(view: RunView) {
+  const state = view.stealth
+  if (!state || view.next >= checkpoints.length) return null
+  if (!state.eligible) return { text: '隠密強奪　この区間は失敗', color: steel }
+  const streak = state.streak ? ` ${state.streak}連続` : ''
+  const status = state.stolen ? `維持でニトロ+${tuning.nitro.stealth * nitroCells}` : 'テザーで奪取'
+  return {
+    text: `隠密強奪${streak}　${status}`,
+    color: state.stolen ? green : cyan,
+  }
+}
+
+/** One line for the gauge, a second for the stage and this gate's progress. */
+function wanted(c: Pen, x: number, y: number, w: number, view: RunView, flash: boolean, portrait = false) {
+  const heat = heatReadout(view)
+  const step = Math.min(28, w * 0.073)
+  for (let i = 0; i < 5; i++) {
+    star(c, x + step * (i + 0.5), y, step * 0.44, clamp01(view.heat - i), flash ? white : heat.color)
+  }
+  write(c, heat.value, x + step * 5 + 6, y, 19, heat.color, 'left', w * 0.32)
+  write(c, heat.timer, x + w, y, 16, heat.timerColor, 'right', w * 0.28)
+  const status = stealthStatus(view)
+  const stageW = w * 0.32
+  const bottom = y + (portrait ? 25 : 32)
+  write(c, heat.stage, x, bottom, 16, heat.color, 'left', stageW)
+  if (status) write(c, status.text, x + w, bottom, 16, status.color, 'right', w - stageW - 6)
+}
+
+/** Multiplier, combo with its draining bar and the HEAT gauge. */
 function chain(c: Pen, x: number, y: number, w: number, view: RunView, memo: Memo, t: number) {
   const live = view.combo > 0
-  const level = Math.min(5, Math.max(0, Math.floor(view.heat + 1e-6)))
   const rising = t - memo.heatAt < 2.4
-  const hot = level >= 3
+  const hot = view.heat >= heatLimit
   frame(c, x, y, w, 122, rising || hot ? red : live ? magenta : steel)
-  pair(c, '倍率', 'MULTI', x + 16, y + 17, gold)
-  shine(c, '×' + view.multiplier.toFixed(1), x + 16, y + 50, 38, view.multiplier > 1.01 ? gold : steel, 'left', w * 0.42, 10, true)
+  write(c, '倍率', x + 16, y + 24, 15, gold)
+  shine(c, '×' + view.multiplier.toFixed(1), x + 56, y + 22, 32, view.multiplier > 1.01 ? gold : steel, 'left', w * 0.28, 10, true)
   if (live) {
     const pulse = view.comboTime < 1.2 ? 1 + 0.1 * (1 - clamp01((t % 0.5) / 0.5)) : 1
-    shine(c, String(view.combo), x + w - 92, y + 48, 34 * pulse, magenta, 'right', 90, 12, true)
-    write(c, 'COMBO', x + w - 16, y + 52, 15, magenta, 'right')
-  } else write(c, 'COMBO —', x + w - 16, y + 50, 15, '#8cb3cc88', 'right')
+    shine(c, String(view.combo), x + w - 86, y + 22, 30 * pulse, magenta, 'right', w * 0.22, 12, true)
+    write(c, 'COMBO', x + w - 16, y + 24, 15, magenta, 'right')
+  } else write(c, 'COMBO —', x + w - 16, y + 24, 15, '#8cb3cc88', 'right')
   const left = clamp01(view.comboTime / memo.comboTop)
   c.fillStyle = '#ff3ff022'
-  c.fillRect(x + 12, y + 72, w - 24, 4)
+  c.fillRect(x + 12, y + 44, w - 24, 4)
   c.fillStyle = left < 0.3 && blink(t, 6) ? white : magenta
-  c.fillRect(x + 12, y + 72, (w - 24) * (live ? left : 0), 4)
-  // Wanted level: five stars, the current stage name in red from 3 up.
-  const flash = rising && blink(t, 3)
-  // Leave room for the full vehicle name even on the 300-unit VR panel.
-  const tight = level === 5 && w < 360
-  for (let i = 0; i < 5; i++) {
-    const fill = clamp01(view.heat - i)
-    star(c, x + (tight ? 24 + i * 21 : 26 + i * 30), y + 99, tight ? 9 : 11, fill, flash ? white : hot ? red : amber)
-  }
-  pair(c, heatName(view, level), 'HEAT ' + level, x + w - 16, y + 99, hot ? red : amber, 'right', tight ? 13 : 16, hot ? red : '#ffe2b8')
+  c.fillRect(x + 12, y + 44, (w - 24) * (live ? left : 0), 4)
+  wanted(c, x + 14, y + 68, w - 28, view, rising && blink(t, 3))
 }
 
 function star(c: Pen, x: number, y: number, r: number, fill: number, color: string) {
@@ -729,11 +761,13 @@ function clock(c: Pen, cx: number, y: number, view: RunView, t: number, tone: st
   const labelY = job ? y - 5 : y
   pair(c, '残り時間', 'TIME', job ? cx - 128 : cx, labelY, low ? red : tone, job ? 'left' : 'center', 14)
   if (job) {
+    const missed = job === 'quiet' && (view.stealth?.peak ?? view.heat) >= heatLimit
+    const color = missed ? red : gold
     chamfer(c, cx - 28, labelY - 11, 40, 22, 5)
-    c.fillStyle = gold
+    c.fillStyle = color
     c.fill()
-    write(c, '依頼', cx - 8, labelY, 15, ink, 'center')
-    shine(c, jobs[job][0], cx + 18, labelY, 22, gold, 'left', 110, 5)
+    write(c, missed ? '未達' : '依頼', cx - 8, labelY, 15, ink, 'center')
+    shine(c, jobs[job][0], cx + 18, labelY, 22, color, 'left', 110, 5)
   }
   shine(c, formatTime(view.clock), cx, y + size * 0.72, size, low ? (blink(t, 2) ? red : white) : tone === amber ? amber : white, 'center', undefined, low ? 18 : 10, true)
   let extend: Popup | undefined
@@ -1317,7 +1351,10 @@ function collectWarnings(view: RunView) {
   } else if (jet && jet.phase !== 'idle') rows.push([jet.phase === 'warning' ? 'ジェット点火予告' : 'ジェット加速中', darkTumbler, 3])
   const gate = view.checkpoint - view.s
   // Up close the arch itself shows both choices. Leave its name and time bonus unobstructed.
-  if (gate > 22 && gate < 260 && view.next < checkpoints.length) rows.push(['◀ 送金・修理　｜　保留 ▶', 'GATE ' + distance(gate), 2])
+  if (gate > 22 && gate < 260 && view.next < checkpoints.length) {
+    const left = view.cash > view.sent ? '送金・修理・HEAT↓' : '手持ちなし'
+    rows.push([`◀ ${left}｜保留 ▶`, 'GATE ' + distance(gate), 2])
+  }
   const rb = view.roadblock
   if (rb && rb.s > view.s) rows.push(['検問 ' + distance(rb.s - view.s) + ' ▶ 開いている車線 ' + (rb.lane + 1), 'ROADBLOCK', 2])
   for (let i = view.popups.length - 1; i >= 0; i--) {
@@ -2049,6 +2086,7 @@ function results(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t: n
   c.globalAlpha *= ease((a - 0.9) / 0.4)
   frame(c, col, ry - 8, colW, 96, gold, 12, '#140d02d0')
   pair(c, '合計', 'TOTAL', col + 18, ry + 12, gold, 'left', 16)
+  if (r?.stealthBest) write(c, `隠密強奪 最長${r.stealthBest}連続`, col + colW / 2, ry + 12, 16, cyan, 'center', colW - 264)
   write(c, Math.round(earned * count) + ' C', col + colW - 18, ry + 12, 18, gold, 'right')
   rollRow(c, memo.net, Math.round(earned * count), col + 18, ry + 56, (colW - 36) / 4, 30, t, gold)
   c.restore()
@@ -2165,12 +2203,12 @@ function paintScreen(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, 
     shine(c, String(Math.round(view.speed * 3.6)), 78, y + 15, 34, band?.color ?? (signal < 0.5 ? amber : white), 'center', 116, 8, true)
     write(c, 'km/h', 78, y + 40, 12, tone, 'center')
     ar(() => {
-      const level = Math.min(5, Math.floor(view.heat + 1e-6))
-      for (let i = 0; i < 5; i++) star(c, 152 + i * 32, y + 14, 12, clamp01(view.heat - i), level >= 3 ? red : amber)
-      const bonus = '×' + view.multiplier.toFixed(1) + (view.combo ? '  ' + view.combo + ' COMBO' : '')
-      pair(c, heatName(view, level), bonus, 216, y + 40, view.combo ? magenta : gold, 'center', level === 5 && view.combo ? 12 : 15)
+      frame(c, 137, y, 416, 52, steel, 8)
+      wanted(c, 146, y + 14, 295, view, t - memo.heatAt < 2.4 && blink(t, 3), true)
+      write(c, '×' + view.multiplier.toFixed(1), 544, y + 14, 19, gold, 'right')
+      if (view.combo) write(c, view.combo + ' COMBO', 544, y + 39, 16, magenta, 'right', 92)
     })
-    bodyBar(c, 330, y, w - 346, view, t)
+    bodyBar(c, 564, y, w - 580, view, t)
     y += 58
     const stripY = y
     const marking = !!modeFiring(view)
@@ -2331,7 +2369,11 @@ function paintDash(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t:
     if (failed) failedJobNotice(c, failed, lx, 111, w - 380, 27)
     else if (r?.completed) write(c, jobCaption(r), lx, 142, 26, gold, 'center', w - 380)
     write(c, (r?.earned ?? 0) + ' C', lx, 190, 56, gold, 'center')
-    write(c, 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0)), lx, 248, 34, magenta, 'center')
+    const rank = 'RANK ' + (r?.grade ?? gradeOf(r?.earned ?? 0))
+    if (r?.stealthBest) {
+      write(c, rank, lx - 12, 248, 34, magenta, 'right')
+      write(c, `隠密強奪 最長${r.stealthBest}連続`, lx + 12, 248, 24, cyan, 'left', lx - 44)
+    } else write(c, rank, lx, 248, 34, magenta, 'center')
     if (r?.next) write(c, 'あと ' + r.next.need + ' C で ' + r.next.grade + '　' + rewards[r.next.grade], lx, 284, 20, white, 'center', w - 380)
     if (r?.unlocked) {
       shine(c, 'NEW TRACK UNLOCKED', lx, 318, 24, magenta, 'center', w - 380, 10)

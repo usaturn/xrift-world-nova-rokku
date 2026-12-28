@@ -646,6 +646,8 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
     run.begin()
     for (let i = 0; i < 1200 && run.ended < 0; i++) {
       const hounds = pursuers()
+      // A crash slows the car enough for the police to catch it before the dispatch check.
+      if (!expect) for (const car of hounds) car.threat = 0
       if (run.intro) assert.equal(run.intro.kind, 'hound')
       tick()
       const army = pursuers().find((car) => car.tier === 2)
@@ -684,9 +686,9 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
     assert.fail(`unexpected end before handover at ${view.s} (${view.phase})`)
   }
 
-  // Neither the checkpoint payout nor its HEAT increase can qualify the run.
+  // Neither the checkpoint payout nor the HEAT from hitting a barricade can qualify the run.
   driveToHandover({ cash: tumbler.minCash - 1, neuro: 2, expect: false })
-  driveToHandover({ heat: 4.5, expect: false })
+  driveToHandover({ heat: 4.5, clear: false, expect: false })
   const blocked = driveToHandover({ cash: tumbler.minCash + 1, clear: false })
   assert.ok(blocked.run.view.damage > 0, 'hitting the barricade still damages the car')
   const { run, tick, army, hounds } = driveToHandover()

@@ -430,8 +430,9 @@ export function drawSigns(remaining: GuideSign[], gates: { s: number; bonus: num
       c0(c)
       const label = `${ghostGate} ${i + 1}  +${bonus}s`
       neonText(c, label, w / 2, h * 0.28, fit(c, label, w - 48, 78, '900', JP), '#3ff6ff', '#eaffff', 12)
-      neonText(c, '◀ 送金・修理', w * 0.25, h * 0.72, `900 54px ${JP}`, '#36ff8a', '#bcffd8', 10)
-      neonText(c, '保留 ▶', w * 0.75, h * 0.72, `900 64px ${JP}`, '#ff3148', '#ffd0dc', 10)
+      const transfer = '◀ 送金・修理・HEAT↓'
+      neonText(c, transfer, w * 0.33, h * 0.72, fit(c, transfer, w * 0.60, 54, '900', JP), '#36ff8a', '#bcffd8', 10)
+      neonText(c, '保留 ▶', w * 0.81, h * 0.72, `900 58px ${JP}`, '#ff3148', '#ffd0dc', 10)
     }),
   )
 

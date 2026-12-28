@@ -3,7 +3,7 @@ import {
   enabled as snatchEnabled, extraTake, fullTake, rushReward, scanned, snatch, snatchRecord, speedMemory,
   tiers as snatchTiers, type SnatchTier,
 } from './snatch'
-import { allowsNitroBoost, comboTarget, jobs, unmetJobCondition, type Job } from './jobs'
+import { allowsNitroBoost, comboTarget, heatLimit, jobs, unmetJobCondition, type Job } from './jobs'
 import { radioVoice } from './dialogue'
 // Cannonball game rules (design spec, chapter 2). Pure logic on road coordinates (s along the course,
 // x lateral, + = right): no React, no XRift, no scene (the plant link road's track and marks come from road.ts and
@@ -12,7 +12,7 @@ import { cannonballBonuses, cannonballModeInfo, isCannonballMode, type StarMode 
 import { cityCourse, inCity, enter, leave, gateS, fromMain, detourSeconds, mergeS, entryCue, exitCue, turnS } from './fessler'
 import { forkS } from './fesslerLinks'
 import {
-  availableStyles, baseSetup, canAcceptJob, freshProfile, playsIgnition, thresholds, trial, type Profile, type Setup,
+  availableStyles, baseSetup, canAcceptJob, freshProfile, playsIgnition, stealthTitle, thresholds, trial, type Profile, type Setup,
 } from './records'
 import { marks } from './course'
 import { armyRewards, escapeGap, narukami, tumbler, tumblerTarget, updateJet } from './tumbler'
@@ -74,6 +74,7 @@ export type Cue =
   | 'bump'
   | 'scrape'
   | 'checkpoint'
+  | 'stealth'
   | 'section'
   | 'nitro'
   | 'heat'
@@ -196,6 +197,7 @@ export const tuning = {
     jam: 2.5 * chargePerCell,
     skim: 0.5 * chargePerCell,
     gate: chargePerCell,
+    stealth: chargePerCell,
     takedown: 2.5 * chargePerCell,
     gainLife: 1.35,
     gainMax: 2,
@@ -380,7 +382,7 @@ type Zone = {
   pace: number
   mix: Record<Traffic, number>
   patrol: 0 | 1
-  /** Army ground: military trucks, HEAT never below 1, 0.8 HEAT for a roadblock */
+  /** Army ground: military trucks, natural cooling stops at 1, 0.8 HEAT on a barricade hit */
   army: boolean
   /** Later half of the route: the combo window is tuning.combo.late */
   late: boolean
@@ -751,6 +753,8 @@ export function createRun(
     aim: 0,
     voiced: 0,
   }))
+  const stealth = { peak: 0, eligible: true, stolen: false, streak: 0, best: 0 }
+  let heatQuiet = 0
   const view: RunView = {
     gateUnlocked,
     turnRight: false,
@@ -777,6 +781,10 @@ export function createRun(
     comboTime: 0,
     multiplier: 1,
     heat: 0,
+    stealth: chase ? undefined : stealth,
+    get cooldown() {
+      return this.heat > coolingFloor() ? Math.max(0, tuning.heatHold - heatQuiet) : undefined
+    },
     cars,
     target: -1,
     popups: [],
@@ -851,8 +859,6 @@ export function createRun(
   let walled = 0 // seconds of continuous wall contact
   let bestCombo = 0
   let carry = 0 // fractional copper owed to the player
-  let heatQuiet = 0
-  let maxHeat = 0
   let lastLevel = 0
   let guardStart = 0
   let nextShot = 0
@@ -1073,10 +1079,22 @@ export function createRun(
     return clamp(Math.round(x / course.laneWidth + (course.lanes - 1) / 2), 0, course.lanes - 1)
   }
 
+  function coolingFloor() {
+    return zones[view.section.id].army ? 1 : 0
+  }
+
   function addHeat(amount: number, scaled = true) {
     const factor = scaled ? tuning.heatRank[view.section.rank] : 1
     view.heat = clamp(view.heat + amount * factor, 0, 5)
-    maxHeat = Math.max(maxHeat, view.heat)
+    // A transfer or tunnel exit later in this tick cannot undo a sighting.
+    if (view.heat >= heatLimit) {
+      if (job === 'quiet' && stealth.peak < heatLimit) {
+        popup('warning', jobs.quiet[0] + '　未達', `HEAT ${heatLimit} 到達`)
+        emit('warning')
+      }
+      stealth.eligible = false
+    }
+    stealth.peak = Math.max(stealth.peak, view.heat)
     heatQuiet = 0
   }
 
@@ -2009,11 +2027,17 @@ export function createRun(
     previousSnatch = undefined
   }
 
+  function tetherPayout(car: Vehicle, take: number) {
+    const paid = payout(take, car.pay * risk(), 0, car.copperMultiplier)
+    if (paid > 0) stealth.stolen = true
+    return paid
+  }
+
   function collectExtra(car: Vehicle, tier: SnatchTier) {
     const take = extraTake(car.cash, tier, mode)
     car.cash -= take
     car.hit = 0
-    if (take > 0) payout(take, car.pay * risk(), 0, car.copperMultiplier)
+    if (take > 0) tetherPayout(car, take)
     // A normal skim on this same crossing may already have taken the last coin.
     if (car.cash === 0) finishDrain(car)
   }
@@ -2066,7 +2090,8 @@ export function createRun(
       if (neuro) view.stats.neuro++
       chain(neuro ? 2 : 1)
       gainNitro(neuro ? 2 * chargePerCell : tuning.nitro.skim, neuro ? 'ニューロ奪取' : 'かすめ取り')
-      addHeat(car.kind === 'limo' ? 0.2 : 0.1)
+      const skimHeat = car.kind === 'limo' ? 0.2 : 0.1
+      addHeat(view.tether?.car === car.id ? skimHeat : skimHeat / 2)
       popup(neuro ? 'perfect' : 'snatch', neuro ? 'ニューロ!' : `SNATCH +${paid} C`, neuro ? `+${paid} C` : undefined, car.id)
       // The skims only the mode allows, and 《神の御言葉》's extra neuro payout
       if (mode === 'judgment' && boosting && (car.scan < 1 || gap > reach.skim))
@@ -2643,7 +2668,7 @@ export function createRun(
     while (drainCarry >= 1 && car.cash > 0) {
       drainCarry -= 1
       car.cash -= 1
-      tether.taken += payout(1, car.pay * risk(), 0, car.copperMultiplier)
+      tether.taken += tetherPayout(car, 1)
       if (drainSound <= 0) {
         drainSound = 1 / Math.min(tuning.tether.drainSounds, rate)
         emit('drain', rate)
@@ -2868,7 +2893,6 @@ export function createRun(
           armyPending = true
           chatter('armyClearance')
         }
-        const heat = zone(line).army ? 0.8 : 0.5
         // Allow the car's sides to clip the boards if its centre is in the visible gap.
         const clear = Math.abs(view.x - openX) <= event.width / 2
         if (clear) {
@@ -2887,7 +2911,7 @@ export function createRun(
           hurt(0.35, true, 'BARRICADE')
           emit('crash', 40)
         }
-        addHeat(heat, false)
+        if (!clear) addHeat(zone(line).army ? 0.8 : 0.5, false)
       }
     }
     // The barricade stays up while pursuers that can still score a takedown (within 150 m) come through.
@@ -3949,8 +3973,8 @@ export function createRun(
       view.x = course.laneX(1)
       view.clock = 45
       if (course.fessler && from < mergeS) view.clock += detourSeconds
-      if (options.previewTumbler) view.heat = 5
-      if (preview === 'hound') view.heat = 1.5
+      if (options.previewTumbler) addHeat(5, false)
+      else if (preview === 'hound') addHeat(1.5, false)
       if (preview === 'chorus') view.cash = tumbler.minCash
       view.next = checkpoints.findIndex((cp) => cp.s > from)
       if (view.next < 0) view.next = checkpoints.length
@@ -4027,7 +4051,7 @@ export function createRun(
       else if (headDown) title = 'LIMITS BREAKER'
       // Added by shinsei: took down ハンス or キャサリン, or the whole union: 鬼道真也 will remember the car.
       else if (oniMarked) title = 'MARKED BY ONI'
-      else if (view.stats.takedowns >= 3 || maxHeat >= 5) title = 'HOUND BAITER'
+      else if (view.stats.takedowns >= 3 || stealth.peak >= 5) title = 'HOUND BAITER'
       else if (wallBroken) title = 'WALL BREAKER'
       else if (view.stats.near >= 30) title = 'NEURO DRIVER'
       else if (bonus >= earned * 0.35) title = 'SPEED STAR'
@@ -4043,6 +4067,7 @@ export function createRun(
       distance: Math.round(clamp(view.s, 0, course.length)),
       snatches: view.stats.skims + tetherTook,
       best: bestCombo,
+      stealthBest: stealth.best,
       bonus,
       sent: view.sent,
       held: kept,
@@ -4052,7 +4077,7 @@ export function createRun(
     }
     if (job && !completed && view.countdown === 0) {
       const failure = unmetJobCondition(job, view.result, {
-        maxHeat, damage: view.damage, pursued, escapedArmy: army === 'escaped', goldBlocked, wallBroken, remainingRivals,
+        maxHeat: stealth.peak, damage: view.damage, pursued, escapedArmy: army === 'escaped', goldBlocked, wallBroken, remainingRivals,
       })
       if (failure !== null) view.result.failedJob = { job, reason: failure }
       else view.result.completed = job
@@ -4073,6 +4098,10 @@ export function createRun(
           if (!mode) view.result.titles.push('KAZE')
         }
         view.result.title = view.result.titles.join(' / ')
+      }
+      if (view.setup?.style === 'normal' && options.from === undefined && stealth.peak < heatLimit && stealth.best > 0) {
+        view.result.titles = [stealthTitle]
+        view.result.title = stealthTitle
       }
       if (holds === checkpoints.length && holds > 0) {
         view.result.titles = [...(view.result.titles ?? []), '一攫千金']
@@ -4104,6 +4133,19 @@ export function createRun(
     skipped = true
   }
 
+  // Settle the incoming leg before starting the next with post-transfer HEAT.
+  function finishStealthLeg() {
+    if (stealth.eligible && stealth.stolen) {
+      stealth.streak++
+      stealth.best = Math.max(stealth.best, stealth.streak)
+      gainNitro(tuning.nitro.stealth, '隠密強奪')
+      popup('perfect', '隠密強奪', stealth.streak > 1 ? `${stealth.streak} 区間連続` : '成功')
+      emit('stealth')
+    } else stealth.streak = 0
+    stealth.eligible = view.heat < heatLimit
+    stealth.stolen = false
+  }
+
   function progress(dt: number) {
     if (view.phase !== 'race') return
     if (completed) return end('job')
@@ -4111,11 +4153,10 @@ export function createRun(
     view.clock = Math.max(0, view.clock - dt)
     wearCombo(dt)
     if (view.comboTime <= 0) view.combo = 0
-    // Heat cools after 6 quiet seconds; on army ground it stays at 1 or above.
+    // On army ground a transfer can take HEAT below the natural cooling floor.
     heatQuiet += dt
-    if (heatQuiet > tuning.heatHold) {
-      const floor = zones[view.section.id].army ? Math.min(view.heat, 1) : 0
-      view.heat = Math.max(floor, view.heat - tuning.heatDecay * dt)
+    if (heatQuiet > tuning.heatHold && view.heat > coolingFloor()) {
+      view.heat = Math.max(coolingFloor(), view.heat - tuning.heatDecay * dt)
     }
     const level = Math.floor(view.heat)
     // Keep the first kilometre out of the tunnel clear of the army warning, even at full boost.
@@ -4184,14 +4225,18 @@ export function createRun(
       } else if (held > 0) {
         const repair = dakRepairFor(held, view.damage)
         view.sent = view.cash
+        const cooled = view.heat > 0
+        view.heat = Math.max(0, view.heat - 1)
         view.damage -= repair
         guardDamage = Math.min(guardDamage, view.damage)
         const percent = Math.round(repair * 100)
-        popup('bonus', `送金 +${held} C`, repair >= 0.01 ? `GHOST GATE  修理 +${percent}%` : 'GHOST GATE')
+        const repairs = repair >= 0.01 ? `修理 +${percent}%` : 'GHOST GATE'
+        popup('bonus', `送金 +${held} C`, cooled ? repairs + '　HEAT ↓' : repairs)
         chatter('dak')
       } else chatter('dakTime')
       gainNitro(tuning.nitro.gate, 'ゲート通過')
       emit('checkpoint')
+      finishStealthLeg()
       view.next++
     }
     view.checkpoint = checkpoints[view.next]?.s ?? course.length

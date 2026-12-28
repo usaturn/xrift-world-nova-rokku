@@ -199,7 +199,9 @@ export function paintMenu(menu: Menu) {
       action('accept', label, accept, () => apply(next), pink)
     }
   } else if (page === 'garage') {
-    text(c, high, 800, 160, 32, gold, w, true)
+    text(c, high, 800, 140, 32, gold, w, true)
+    const streak = profile.stealthBest ? `${profile.stealthBest} 区間連続` : '—'
+    text(c, '隠密強奪　自己ベスト  ' + streak, 800, 183, 28, aqua, w, true)
     const paintsCount = paints.length - (profile.titles.includes('神殺し') ? 0 : 1)
     const paint = paints[setup.paint]
     const paintRect = { x, y: 218, w, h: 108 }
@@ -215,9 +217,12 @@ export function paintMenu(menu: Menu) {
     } else action('music', `BGM　${openings.run.shortTitle}　完走で変更可`, musicRect)
     if (unread.has('garage/paint')) newBadge(x + w - 82, paintRect.y + 8)
     if (unread.has('garage/music')) newBadge(x + w - 82, musicRect.y + 8)
-    if (unread.has('garage/titles')) newBadge(912, 532)
-    text(c, '獲得した称号', 800, 532, 30, aqua, w, true)
-    text(c, profile.titles.join('　') || 'なし', 800, 591, 32, ice, w, true)
+    const wrap = portrait && profile.titles.length > 3
+    const heading = wrap ? 504 : 532
+    if (unread.has('garage/titles')) newBadge(912, heading)
+    text(c, '獲得した称号', 800, heading, 30, aqua, w, true)
+    if (wrap) text(c, profile.titles.slice(0, 3).join('　'), 800, 549, 32, ice, w, true)
+    text(c, profile.titles.slice(wrap ? 3 : 0).join('　') || 'なし', 800, 591, 32, ice, w, true)
     if (profile.titles.includes('生還者')) {
       if (unread.has('garage/record')) newBadge(768, 642)
       text(c, '軍の追跡記録　鳴雷が空港まで追尾。AX5の確保に失敗。', 800, 680, 26, mist, w, true)
