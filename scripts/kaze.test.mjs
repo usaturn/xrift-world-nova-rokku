@@ -780,6 +780,63 @@ test('the duel and Fessler route keep their original tether range even with star
   }
 })
 
+test('practice advice changes on the first finish and stays cautious on the quiet job', () => {
+  function practice(profile, job) {
+    const run = launch({ profile, setup: { ...baseSetup, remix: false, job } })
+    const { view, cars } = run
+    const first = cars.find(car => car.active && car.role === 'tutorial').rank
+    for (let i = 0; i < 500; i++) {
+      const target = cars[view.target]
+      if (target?.role === 'tutorial' && target.rank !== first && view.action === 'tether') {
+        assert.ok(view.hint)
+        return run
+      }
+      tick(run)
+    }
+    assert.fail('the next practice car never came into tether range')
+  }
+
+  const profile = freshProfile()
+  const first = practice(profile)
+  const cautious = first.view.hint
+  Object.assign(first.view, { cash: thresholds.A, clock: 0 })
+  tick(first)
+  const failed = settle(profile, first.view.result)
+  const retry = practice(failed)
+  assert.equal(retry.view.hint, cautious)
+  cross(retry, course.length)
+  const cleared = settle(failed, retry.view.result)
+  assert.notEqual(practice(cleared).view.hint, cautious)
+  assert.equal(practice(cleared, 'quiet').view.hint, cautious)
+})
+
+test('gate advice needs a usable choice and ends on crossing even when the player defers', () => {
+  const gate = course.checkpoints[0]
+  function approachGate(profile, damage = 0) {
+    const run = launch({ profile, from: gate.s - 300 })
+    Object.assign(run.view, { speed: 60, damage })
+    tick(run)
+    return run
+  }
+  const first = approachGate(freshProfile())
+  assert.equal(first.view.hint, null)
+  first.view.cash++
+  tick(first)
+  const transfer = first.view.hint
+  assert.ok(transfer)
+  cross(first, gate.s, 2)
+  assert.equal(first.view.hint, null)
+
+  const cleared = settle(freshProfile(), { earned: 0, titles: [stealthTitle] })
+  const defer = approachGate(cleared).view.hint
+  assert.ok(defer && defer !== transfer)
+  const damaged = approachGate(cleared, 0.7)
+  assert.equal(damaged.view.hint, null)
+  damaged.view.cash++
+  tick(damaged)
+  assert.ok(damaged.view.hint && damaged.view.hint !== defer)
+})
+
 test('the practice pair can be cleared with full throttle and one nitro tap before the last hook', () => {
   const run = launch()
   const { view } = run

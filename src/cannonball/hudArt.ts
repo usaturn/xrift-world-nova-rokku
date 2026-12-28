@@ -656,7 +656,7 @@ function stealthStatus(view: RunView) {
   if (!state || view.next >= checkpoints.length) return null
   if (!state.eligible) return { text: '隠密強奪　この区間は失敗', color: steel }
   const streak = state.streak ? ` ${state.streak}連続` : ''
-  const status = state.stolen ? `維持でニトロ+${tuning.nitro.stealth * nitroCells}` : 'テザーで奪取'
+  const status = state.stolen ? `維持でニトロ+${tuning.nitro.stealth * nitroCells}` : 'テザーで1 C以上'
   return {
     text: `隠密強奪${streak}　${status}`,
     color: state.stolen ? green : cyan,
@@ -2461,7 +2461,10 @@ function paintBoard(c: Pen, B: Box, view: RunView, course: Course, memo: Memo, t
   // The board hangs above the cars ahead; the banner and the warnings are see-through so the sky shows.
   if (banner(c, w / 2, h / 2 - 10, w - 40, view, course, memo, t, 72)) return
   if (signalNotice(c, w / 2, h / 2, view, memo, t, 44)) return
-  warnings(c, w / 2, 24, view, t, 32, w - 40, 3)
+  // Keep the advice in a fixed row below the alerts. A third warning row takes priority.
+  const bottom = 24 + warnings(c, w / 2, 24, view, t, 32, w - 40, 3)
+  const hintY = h - 48
+  if (view.hint && bottom <= hintY - 24) shine(c, view.hint, w / 2, hintY, 32, gold, 'center', w - 40, 8)
 }
 
 /**

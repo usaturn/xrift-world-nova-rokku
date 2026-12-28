@@ -1,4 +1,5 @@
 import { newChase, canPulse, pursue } from './reverse'
+import { drivingAdvice } from './advice'
 import {
   enabled as snatchEnabled, extraTake, fullTake, rushReward, scanned, snatch, snatchRecord, speedMemory,
   tiers as snatchTiers, type SnatchTier,
@@ -679,6 +680,7 @@ export function createRun(
   const job = !chase && requestedJob && canAcceptJob(profile, requestedJob) && (requestedJob !== 'army' || duel)
     ? requestedJob : undefined
   const boostAllowed = allowsNitroBoost(job)
+  const advice = drivingAdvice(profile, job, tuning.heatHold)
   // Let the event pay out before settling the run. One input or collision can award several bonuses.
   let completed: Job | undefined
   // The encounter is cleared long before the tally. Keep the count at the end of the fight.
@@ -2706,10 +2708,15 @@ export function createRun(
 
   // --- scripted stretches --------------------------------------------------------
 
+  const practiceHints = [
+    '光る車の横を、帯の上でかすめて抜け',
+    advice.cautious ? 'テザーは控えめに。HEATを抑えて走れ' : '横に並んでテザー。張り付くほど多く吸える',
+    boostAllowed ? 'ニトロで一気に加速しろ' : 'ニトロはジャミングに使え',
+  ]
+
   // Space practice cars relative to the last pass so the third is reachable
   // inside the five-second window even after a slow start.
   function snatchPractice(event: (typeof events)[number]) {
-    view.hint = null
     if (view.s >= event.end) practicing = false
     if (!practicing || view.phase !== 'race') return
     if (view.s > 60) chatter('tutorial')
@@ -2731,10 +2738,7 @@ export function createRun(
       practicing = false
       return
     }
-    if (event.state === 1) view.hint = '光る車の横をかすめて抜け！'
-    else if (event.state === 2) view.hint = 'アクセル全開！ テザーを打って追い抜け！'
-    else if (!boostAllowed) view.hint = 'アクセル全開のまま、次の車にもテザーを打て！'
-    else view.hint = record.rush ? 'ニトロで300 km/h！ 次のテザーで2台分を奪え！' : `テザーで奪え！ ${record.window}秒以内に次の車で300 km/hを狙え！`
+    view.hint = advice.practice(event.state, record)
   }
 
   function scripted(dt: number) {
@@ -2763,8 +2767,7 @@ export function createRun(
           if (tutorial === 0 && (snatchHint || view.s > 520)) tutorial = 1
           if (tutorial === 1 && view.s > 980) tutorial = 2
           if (tutorial === 2 && view.s > end) tutorial = 3
-          const hints = ['光る車の横を、帯の上でかすめて抜け', '横に並んでテザー。張り付くほど多く吸える', boostAllowed ? 'ニトロで一気に加速しろ' : 'ニトロはジャミングに使え']
-          view.hint = view.s < end ? (hints[tutorial] ?? null) : null
+          if (view.s < end) view.hint = practiceHints[tutorial] ?? null
           // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
           if (view.s > 60 && event.state !== 9) chatter('tutorial')
         }
@@ -2924,7 +2927,10 @@ export function createRun(
   // traffic, brake-check, shove into the barrier, lead them into a roadblock) or rob them (skim, tether).
 
   const gangTune = tuning.limits
-  const hints = ['前の車の直前で車線を変え、ぶつけさせろ', '横に並んだ LIMITS からテザーで奪い返せ']
+  const hints = [
+    '前の車の直前で車線を変え、ぶつけさせろ',
+    advice.cautious ? '幅寄せをかわして LIMITS を引き離せ' : '横に並んだ LIMITS からテザーで奪い返せ',
+  ]
   if (boostAllowed) hints.unshift('ニトロで LIMITS を振り切れ')
 
   function riding(car: Vehicle) {
@@ -4414,6 +4420,7 @@ export function createRun(
       if (held && chased()) chatter('cutChase')
       if (cut.age >= cut.length) view.cut = null
     }
+    view.hint = null
     run.t += dt
     tetherCooldown = Math.max(0, tetherCooldown - dt)
     if (record.last) {
@@ -4499,6 +4506,7 @@ export function createRun(
     gang(dt)
     crewTick(dt)
     progress(dt)
+    advice.road(view, checkpoints[view.next], route)
     view.action = hint()
   }
 

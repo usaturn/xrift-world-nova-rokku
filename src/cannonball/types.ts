@@ -587,7 +587,7 @@ export interface RunView {
   radio: Radio | null
   /** Added by messages: the comms log, oldest first, at most five lines. Older lines stay until pushed out */
   feed: FeedLine[]
-  /** One-line tutorial hint under the crosshair */
+  /** One line for practice, encounters or contextual driving advice */
   hint: string | null
   stats: RunStats
   /** Mirrors the run's pause state for the HUD. */
