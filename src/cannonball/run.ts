@@ -4506,7 +4506,7 @@ export function createRun(
     gang(dt)
     crewTick(dt)
     progress(dt)
-    advice.road(view, checkpoints[view.next], route)
+    advice.road(view, checkpoints[view.next])
     view.action = hint()
   }
 

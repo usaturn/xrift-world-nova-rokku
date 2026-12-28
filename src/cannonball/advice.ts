@@ -1,6 +1,5 @@
 import { allowsNitroBoost, heatLimit, type Job } from './jobs'
 import { hasCleared, type Profile } from './records'
-import { tumbler } from './tumbler'
 import type { Checkpoint, RunView } from './types'
 
 /** Pick a goal once per run, independently of the score and the selected music. */
@@ -24,7 +23,7 @@ export function drivingAdvice(profile: Profile, job: Job | undefined, heatHold: 
   let tip: string | null = null
   let until = 0
   let endS = Infinity
-  function road(view: RunView, gate: Checkpoint | undefined, route: { tunnelOut: number; baseTo: number }) {
+  function road(view: RunView, gate: Checkpoint | undefined) {
     if (view.hint || view.phase !== 'race' || view.cut || view.guard || view.signal < 1) {
       tip = null
       return
@@ -66,8 +65,6 @@ export function drivingAdvice(profile: Profile, job: Job | undefined, heatHold: 
       else if (view.heat >= 1 && view.cooldown) show(`奪うのを休め。HEATを${heatHold}秒上げずに走れば下がるぞ`)
     } else if (view.section.id === 'midnight' && view.combo > 0) {
       show('かすめ取りとニアミスでコンボをつなぎ、倍率を上げろ')
-    } else if (!job && view.setup?.style === 'normal' && view.s > route.tunnelOut && view.s < route.baseTo) {
-      show(`基地の検問で送金込み${tumbler.minCash} C以上、HEAT 5で軍が動く`, route.baseTo)
     }
   }
   return { cautious, practice, road }
