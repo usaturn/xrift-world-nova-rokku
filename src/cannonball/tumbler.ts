@@ -3,7 +3,7 @@ import type { Vehicle } from './run'
 import type { Car, Jet, RunView } from './types'
 
 export const tumbler = {
-  minCash: 1000,
+  minCash: 1500,
   escape: 300,
   jam: 2,
   top: 84,

@@ -617,11 +617,12 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   t.after(() => vite.close())
   const { trafficModel } = await vite.ssrLoadModule('/src/cannonball/models.ts')
   const { createRun } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
   const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
   const base = course.sections.find((section) => section.id === 'base')
   const checkpoint = course.events.find((event) => event.kind === 'roadblock' && event.start >= base.start)
   const cut = course.cuts.find((c) => c.at === marks.plantJunction)
-  function driveToHandover({ cash = 1000, heat = 5, neuro = 0, clear = true, expect = true } = {}) {
+  function driveToHandover({ cash = tumbler.minCash, heat = 5, neuro = 0, clear = true, expect = true } = {}) {
     let seed = 2
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     const cues = []
@@ -684,9 +685,9 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   }
 
   // Neither the checkpoint payout nor its HEAT increase can qualify the run.
-  driveToHandover({ cash: 999, neuro: 2, expect: false })
+  driveToHandover({ cash: tumbler.minCash - 1, neuro: 2, expect: false })
   driveToHandover({ heat: 4.5, expect: false })
-  const blocked = driveToHandover({ cash: 1001, clear: false })
+  const blocked = driveToHandover({ cash: tumbler.minCash + 1, clear: false })
   assert.ok(blocked.run.view.damage > 0, 'hitting the barricade still damages the car')
   const { run, tick, army, hounds } = driveToHandover()
   assert.ok(hounds.length > 0, 'the open lane leaves pursuers for the army to replace')
@@ -730,8 +731,7 @@ test('Dark Tumbler checks run earnings and HEAT at the military checkpoint and t
   }
   const escaped = finish(run)
 
-  await t.test('jet announces each burst, cools down and can be interrupted by a jam', async () => {
-    const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
+  await t.test('jet announces each burst, cools down and can be interrupted by a jam', () => {
     const { run, tick, army, cues, jam } = driveToHandover()
     const { view } = run
     function advance() {
