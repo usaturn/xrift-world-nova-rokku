@@ -1,3 +1,4 @@
+import { heatLimit } from '../cannonball/jobs.ts'
 import { tumbler } from '../cannonball/tumbler.ts'
 import { cityCopperMultiplier, darkTumbler, ghostGate, playerCar } from '../cannonball/types.ts'
 import { weaponNames } from './night.ts'
@@ -125,7 +126,8 @@ export const cannonballGuide: GuideSection[] = [
         'ジャミング',
         '照準の下のボタンを押せ。ニトロ 2.5 目盛りでブラックハウンドか紅蓮の追跡車 1 台を 3 秒遅らせ、その車の「確保 %」を 0 に戻す。',
       ],
-      'ブラックハウンドを一般車や検問に突っ込ませればテイクダウン。撃破するか振り切れば増援はしばらく来ない。奪わずに走れば HEAT も下がる。',
+      'ブラックハウンドを一般車や検問に突っ込ませればテイクダウン。撃破するか振り切れば増援はしばらく来ない。',
+      'テザーを使わずにかすめ取れば手配度の上昇は半分。検問の隙間を抜ければ検問での加算はない。HEAT が上がらない時間が続くと自然に下がるぞ。',
     ],
   },
   {
@@ -140,7 +142,9 @@ export const cannonballGuide: GuideSection[] = [
   {
     heading: ghostGate,
     items: [
-      '左の緑で送金と修理。右の赤では両方を見送り、次の区間の強奪倍率が上がる。連続保留で最大5倍、送金でリセット。どちらでも時間は延長される。',
+      '左の緑で手持ちを送金すると車体を修理し、HEAT が 1 下がる。右の赤は送金を保留して次の区間の強奪倍率を上げる。連続保留で最大 5 倍、送金でリセット。どちらでも時間は延長される。',
+      ['隠密強奪', `次のゲートまで HEAT を ${heatLimit} 未満に保って、テザーで 1 C 以上奪え。左右どちらを抜けてもニトロを追加で 1 目盛り補給。失敗しても次のゲートからやり直せる。`],
+      ['幽霊高速', `この依頼はゴールまで一度も HEAT を ${heatLimit} に上げずに完走するのが条件だ。テザーは使わなくてもいい。`],
     ],
   },
   {

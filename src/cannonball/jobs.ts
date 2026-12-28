@@ -2,7 +2,7 @@ import type { Result } from './types'
 
 export const comboTarget = 30
 const cleanTarget = 300
-const heatLimit = 3
+export const heatLimit = 3
 const bodyLimit = 10
 
 export const jobs = {

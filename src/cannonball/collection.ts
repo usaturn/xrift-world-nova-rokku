@@ -1,7 +1,7 @@
-import { jobIds, jobs } from './jobs.ts'
+import { heatLimit, jobIds, jobs } from './jobs.ts'
 import { openings } from './openings.ts'
 import { ghostGate } from './types.ts'
-import { canAcceptJob, hasCleared, militaryPaint, thresholds, titles, type Profile, type Title } from './records.ts'
+import { canAcceptJob, hasCleared, militaryPaint, stealthTitle, thresholds, titles, type Profile, type Title } from './records.ts'
 
 const titleHints: Record<Title, string> = {
   生還者: '鳴雷に追跡されたまま完走',
@@ -9,6 +9,7 @@ const titleHints: Record<Title, string> = {
   神殺し: '鳴雷を撃破して完走',
   KAZE: '隠しモードなしで鳴雷を振り切って完走',
   一攫千金: `すべての${ghostGate}で送金を保留して完走`,
+  [stealthTitle]: `通常走行で隠密強奪に成功し、HEAT ${heatLimit} 未満を保って完走`,
 }
 
 // Keep the same slot numbers across visits. Neither the canvas nor its interaction prompts

@@ -22,6 +22,7 @@ import {
   frame,
   gold,
   green,
+  heatReadout,
   ink,
   magenta,
   nitroLook,
@@ -36,7 +37,7 @@ import {
   type Box,
   type Pen,
 } from './hudArt'
-import { heatName, nitroCells } from './run'
+import { nitroCells } from './run'
 import { drawRouteMap } from './routeMap'
 import { cutSlide, gameName, ghostGate, type Checkpoint, type Course, type Rank, type RunView, type Section } from './types'
 
@@ -575,7 +576,7 @@ function tiles(c: Pen, x: number, y: number, w: number, h: number, cols: number,
     if (I.cp) {
       box(tx, ty, ghostGate, (I.next + 1) + '/' + I.gates, green)
       value(tx, ty, km(I.ahead), green)
-      sub(tx, ty, '通過で +' + I.cp.bonus + ' 秒・左で送金')
+      sub(tx, ty, `+${I.cp.bonus}秒　左で送金・修理・HEAT↓`)
     } else {
       box(tx, ty, ghostGate, I.gates + '/' + I.gates, green)
       value(tx, ty, 'すべて通過', green)
@@ -590,12 +591,13 @@ function tiles(c: Pen, x: number, y: number, w: number, h: number, cols: number,
   }
   {
     const [tx, ty] = place()
-    const level = Math.min(5, Math.max(0, Math.floor(view.heat + 1e-6)))
-    const hot = level >= 3
-    box(tx, ty, '手配度', 'HEAT ' + level, hot ? red : amber)
-    const r = Math.min(S.value * 0.36, (tw - pad * 2) / 13)
-    for (let k = 0; k < 5; k++) star(c, tx + pad + r + k * r * 2.6, valueY(ty), r, clamp01(view.heat - k), hot ? red : amber)
-    sub(tx, ty, heatName(view, level) + '　倍率 ×' + view.multiplier.toFixed(1) + (view.combo ? '　' + view.combo + ' COMBO' : ''), hot ? '#ffb0bc' : '#ffe2b8')
+    const heat = heatReadout(view)
+    box(tx, ty, '手配度', heat.value, heat.color)
+    const available = tw - pad * 2
+    const r = Math.min(S.value * 0.36, available / 23)
+    for (let k = 0; k < 5; k++) star(c, tx + pad + r + k * r * 2.6, valueY(ty), r, clamp01(view.heat - k), heat.color)
+    write(c, heat.timer, tx + tw - pad, valueY(ty), S.sub, heat.timerColor, 'right', available * 0.43)
+    sub(tx, ty, heat.stage + '　倍率 ×' + view.multiplier.toFixed(1) + (view.combo ? '　' + view.combo + ' COMBO' : ''), heat.color === red ? '#ffb0bc' : '#ffe2b8')
   }
   {
     const [tx, ty] = place()

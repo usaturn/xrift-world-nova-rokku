@@ -17,7 +17,8 @@ export const paints = [
   { name: 'サンセット', color: '#ffaa46' },
   militaryPaint,
 ]
-export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金'] as const
+export const stealthTitle = '幻の強奪者'
+export const titles = ['生還者', '雷鳴を超えし者', '神殺し', 'KAZE', '一攫千金', stealthTitle] as const
 export type Title = typeof titles[number]
 export const styles = { normal: '通常走行', duel: '決戦　鳴雷', reverse: '追う者　鳴雷', fessler: '公国正門ルート' }
 export type Setup = {
@@ -36,11 +37,12 @@ export type Profile = {
   jobs: Job[]
   titles: Title[]
   high: number
+  stealthBest: number
   best: Partial<Record<Division, Times>>
 }
 export const freshProfile = (): Profile => ({
   played: false, escapedTumbler: false, trueEnding: false,
-  best: {}, high: 0, titles: [], jobs: [],
+  best: {}, high: 0, stealthBest: 0, titles: [], jobs: [],
 })
 
 export function hasCleared(profile: Profile) {
@@ -142,6 +144,7 @@ export function mergeProfiles(a: Profile, b: Profile): Profile {
     played: a.played || b.played,
     escapedTumbler: a.escapedTumbler || b.escapedTumbler,
     trueEnding: a.trueEnding || b.trueEnding,
+    stealthBest: Math.max(a.stealthBest, b.stealthBest),
     best, titles, jobs, high: Math.max(a.high, b.high),
   }
 }
@@ -152,6 +155,7 @@ export function settle(profile: Profile, result: Result): Profile {
   earned.escapedTumbler = result.escapedTumbler === true
   earned.trueEnding = result.ending === 'true'
   earned.high = result.earned
+  earned.stealthBest = result.stealthBest ?? 0
   if (result.completed) earned.jobs.push(result.completed)
   if (result.titles) earned.titles = result.titles
   if (result.race) for (const key of result.race.divisions) earned.best[key] = result.race.times
@@ -166,6 +170,8 @@ export function readProfile(raw: unknown, gateCount: number): Profile {
   profile.jobs = jobIds.filter((id) => Array.isArray(data?.jobs) && data.jobs.includes(id))
   profile.titles = titles.filter((title) => Array.isArray(data?.titles) && data.titles.includes(title))
   if (data?.high && validTime(data.high)) profile.high = data.high
+  const streak = data?.stealthBest ?? 0
+  if (Number.isSafeInteger(streak) && streak > 0 && streak <= gateCount) profile.stealthBest = streak
   for (const key of divisions) {
     const time = data?.best?.[key]
     if (!time || !validTime(time.total) || !Array.isArray(time.gates) || !Array.isArray(time.sectors)) continue
@@ -180,7 +186,7 @@ export function readProfile(raw: unknown, gateCount: number): Profile {
   const zeroRun = data?.high === 0 && Array.isArray(data.jobs) && data.jobs.length === 0 &&
     Array.isArray(data.titles) && data.titles.length === 0 && data.best !== null &&
     typeof data.best === 'object' && !Array.isArray(data.best) && Object.keys(data.best).length === 0
-  const progress = profile.escapedTumbler || profile.trueEnding || profile.high > 0 ||
+  const progress = profile.escapedTumbler || profile.trueEnding || profile.high > 0 || profile.stealthBest > 0 ||
     profile.jobs.length > 0 || profile.titles.length > 0 || Object.keys(profile.best).length > 0
   profile.played = data?.played === true || (data?.played === undefined && (progress || zeroRun))
   return profile

@@ -6,11 +6,11 @@ import { Color, FogExp2, Scene } from 'three'
 import { createServer } from 'vite'
 import { collection } from '../src/cannonball/collection.ts'
 import { discoveries } from '../src/cannonball/discoveries.ts'
-import { comboTarget, jobIds, jobs } from '../src/cannonball/jobs.ts'
+import { comboTarget, heatLimit, jobIds, jobs } from '../src/cannonball/jobs.ts'
 import { openings } from '../src/cannonball/openings.ts'
 import { waypoints, enter, leave, mergeS, turnS, cityFrame } from '../src/cannonball/fessler.ts'
 import { forkS, rejoinS } from '../src/cannonball/fesslerLinks.ts'
-import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob, thresholds } from '../src/cannonball/records.ts'
+import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob, stealthTitle, thresholds } from '../src/cannonball/records.ts'
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
@@ -1209,21 +1209,109 @@ test('defeating Narukami ends the army job immediately but an ordinary duel cont
   assert.equal(run.view.result.duel, 'down')
   assert.equal(run.view.result.ending, undefined)
 })
-test('both sides extend the deadline, but repair and banking end the risk streak only on the left', () => {
+test('both sides extend the deadline, but only a transfer cools HEAT and repairs the car', () => {
   const run = launch()
   const { view } = run
-  Object.assign(view, { cash: 33, damage: 0.6 })
+  Object.assign(view, { heat: 1.5, cash: 33, damage: 0.6 })
   const start = { ...view }
+  const empty = launch()
+  empty.view.heat = start.heat
+  cross(empty, course.checkpoints[0].s)
+  assert.equal(empty.view.heat, start.heat)
   cross(run, course.checkpoints[0].s, 3)
   assert.ok(view.clock > start.clock && view.risk > 1)
   assert.equal(view.sent, start.sent)
   assert.equal(view.damage, start.damage)
+  assert.equal(view.heat, start.heat)
   const risk = view.risk
   cross(run, course.checkpoints[1].s, 2)
   assert.ok(view.risk > risk)
   cross(run, course.checkpoints[2].s)
   assert.equal(view.sent, view.cash)
+  assert.equal(view.heat, start.heat - 1)
   assert.ok(view.damage < start.damage && view.risk === 1)
+})
+
+function passSedan(run, hook) {
+  const { view } = run
+  aheadOf(run, 0, 4, 'sedan')
+  view.speed = 70
+  tick(run)
+  if (hook) run.action()
+  const before = view.heat
+  tick(run)
+  assert.ok(view.stats.skims > 0)
+  return view.heat - before
+}
+
+test('a passive skim adds half the HEAT of a tethered pass and does not earn the stealth bonus', () => {
+  const passive = launch()
+  const active = launch()
+  const heat = passSedan(passive, false)
+  assert.ok(heat > 0)
+  assert.equal(passSedan(active, true), heat * 2)
+  assert.ok(active.view.snatch.best > 0)
+  for (const run of [passive, active]) {
+    run.view.nitro = 0
+    cross(run, course.checkpoints[0].s)
+    assert.equal(run.view.heat, 0)
+  }
+  assert.equal(active.view.nitro, passive.view.nitro + tuning.nitro.stealth)
+  cross(active, course.length)
+  assert.ok(active.view.result.titles.includes(stealthTitle))
+})
+
+test('the HEAT countdown pauses with the run and disappears once the car cools', () => {
+  const run = launch()
+  const { view } = run
+  passSedan(run, false)
+  const { cooldown, heat } = view
+  assert.ok(cooldown > 0)
+  run.togglePause()
+  tick(run, 20)
+  assert.equal(view.cooldown, cooldown)
+  run.togglePause()
+  const quietTick = () => {
+    for (const car of run.cars) car.active = false
+    tick(run)
+  }
+  for (let i = 0; i < 200 && view.heat === heat; i++) quietTick()
+  assert.ok(view.heat < heat)
+  assert.equal(view.cooldown, 0)
+  for (let i = 0; i < 100 && view.heat > 0; i++) quietTick()
+  assert.equal(view.heat, 0)
+  assert.equal(view.cooldown, undefined)
+})
+
+test('a hot leg cannot be rescued by a transfer, but the next leg can start a new stealth streak', () => {
+  const run = launch(order('quiet'))
+  const { view } = run
+  view.heat = heatLimit - 0.01
+  passSedan(run, true)
+  assert.ok(view.heat >= heatLimit && !view.stealth.eligible)
+  cross(run, course.checkpoints[0].s)
+  assert.ok(view.heat < heatLimit && view.stealth.eligible)
+  assert.equal(view.stealth.streak, 0)
+  // Drain without passing. Merely attaching the tether never counts.
+  for (const leg of [1, 2]) {
+    tick(run, 12)
+    const car = aheadOf(run, leg, 5, 'compact')
+    Object.assign(view, { speed: car.speed, target: car.id })
+    run.action()
+    assert.ok(view.tether && !view.stealth.stolen)
+    for (let i = 0; i < 20 && !view.tether?.taken; i++) tick(run)
+    assert.ok(view.tether?.taken > 0)
+    view.nitro = 0
+    cross(run, course.checkpoints[leg].s, 2)
+    assert.equal(view.stealth.streak, leg)
+    assert.equal(view.nitro, tuning.nitro.gate + tuning.nitro.stealth)
+  }
+  const streak = view.stealth.streak
+  cross(run, course.length)
+  assert.equal(view.stealth.streak, 0)
+  assert.equal(view.result.stealthBest, streak)
+  assert.ok(!view.result.titles?.includes(stealthTitle))
+  failureReason(run)
 })
 
 test('only a finish after deferring every transfer earns ALL IN', () => {
@@ -1731,9 +1819,11 @@ test('the player can clip either edge of a roadblock opening but not drive throu
   for (const heat of [0, 5]) {
     const blocked = attempt(heat, () => course.laneWidth)
     assert.ok(blocked.damage > 0)
+    if (!heat) assert.ok(blocked.heat > heat)
     for (const side of [-1, 1]) {
       const clear = attempt(heat, width => side * width * 0.4)
       assert.equal(clear.damage, 0)
+      assert.equal(clear.heat, heat)
       assert.ok(clear.speed > blocked.speed && clear.cash > blocked.cash)
     }
   }
