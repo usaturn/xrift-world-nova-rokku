@@ -2739,6 +2739,8 @@ export function createRun(
       return
     }
     view.hint = advice.practice(event.state, record)
+    view.adviceVoice = advice.practiceVoice(event.state)
+    if (view.adviceVoice) view.adviceRemaining = (practice.s - view.s) / Math.max(1, view.speed - practice.speed)
   }
 
   function scripted(dt: number) {
@@ -2767,7 +2769,10 @@ export function createRun(
           if (tutorial === 0 && (snatchHint || view.s > 520)) tutorial = 1
           if (tutorial === 1 && view.s > 980) tutorial = 2
           if (tutorial === 2 && view.s > end) tutorial = 3
-          if (view.s < end) view.hint = practiceHints[tutorial] ?? null
+          if (view.s < end) {
+            view.hint = practiceHints[tutorial] ?? null
+            if (tutorial < 2) view.adviceVoice = advice.practiceVoice(tutorial + 1)
+          }
           // Not on a start past the practice (?cannonball=<section>, which marks the tutorial skipped)
           if (view.s > 60 && event.state !== 9) chatter('tutorial')
         }
@@ -2808,7 +2813,8 @@ export function createRun(
             escort(car, -12, lane > 0 ? lane - 1 : lane + 1)
             escort(car, 12, lane < course.lanes - 1 ? lane + 1 : lane - 1)
           }
-          chatter('convoy')
+          // Keep the same radio slot and traffic timing without telling a cautious driver to attack.
+          chatter(advice.avoidConvoy ? 'convoyEscort' : 'convoy')
         }
       } else if (kind === 'searchlight') {
         if (view.phase !== 'race' || view.s < start - 10 || view.s > end + 10) continue
@@ -4033,6 +4039,8 @@ export function createRun(
     view.boosting = false
     view.target = -1
     view.hint = null
+    view.adviceVoice = undefined
+    view.adviceRemaining = undefined
     for (const car of cars) car.locked = false
     const pursued = !!view.guard || !!view.drone || cars.some(car => car.active && (car.role === 'pursuit' || riding(car) || (car.role === 'shinsei' && car.job >= 0)))
     view.guard = null
@@ -4421,6 +4429,8 @@ export function createRun(
       if (cut.age >= cut.length) view.cut = null
     }
     view.hint = null
+    view.adviceVoice = undefined
+    view.adviceRemaining = undefined
     run.t += dt
     tetherCooldown = Math.max(0, tetherCooldown - dt)
     if (record.last) {

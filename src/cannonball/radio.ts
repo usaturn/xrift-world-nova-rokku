@@ -43,6 +43,8 @@ const period: Speaker = { name: 'アフター・ピリオド', side: 'crew' },
   oni: Speaker = { name: '鬼道“鬼の”真也', side: 'shinsei' },
   driver: Speaker = { name: '一般車', side: 'civilian' }
 
+export { leon, tuner }
+
 // Each of these roles has a recording for every line. Background radio and traffic stay text-only.
 export const voicedSpeakers = new Set([period, leon, tuner, destruct, miroir, rei, pilot, head, hans, queen, oni])
 
@@ -79,6 +81,7 @@ export const chats = {
   tunnel: { who: tuner, lines: ['トンネルは圏外。自分の目で走って！'], urgent: true, once: true },
   tunnelOut: { who: leon, lines: ['電波が戻った。手配も少し薄れたぞ'], once: true },
   convoy: { who: destruct, lines: ['紅蓮の輸送車だ。張り付いて吸い尽くせ'], once: true },
+  convoyEscort: { who: { name: voices.escort, side: 'civilian' }, lines: ['輸送車、異常なし。引き続き警戒する'], once: true },
   // Entering the sections of the phase 8 route (the branch boards announce the exits, the log does not)
   gateFork: { who: miroir, lines: ['右は公国の検問だよ。直進は房総幹線道！'], urgent: true, once: true },
   gateClosed: { who: miroir, lines: ['公国への道は通行止め。幹線道を直進だよ！'], once: true },

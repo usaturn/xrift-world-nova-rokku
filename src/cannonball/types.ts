@@ -589,6 +589,10 @@ export interface RunView {
   feed: FeedLine[]
   /** One line for practice, encounters or contextual driving advice */
   hint: string | null
+  /** Recording for the current hint, only until the driver's first finish. */
+  adviceVoice?: string
+  /** Estimated seconds before the hint disappears or the car passes it. */
+  adviceRemaining?: number
   stats: RunStats
   /** Mirrors the run's pause state for the HUD. */
   paused?: boolean

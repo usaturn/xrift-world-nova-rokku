@@ -15,6 +15,7 @@ import { baseSetup, freshProfile, leaders, settle, trial, readProfile, selectJob
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } })
 test.after(() => vite.close())
 const { createRun, tuning } = await vite.ssrLoadModule('/src/cannonball/run.ts')
+const { adviceLines } = await vite.ssrLoadModule('/src/cannonball/advice.ts')
 const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
 const { radioVoice, jobVoice, trueEnding, escapeEnding, voiceFile } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
 const { createDriveKeys, watchDriveLock } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
@@ -780,7 +781,7 @@ test('the duel and Fessler route keep their original tether range even with star
   }
 })
 
-test('practice advice changes on the first finish and stays cautious on the quiet job', () => {
+test('practice advice is voiced until the first finish and stays cautious on the quiet job', () => {
   function practice(profile, job) {
     const run = launch({ profile, setup: { ...baseSetup, remix: false, job } })
     const { view, cars } = run
@@ -799,15 +800,25 @@ test('practice advice changes on the first finish and stays cautious on the quie
   const profile = freshProfile()
   const first = practice(profile)
   const cautious = first.view.hint
+  const voice = first.view.adviceVoice
+  assert.ok(voice && adviceLines.some(line => line.id === voice))
   Object.assign(first.view, { cash: thresholds.A, clock: 0 })
   tick(first)
   const failed = settle(profile, first.view.result)
   const retry = practice(failed)
   assert.equal(retry.view.hint, cautious)
+  assert.equal(retry.view.adviceVoice, voice)
   cross(retry, course.length)
   const cleared = settle(failed, retry.view.result)
-  assert.notEqual(practice(cleared).view.hint, cautious)
-  assert.equal(practice(cleared, 'quiet').view.hint, cautious)
+  const normal = practice(cleared).view
+  const quiet = practice(cleared, 'quiet').view
+  assert.notEqual(normal.hint, cautious)
+  assert.equal(quiet.hint, cautious)
+  const tutorial = radioVoice('tutorial', 0, false)
+  for (const view of [normal, quiet]) {
+    assert.equal(view.adviceVoice, undefined)
+    assert.ok(tutorial && view.feed.some(line => line.voice === tutorial))
+  }
 })
 
 test('gate advice needs a usable choice and ends on crossing even when the player defers', () => {
@@ -824,8 +835,13 @@ test('gate advice needs a usable choice and ends on crossing even when the playe
   tick(first)
   const transfer = first.view.hint
   assert.ok(transfer)
+  assert.ok(first.view.adviceVoice)
+  const timeLeft = first.view.adviceRemaining
+  tick(first)
+  assert.ok(first.view.adviceRemaining > 0 && first.view.adviceRemaining < timeLeft)
   cross(first, gate.s, 2)
   assert.equal(first.view.hint, null)
+  assert.equal(first.view.adviceVoice, undefined)
 
   const cleared = settle(freshProfile(), { earned: 0, titles: [stealthTitle] })
   const defer = approachGate(cleared).view.hint
@@ -835,6 +851,27 @@ test('gate advice needs a usable choice and ends on crossing even when the playe
   damaged.view.cash++
   tick(damaged)
   assert.ok(damaged.view.hint && damaged.view.hint !== defer)
+  assert.equal(damaged.view.adviceVoice, undefined)
+})
+
+test('the convoy warning and the order to rob it never play on the same approach', () => {
+  const from = course.events.find(event => event.kind === 'convoy').start - 1
+  const attack = radioVoice('convoy', 0, false)
+  function approach(options) {
+    const run = launch({ from, ...options })
+    run.view.speed = 26
+    tick(run, Math.ceil(2 * tuning.feed.gap / 0.05))
+    assert.ok(run.cars.some(car => car.active && car.role === 'jackpot'))
+    return {
+      warning: run.view.adviceVoice,
+      escort: run.view.feed.some(line => line.who === chats.convoyEscort.who.name),
+      attack: run.view.feed.some(line => line.voice === attack),
+    }
+  }
+  const first = approach({ profile: freshProfile() })
+  assert.ok(first.warning && first.escort && !first.attack)
+  const mission = approach(order('convoy'))
+  assert.ok(!mission.warning && !mission.escort && mission.attack)
 })
 
 test('the practice pair can be cleared with full throttle and one nitro tap before the last hook', () => {
@@ -1015,8 +1052,9 @@ function challenge(mode, job) {
   return { run, unit }
 }
 
-test('radio, jobs and endings account for every voice file and leave traffic unvoiced', () => {
+test('radio, advice, jobs and endings account for every voice file and leave traffic unvoiced', () => {
   const ids = new Set([trueEnding.voice, escapeEnding.voice, ...jobIds.map(jobVoice)])
+  for (const line of adviceLines) ids.add(line.id)
   for (const [key, chat] of Object.entries(chats)) {
     for (const duel of [false, true]) {
       for (const index of chat.lines.keys()) {
