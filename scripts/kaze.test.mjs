@@ -1338,12 +1338,14 @@ test('the sun rises over the airport and the night colours return on a fresh dri
     return { height: sun.y, background: scene.background.getHex(), fog: scene.fog.color.getHex() }
   }
   const night = draw()
-  const rising = draw(0.3)
+  const rising = draw(0.5)
+  const late = draw(0.8)
   const morning = draw(1)
-  assert.ok(night.height < 0 && rising.height > 0 && rising.height < morning.height)
+  assert.ok(night.height < 0 && rising.height > 0)
+  assert.ok(rising.height < late.height && late.height < morning.height, 'the sun keeps climbing as the sky turns blue')
   assert.notEqual(night.background, morning.background)
   assert.notEqual(night.fog, morning.fog)
-  assert.deepEqual(draw(0.3), rising, 'colour follows the music independently of the previous frame')
+  assert.deepEqual(draw(0.5), rising, 'colour follows the music independently of the previous frame')
   assert.deepEqual(draw(), night)
 })
 
@@ -1365,8 +1367,10 @@ test('the report leaves the windshield clear for a late sunrise and still opens 
   covered(late, 0, 0)
   assert.ok(!covered(late, 5, 0.1))
   assert.ok(!covered(late, 8, 0.32), 'a late sunrise still gets its moment')
-  covered(late, 10, 0.5)
-  assert.ok(covered(late, 11, 0.6))
+  covered(late, 9, 0.42)
+  assert.ok(!covered(late, 10, 0.5), 'the sun should clear the terminal before the tally opens')
+  covered(late, 11, 0.6)
+  assert.ok(covered(late, 12, 0.7))
 
   const stalled = createMemo()
   covered(stalled, 0, 0)

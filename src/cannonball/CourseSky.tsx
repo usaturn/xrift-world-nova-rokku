@@ -238,9 +238,9 @@ export function updateSky(sky: T.ShaderMaterial, scene: T.Scene, time: number, d
   if (scene.fog instanceof T.FogExp2) u.horizon.value.copy(scene.fog.color)
   u.time.value = time
   u.dawn.value = dawn
-  // The upper rim breaks the horizon on the beat at 2.12 s.
-  const rise = T.MathUtils.smoothstep(dawn, 0.04, 0.59)
-  return (u.sun.value as T.Vector3).set(sunX, -0.084 + 0.26 * rise, sunZ).normalize()
+  // The upper rim still breaks the horizon near 2.12 s, then rises through the full dawn.
+  const rise = T.MathUtils.smoothstep(dawn, 0, 1)
+  return (u.sun.value as T.Vector3).set(sunX, -0.064 + 0.24 * rise, sunZ).normalize()
 }
 
 export function CourseSky({ track, view }: { track: Tracker; view?: RunView }) {
