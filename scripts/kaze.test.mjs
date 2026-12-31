@@ -20,7 +20,7 @@ const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
 const { radioVoice, jobVoice, trueEnding, escapeEnding, voiceFile } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
 const { createDriveKeys, watchDriveLock } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
-const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
+const { createMemo, encounterGaps, gapProgress, limitsTetherReady, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
@@ -353,6 +353,32 @@ test('the job tether empties a LIMITS wallet with less pressure than the same pa
   assert.ok(normal.car.cash > 0 && normal.car.cash < normal.car.full)
   assert.equal(accepted.car.cash, 0)
   assert.ok(accepted.pressure > 0 && accepted.pressure < normal.pressure)
+})
+
+test('cruising and reacting to the LIMITS tether prompt clears at least 90% of traffic patterns', async () => {
+  const { random } = await vite.ssrLoadModule('/src/build.ts')
+  const { start } = course.events.find(e => e.kind === 'limits')
+  const cruise = { ...input, forward: 0 }
+  const trials = 100
+  let cleared = 0
+  for (let seed = 1; seed <= trials; seed++) {
+    const run = launch({ ...order('limits'), from: start - 220, random: random(seed) })
+    const { view } = run
+    let promptAt
+    for (let i = 0; i < 1000 && view.phase === 'race'; i++) {
+      tick(run, 1, cruise)
+      if (view.limits && view.limits.phase !== 'approach' && view.limits.phase !== 'harass') break
+      // React after the prompt has been visible for half a second. Leave traffic and opponents untouched.
+      if (run.intro || !limitsTetherReady(view)) promptAt = undefined
+      else if (promptAt == null) promptAt = i
+      else if ((i - promptAt) * 0.05 >= 0.5) {
+        run.action()
+        promptAt = undefined
+      }
+    }
+    if (view.result?.completed === 'limits') cleared++
+  }
+  assert.ok(cleared / trials >= 0.9, `${cleared}/${trials} jobs cleared`)
 })
 
 test('a LIMITS member announces the nitro toll if the head has dropped out', () => {

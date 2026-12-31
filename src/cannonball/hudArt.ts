@@ -1204,6 +1204,11 @@ export function actionButton(vr: boolean, nitro = false, keyLock?: RunView['keyL
   return nitro ? (keyLock === 'locked' ? 'Shift/Ctrl' : 'Shift') : '左クリック'
 }
 
+export function limitsTetherReady(view: RunView) {
+  const target = view.cars[view.target]
+  return view.action === 'tether' && view.limits?.jobDefeats != null && target?.role === 'limits' && (target.job ?? -1) >= 0
+}
+
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
   const action = view.action
   // The meter owns the action slot even when empty. Pursuit has its own boost gauge.
@@ -1221,7 +1226,8 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const color = action === 'tether' ? band?.color ?? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
   // A tap requires a whole cell. A held key or button can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !nitroLook(view, t).shots))) return
-  const label = fullTake(band) ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
+  const label = limitsTetherReady(view) ? 'LIMITSにテザー'
+    : fullTake(band) ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22
