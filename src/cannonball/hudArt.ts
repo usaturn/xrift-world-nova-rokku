@@ -323,7 +323,9 @@ function pursuerName(car: Car) {
 type EncounterGap = {
   name: string
   offset: number
+  /** Metres to escape, or the pack size when tracking defeats. */
   target: number
+  defeated?: number
   objective: string
   jetLock?: number
   hold?: { elapsed: number; seconds: number }
@@ -360,8 +362,12 @@ export function encounterGaps(view: RunView): EncounterGap[] {
   if (car) gaps.push(car)
   const { limits, shinsei } = view
   if (limits && (limits.phase === 'approach' || limits.phase === 'harass') && limits.frontOffset != null) {
-    gaps.push({
-      name: 'LIMITS 先頭', offset: limits.frontOffset, target: limits.frontTarget,
+    const lead = { name: 'LIMITS 先頭', offset: limits.frontOffset }
+    gaps.push(limits.jobDefeats != null ? {
+      ...lead, target: limits.count, defeated: limits.jobDefeats,
+      objective: limits.jobDefeats + limits.left < limits.count ? '離脱あり・未達成' : '撃破数',
+    } : {
+      ...lead, target: limits.frontTarget,
       objective: `${limits.frontTarget} m 超を ${tuning.limits.lose} 秒維持`,
       hold: { elapsed: limits.frontHeld, seconds: tuning.limits.lose },
     })
@@ -376,8 +382,9 @@ export function encounterGaps(view: RunView): EncounterGap[] {
 // Never count down to zero while the race still requires another tick.
 const remainingSeconds = (seconds: number) => Math.max(1, Math.ceil(seconds * 10 - 1e-8)) / 10
 
-/** Follow the actual race timer, including resets and changes of the front rider. */
-export function gapProgress({ offset, target, hold }: EncounterGap) {
+/** Show job defeats or follow the escape timer, including resets and changes of the front rider. */
+export function gapProgress({ offset, target, hold, defeated }: EncounterGap) {
+  if (defeated != null) return { fill: defeated / target, defeated }
   if (hold && hold.elapsed > 0) {
     return { fill: clamp01(hold.elapsed / hold.seconds), seconds: remainingSeconds(hold.seconds - hold.elapsed) }
   }
@@ -426,11 +433,12 @@ function gapStrip(c: Pen, cx: number, y: number, width: number, gaps: EncounterG
     const progress = gapProgress(gap)
     const timing = progress.seconds != null
     const accent = timing ? green : color
-    const remaining = timing ? `あと ${progress.seconds.toFixed(1)} 秒` : `あと ${progress.metres} m`
+    const progressText = progress.defeated != null ? `${progress.defeated} / ${gap.target} 台`
+      : timing ? `あと ${progress.seconds.toFixed(1)} 秒` : `あと ${progress.metres} m`
     const inner = w - 28
     const sizeGoal = Math.min(24, w * 0.062)
     write(c, gap.objective, x + 14, y + 79, sizeGoal, white, 'left', inner * 0.57)
-    shine(c, remaining, right, y + 79, sizeGoal + 4, accent, 'right', inner * 0.41, 6)
+    shine(c, progressText, right, y + 79, sizeGoal + 4, accent, 'right', inner * 0.41, 6)
     c.fillStyle = '#39536b'
     c.fillRect(x + 14, y + 97, inner, 7)
     c.fillStyle = accent

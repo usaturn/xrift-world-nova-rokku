@@ -290,6 +290,71 @@ test('the LIMITS gap, target and hold time follow the front rider until the last
   assert.deepEqual(encounterGaps(view), [])
 })
 
+test('the LIMITS job gives stragglers time to return and never credits a lost rider as defeated', () => {
+  const run = encounter('limits', order('limits'))
+  const { view } = run
+  const rider = run.cars.find(c => c.active && c.gang === 'member')
+  const count = view.limits.count
+  rider.s = view.s - 12
+  tick(run)
+  assert.ok(rider.met)
+  const hold = Math.ceil(tuning.limits.lose / 0.05) + 1
+  rider.s = view.s - (tuning.limits.shake + tuning.limits.far) / 2
+  tick(run, hold)
+  assert.equal(view.limits.left, count)
+  rider.s = view.s - tuning.limits.far - 30
+  tick(run, hold)
+  assert.equal(view.limits.left, count - 1)
+  assert.equal(gapProgress(encounterGaps(view)[0]).fill, 0)
+})
+
+test('only the LIMITS job lets a single side shove defeat each rider and settle the run', () => {
+  for (const job of ['crew', 'limits']) {
+    const run = encounter('limits', order(job))
+    const { view } = run
+    const pack = run.cars.filter(car => car.active && car.role === 'limits')
+    for (const [i, car] of pack.entries()) {
+      if (job === 'limits') {
+        assert.equal(view.phase, 'race')
+        assert.equal(gapProgress(encounterGaps(view)[0]).fill, i / pack.length)
+      }
+      // Let the last bounce wear off, then steer into the next rider away from the wall.
+      tick(run, 10)
+      const beside = (car.width + carSize.player.width) / 2
+      Object.assign(car, { s: view.s, x: view.x + beside + 0.2, speed: view.speed })
+      tick(run)
+      tick(run, 3, { ...input, right: 1 })
+      assert.equal(car.role === 'down', job === 'limits')
+    }
+    if (job === 'limits') assertJobClear(run, job)
+    else assert.equal(view.phase, 'race')
+  }
+})
+
+test('the job tether empties a LIMITS wallet with less pressure than the same pass in free play', () => {
+  function rob(options) {
+    const run = encounter('limits', options)
+    const { view } = run
+    const car = run.cars.find(c => c.active && c.gang === 'member')
+    function alongside() {
+      Object.assign(car, { s: view.s + 1, x: view.x + 2.5, speed: view.speed })
+      tick(run)
+    }
+    alongside()
+    const pressure = view.limits.pressure
+    run.action()
+    assert.equal(view.tether?.car, car.id)
+    // Stay alongside for half a second, before the first counterattack.
+    for (let i = 0; i < 10; i++) alongside()
+    return { car, pressure }
+  }
+  const normal = rob()
+  const accepted = rob(order('limits'))
+  assert.ok(normal.car.cash > 0 && normal.car.cash < normal.car.full)
+  assert.equal(accepted.car.cash, 0)
+  assert.ok(accepted.pressure > 0 && accepted.pressure < normal.pressure)
+})
+
 test('a LIMITS member announces the nitro toll if the head has dropped out', () => {
   for (const dropped of [false, true]) {
     const run = encounter('limits')
