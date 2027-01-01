@@ -20,7 +20,7 @@ const { chats } = await vite.ssrLoadModule('/src/cannonball/radio.ts')
 const { radioVoice, jobVoice, trueEnding, escapeEnding, voiceFile } = await vite.ssrLoadModule('/src/cannonball/dialogue.ts')
 const { createDriveKeys, watchDriveLock } = await vite.ssrLoadModule('/src/cannonball/secondaryInput.ts')
 const { tumbler } = await vite.ssrLoadModule('/src/cannonball/tumbler.ts')
-const { createMemo, encounterGaps, gapProgress, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
+const { createMemo, encounterGaps, gapProgress, limitsTetherReady, paintHud, pursuitGap } = await vite.ssrLoadModule('/src/cannonball/hudArt.ts')
 const { course, marks } = await vite.ssrLoadModule('/src/cannonball/course.ts')
 const { carSize, cityCopperMultiplier } = await vite.ssrLoadModule('/src/cannonball/types.ts')
 const input = { forward: 1, right: 0, look: null, nitro: false }
@@ -288,6 +288,97 @@ test('the LIMITS gap, target and hold time follow the front rider until the last
   tick(run)
   assert.equal(view.limits.frontOffset, null)
   assert.deepEqual(encounterGaps(view), [])
+})
+
+test('the LIMITS job gives stragglers time to return and never credits a lost rider as defeated', () => {
+  const run = encounter('limits', order('limits'))
+  const { view } = run
+  const rider = run.cars.find(c => c.active && c.gang === 'member')
+  const count = view.limits.count
+  rider.s = view.s - 12
+  tick(run)
+  assert.ok(rider.met)
+  const hold = Math.ceil(tuning.limits.lose / 0.05) + 1
+  rider.s = view.s - (tuning.limits.shake + tuning.limits.far) / 2
+  tick(run, hold)
+  assert.equal(view.limits.left, count)
+  rider.s = view.s - tuning.limits.far - 30
+  tick(run, hold)
+  assert.equal(view.limits.left, count - 1)
+  assert.equal(gapProgress(encounterGaps(view)[0]).fill, 0)
+})
+
+test('only the LIMITS job lets a single side shove defeat each rider and settle the run', () => {
+  for (const job of ['crew', 'limits']) {
+    const run = encounter('limits', order(job))
+    const { view } = run
+    const pack = run.cars.filter(car => car.active && car.role === 'limits')
+    for (const [i, car] of pack.entries()) {
+      if (job === 'limits') {
+        assert.equal(view.phase, 'race')
+        assert.equal(gapProgress(encounterGaps(view)[0]).fill, i / pack.length)
+      }
+      // Let the last bounce wear off, then steer into the next rider away from the wall.
+      tick(run, 10)
+      const beside = (car.width + carSize.player.width) / 2
+      Object.assign(car, { s: view.s, x: view.x + beside + 0.2, speed: view.speed })
+      tick(run)
+      tick(run, 3, { ...input, right: 1 })
+      assert.equal(car.role === 'down', job === 'limits')
+    }
+    if (job === 'limits') assertJobClear(run, job)
+    else assert.equal(view.phase, 'race')
+  }
+})
+
+test('the job tether empties a LIMITS wallet with less pressure than the same pass in free play', () => {
+  function rob(options) {
+    const run = encounter('limits', options)
+    const { view } = run
+    const car = run.cars.find(c => c.active && c.gang === 'member')
+    function alongside() {
+      Object.assign(car, { s: view.s + 1, x: view.x + 2.5, speed: view.speed })
+      tick(run)
+    }
+    alongside()
+    const pressure = view.limits.pressure
+    run.action()
+    assert.equal(view.tether?.car, car.id)
+    // Stay alongside for half a second, before the first counterattack.
+    for (let i = 0; i < 10; i++) alongside()
+    return { car, pressure }
+  }
+  const normal = rob()
+  const accepted = rob(order('limits'))
+  assert.ok(normal.car.cash > 0 && normal.car.cash < normal.car.full)
+  assert.equal(accepted.car.cash, 0)
+  assert.ok(accepted.pressure > 0 && accepted.pressure < normal.pressure)
+})
+
+test('cruising and reacting to the LIMITS tether prompt clears at least 90% of traffic patterns', async () => {
+  const { random } = await vite.ssrLoadModule('/src/build.ts')
+  const { start } = course.events.find(e => e.kind === 'limits')
+  const cruise = { ...input, forward: 0 }
+  const trials = 100
+  let cleared = 0
+  for (let seed = 1; seed <= trials; seed++) {
+    const run = launch({ ...order('limits'), from: start - 220, random: random(seed) })
+    const { view } = run
+    let promptAt
+    for (let i = 0; i < 1000 && view.phase === 'race'; i++) {
+      tick(run, 1, cruise)
+      if (view.limits && view.limits.phase !== 'approach' && view.limits.phase !== 'harass') break
+      // React after the prompt has been visible for half a second. Leave traffic and opponents untouched.
+      if (run.intro || !limitsTetherReady(view)) promptAt = undefined
+      else if (promptAt == null) promptAt = i
+      else if ((i - promptAt) * 0.05 >= 0.5) {
+        run.action()
+        promptAt = undefined
+      }
+    }
+    if (view.result?.completed === 'limits') cleared++
+  }
+  assert.ok(cleared / trials >= 0.9, `${cleared}/${trials} jobs cleared`)
 })
 
 test('a LIMITS member announces the nitro toll if the head has dropped out', () => {

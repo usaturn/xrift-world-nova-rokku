@@ -323,7 +323,9 @@ function pursuerName(car: Car) {
 type EncounterGap = {
   name: string
   offset: number
+  /** Metres to escape, or the pack size when tracking defeats. */
   target: number
+  defeated?: number
   objective: string
   jetLock?: number
   hold?: { elapsed: number; seconds: number }
@@ -360,8 +362,12 @@ export function encounterGaps(view: RunView): EncounterGap[] {
   if (car) gaps.push(car)
   const { limits, shinsei } = view
   if (limits && (limits.phase === 'approach' || limits.phase === 'harass') && limits.frontOffset != null) {
-    gaps.push({
-      name: 'LIMITS 先頭', offset: limits.frontOffset, target: limits.frontTarget,
+    const lead = { name: 'LIMITS 先頭', offset: limits.frontOffset }
+    gaps.push(limits.jobDefeats != null ? {
+      ...lead, target: limits.count, defeated: limits.jobDefeats,
+      objective: limits.jobDefeats + limits.left < limits.count ? '離脱あり・未達成' : '撃破数',
+    } : {
+      ...lead, target: limits.frontTarget,
       objective: `${limits.frontTarget} m 超を ${tuning.limits.lose} 秒維持`,
       hold: { elapsed: limits.frontHeld, seconds: tuning.limits.lose },
     })
@@ -376,8 +382,9 @@ export function encounterGaps(view: RunView): EncounterGap[] {
 // Never count down to zero while the race still requires another tick.
 const remainingSeconds = (seconds: number) => Math.max(1, Math.ceil(seconds * 10 - 1e-8)) / 10
 
-/** Follow the actual race timer, including resets and changes of the front rider. */
-export function gapProgress({ offset, target, hold }: EncounterGap) {
+/** Show job defeats or follow the escape timer, including resets and changes of the front rider. */
+export function gapProgress({ offset, target, hold, defeated }: EncounterGap) {
+  if (defeated != null) return { fill: defeated / target, defeated }
   if (hold && hold.elapsed > 0) {
     return { fill: clamp01(hold.elapsed / hold.seconds), seconds: remainingSeconds(hold.seconds - hold.elapsed) }
   }
@@ -426,11 +433,12 @@ function gapStrip(c: Pen, cx: number, y: number, width: number, gaps: EncounterG
     const progress = gapProgress(gap)
     const timing = progress.seconds != null
     const accent = timing ? green : color
-    const remaining = timing ? `あと ${progress.seconds.toFixed(1)} 秒` : `あと ${progress.metres} m`
+    const progressText = progress.defeated != null ? `${progress.defeated} / ${gap.target} 台`
+      : timing ? `あと ${progress.seconds.toFixed(1)} 秒` : `あと ${progress.metres} m`
     const inner = w - 28
     const sizeGoal = Math.min(24, w * 0.062)
     write(c, gap.objective, x + 14, y + 79, sizeGoal, white, 'left', inner * 0.57)
-    shine(c, remaining, right, y + 79, sizeGoal + 4, accent, 'right', inner * 0.41, 6)
+    shine(c, progressText, right, y + 79, sizeGoal + 4, accent, 'right', inner * 0.41, 6)
     c.fillStyle = '#39536b'
     c.fillRect(x + 14, y + 97, inner, 7)
     c.fillStyle = accent
@@ -1196,6 +1204,11 @@ export function actionButton(vr: boolean, nitro = false, keyLock?: RunView['keyL
   return nitro ? (keyLock === 'locked' ? 'Shift/Ctrl' : 'Shift') : '左クリック'
 }
 
+export function limitsTetherReady(view: RunView) {
+  const target = view.cars[view.target]
+  return view.action === 'tether' && view.limits?.jobDefeats != null && target?.role === 'limits' && (target.job ?? -1) >= 0
+}
+
 function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, t: number, size = 22) {
   const action = view.action
   // The meter owns the action slot even when empty. Pursuit has its own boost gauge.
@@ -1213,7 +1226,8 @@ function actionHint(c: Pen, cx: number, y: number, view: RunView, kind: Layout, 
   const color = action === 'tether' ? band?.color ?? green : action === 'jam' ? amber : action === 'skip' ? white : cyan
   // A tap requires a whole cell. A held key or button can still use a partial cell.
   if (nitro && (view.nitro <= 0 || (!vr && touchControls() && !nitroLook(view, t).shots))) return
-  const label = fullTake(band) ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
+  const label = limitsTetherReady(view) ? 'LIMITSにテザー'
+    : fullTake(band) ? 'ALL CASH' : view.chase && action === 'jam' ? 'EMP' : actionText[action]
   const font = ready ? size * 1.18 : size * 0.9
   setFont(c, font * 0.86)
   const keyW = c.measureText(button).width + 22

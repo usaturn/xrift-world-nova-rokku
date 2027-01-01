@@ -198,10 +198,13 @@ export function signText(gang: GangView, canBoost: boolean): SignText | null {
   const a = gang.age
   switch (gang.phase) {
     case 'approach':
+      if (gang.jobDefeats != null) return [`全${gang.count}台を倒せ`, 'アクセルを離せ  /  後ろにもテザーが届く', gild]
       return ['LIMITS 接近', gang.head ? 'STREET GANG  /  HEAD WITH THE GOLD EYE' : 'STREET GANG  /  TAILGATE WARNING', acid]
     case 'harass':
+      if (gang.jobDefeats != null) return ['LIMITS 襲来', 'テザーで奪い切れ  /  振り切ると未達成', gild]
       return ['LIMITS 襲来', (canBoost ? 'NITRO で振り切れ  /  ' : '') + 'ぶつけさせろ  /  奪い返せ', acid]
     case 'shaken':
+      if (gang.jobDefeats != null) return a < 3.5 ? ['限界突破 未達成', `振り切りは撃破に含まれない  /  +${gang.amount} C`, hot] : null
       return a < 3.5 ? ['SHAKE OFF', `LIMITS を振り切った  +${gang.amount} C`, '#5cff8a'] : null
     case 'crushed':
       return a < 3.5 ? ['LIMITS 返り討ち!', `+${gang.amount} C`, gild] : null

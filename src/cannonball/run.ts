@@ -253,6 +253,8 @@ export const tuning = {
     smash: 8,
     /** Shoves from the player that knock a member out */
     dents: 3,
+    /** 限界突破: rear reach and side gap in metres, minimum share of a full wallet drained per second. */
+    jobTether: { behind: 50, gap: 4, drain: 1.5 },
     /** Heat per second while the pack is on the player (the noise draws BLAKK HOUND) */
     heat: 0.03,
   },
@@ -679,6 +681,7 @@ export function createRun(
   const requestedJob = options.setup?.job
   const job = !chase && requestedJob && canAcceptJob(profile, requestedJob) && (requestedJob !== 'army' || duel)
     ? requestedJob : undefined
+  const limitsJob = job === 'limits'
   const boostAllowed = allowsNitroBoost(job)
   const advice = drivingAdvice(profile, job, tuning.heatHold)
   // Let the event pay out before settling the run. One input or collision can award several bonuses.
@@ -2376,6 +2379,12 @@ export function createRun(
 
   // --- scan, lock and the action ------------------------------------------------
 
+  function inJobTetherRange(car: Vehicle) {
+    if (!limitsJob || !riding(car) || car.cash <= 0 || (record.rush && car.snatched)) return false
+    const dx = car.s - view.s
+    return dx >= -gangTune.jobTether.behind && dx <= reach.tetherAhead && sideGap(view, car) <= gangTune.jobTether.gap
+  }
+
   function scan(dt: number, look: number | null) {
     const gaze = look ?? 0
     const rate = view.blockedScan ? 0 : tuning.scan.rate * (view.drone ? tuning.scan.drone : 1)
@@ -2413,6 +2422,11 @@ export function createRun(
       target = best
       lockAge = 0
     }
+    // Keep the prompt steady while the driver reacts, even when a richer car passes in front.
+    if (limitsJob && pack && view.phase === 'race') {
+      const rival = current && inJobTetherRange(current) ? current : pack.members.find(inJobTetherRange)
+      if (rival) target = rival
+    }
     if (target) target.locked = true
     if (target && target.id !== view.target) emit('lock')
     view.target = target ? target.id : -1
@@ -2421,6 +2435,7 @@ export function createRun(
   function tetherable() {
     if (view.phase !== 'race' || (view.tether && !view.tether.relay) || tetherCooldown > 0 || view.target < 0) return null
     const car = cars[view.target]
+    if (inJobTetherRange(car)) return car
     const dx = car.s - view.s
     const fast = snatchEnabled(view) && view.speed >= snatch.flash
     if (dx < -reach.tetherBehind || dx > (fast ? snatch.ahead : reach.tetherAhead)) return null
@@ -2483,7 +2498,7 @@ export function createRun(
   // The last opponent can fall between ticks or just before a crash. Pay the group bonus
   // through the normal encounter logic without advancing the simulation.
   function resolveGroupJob() {
-    if (job === 'limits' && pack && pack.defeated === pack.members.length) gang(0)
+    if (limitsJob && pack && pack.defeated === pack.members.length) gang(0)
     if (job === 'crew' && crew && crew.downs === crew.members.length) crewTick(0)
   }
 
@@ -2619,13 +2634,14 @@ export function createRun(
     tether.time += dt
     const dx = car.s - view.s
     const gap = sideGap(view, car)
+    const jobRider = limitsJob && riding(car)
     if (
       !car.active ||
       car.role === 'down' ||
       view.phase !== 'race' ||
       tether.time >= tether.limit ||
       dx > (tether.extended ? snatch.ahead : reach.tetherAhead) + 3 ||
-      dx < -30 ||
+      dx < -(jobRider ? gangTune.jobTether.behind : 30) ||
       gap > reach.tetherBreak
     )
       return release()
@@ -2656,6 +2672,7 @@ export function createRun(
     if (car.kind === 'armored') rate = mode === 'oracle' || gap <= 1 ? 8 : 2
     else rate = kinds[car.kind].drain * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
     if (car.role === 'gold') rate = 8 * clamp((reach.tetherGap - gap) / 2.4, 0.3, 1) * (aligned ? 1 : 0.5)
+    if (jobRider) rate = Math.max(rate * 3, car.full * gangTune.jobTether.drain)
     if (neuro) rate *= neuroScale
     tether.neuro = neuro
     if (neuro && !neuroShown) {
@@ -2932,7 +2949,14 @@ export function createRun(
   // while members are on the player; at 1 they take a toll. Outrun them (nitro), make them crash (swerve round
   // traffic, brake-check, shove into the barrier, lead them into a roadblock) or rob them (skim, tether).
 
-  const gangTune = tuning.limits
+  // The job needs the entire pack. Give stragglers a chance to catch up even after first contact.
+  const gangTune = limitsJob ? {
+    ...tuning.limits,
+    shake: tuning.limits.far,
+    dents: 1,
+    rise: tuning.limits.rise / 2,
+    extra: tuning.limits.extra / 2,
+  } : tuning.limits
   const hints = [
     '前の車の直前で車線を変え、ぶつけさせろ',
     advice.cautious ? '幅寄せをかわして LIMITS を引き離せ' : '横に並んだ LIMITS からテザーで奪い返せ',
@@ -3290,7 +3314,7 @@ export function createRun(
   }
 
   function finish(p: Pack, phase: GangView['phase']) {
-    if (job === 'limits') remainingRivals = p.members.length - p.defeated
+    if (limitsJob) remainingRivals = p.members.length - p.defeated
     p.phase = phase
     p.age = 0
     p.amount = 0
@@ -3398,7 +3422,7 @@ export function createRun(
         p.pressure = clamp(p.pressure + rise * dt, 0, 1)
         if (p.pressure > 0.7) chatter('limitsGauge')
         addHeat(gangTune.heat * dt, false)
-        if (p.first) view.hint = hints[Math.floor(p.age / 5) % hints.length]
+        if (p.first && !limitsJob) view.hint = hints[Math.floor(p.age / 5) % hints.length]
       }
       if (left === 0) finish(p, p.defeated >= p.members.length ? 'crushed' : 'shaken')
       else if (p.pressure >= 1) finish(p, 'toll')
@@ -3422,6 +3446,7 @@ export function createRun(
     shown.phase = p.phase
     shown.pressure = p.pressure
     shown.left = left
+    if (limitsJob) shown.jobDefeats = p.defeated
     shown.frontOffset = front ? front.s - view.s : null
     shown.frontTarget = front ? shakeDistance(front) : 0
     shown.frontHeld = front?.lost ?? 0

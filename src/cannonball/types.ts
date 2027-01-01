@@ -330,6 +330,8 @@ export type GangView = {
   /** Members still on the player, and how many came */
   left: number
   count: number
+  /** Only during 限界突破. Riders shaken off leave the chase without counting towards the job. */
+  jobDefeats?: number
   /** Foremost member still chasing, in metres from the player (+ ahead), or null once all have left */
   frontOffset: number | null
   /** Lead to exceed (m) for that member and seconds continuously above it */
