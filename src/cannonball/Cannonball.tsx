@@ -65,8 +65,8 @@ const inputStale = 250
 /** Development only: &nosit skips sit() to try the board-by-hand fallback */
 const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
-/** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice, &job=<id> starts with that job accepted at rank A, &heat=<0..5> sets the starting HEAT */
-export function devOptions(previewStyle?: PreviewStyle): RunOptions & { heat?: number } {
+/** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice, &job=<id> starts with that job accepted at rank A, &heat=<0..5> sets the starting HEAT, &cash=<n> sets the starting cash */
+export function devOptions(previewStyle?: PreviewStyle): RunOptions & { heat?: number; cash?: number } {
   if (!import.meta.env.DEV) return {}
   const query = new URLSearchParams(window.location.search)
   const at = query.get('cannonball')
@@ -89,7 +89,7 @@ export function devOptions(previewStyle?: PreviewStyle): RunOptions & { heat?: n
           t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296
         }
-  const devRun: { profile?: Profile; setup?: Setup; heat?: number } = {}
+  const devRun: { profile?: Profile; setup?: Setup; heat?: number; cash?: number } = {}
   const requested = query.get('job')
   if (requested && (jobIds as readonly string[]).includes(requested)) {
     const devProfile: Profile = { ...freshProfile(), high: thresholds.A, escapedTumbler: true }
@@ -99,6 +99,10 @@ export function devOptions(previewStyle?: PreviewStyle): RunOptions & { heat?: n
   const heat = query.get('heat')
   if (heat !== null && heat.trim() !== '' && Number.isFinite(Number(heat))) {
     devRun.heat = Math.min(5, Math.max(0, Number(heat)))
+  }
+  const cash = query.get('cash')
+  if (cash !== null && cash.trim() !== '' && Number.isFinite(Number(cash))) {
+    devRun.cash = Math.max(0, Math.floor(Number(cash)))
   }
   if (previewStyle === 'hound') return { previewStyle, from: baseCourse.sections.find(s => s.id === 'midnight')!.start, random, ...devRun }
   if (previewStyle === 'chorus') return { previewStyle, from: marks.undersea[0], random, ...devRun }
@@ -277,9 +281,10 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       setSeated(true)
       seatedTime.current = 0
       if (dev.heat !== undefined) run.view.heat = dev.heat
+      if (dev.cash !== undefined) run.view.cash = dev.cash
       run.begin()
     },
-    [run, dev.heat],
+    [run, dev.heat, dev.cash],
   )
   // Back to the arcade from the seat: mid-run (paused or not) it settles as a quit (held cash halved); on the result
   // screen the tally stands. end() stands the player up.
