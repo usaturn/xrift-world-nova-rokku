@@ -28,8 +28,8 @@ import type { PlayProps } from '../harpo/Harpo'
 import { useGameKeys } from '../harpo/PauseKey'
 import { secrets, unlock } from '../unlocks'
 import { discoveries } from './discoveries'
-import { allowsNitroBoost } from './jobs'
-import { freshProfile, settle } from './records'
+import { allowsNitroBoost, jobIds, type Job } from './jobs'
+import { baseSetup, freshProfile, selectJob, settle, thresholds, type Profile, type Setup } from './records'
 import { ChaseCars } from './ChaseCars'
 import { ArDash } from './ArDash'
 import { ArHud } from './ArHud'
@@ -46,7 +46,7 @@ import { BorderGuard } from './BorderGuard'
 import { FesslerLinks } from './FesslerLinks'
 import { Loot } from './Loot'
 import { PlayerCar } from './PlayerCar'
-import { complete, createRun, type Controls, type Cue, type PreviewStyle } from './run'
+import { complete, createRun, type Controls, type Cue, type PreviewStyle, type RunOptions } from './run'
 import { createDriveKeys, watchDriveLock } from './secondaryInput'
 import { Traffic } from './Traffic'
 import { EncounterIntro } from './EncounterIntro'
@@ -65,8 +65,8 @@ const inputStale = 250
 /** Development only: &nosit skips sit() to try the board-by-hand fallback */
 const skipSit = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nosit')
 
-/** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice */
-export function devOptions(previewStyle?: PreviewStyle) {
+/** Development URL options: ?cannonball=<section id, event kind (+ordinal, e.g. limits2) or s> starts there, &seed=<n> fixes the dice, &job=<id> starts with that job accepted at rank A, &heat=<0..5> sets the starting HEAT, &cash=<n> sets the starting cash */
+export function devOptions(previewStyle?: PreviewStyle): RunOptions & { heat?: number; cash?: number } {
   if (!import.meta.env.DEV) return {}
   const query = new URLSearchParams(window.location.search)
   const at = query.get('cannonball')
@@ -89,11 +89,26 @@ export function devOptions(previewStyle?: PreviewStyle) {
           t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296
         }
-  if (previewStyle === 'hound') return { previewStyle, from: baseCourse.sections.find(s => s.id === 'midnight')!.start, random }
-  if (previewStyle === 'chorus') return { previewStyle, from: marks.undersea[0], random }
+  const devRun: { profile?: Profile; setup?: Setup; heat?: number; cash?: number } = {}
+  const requested = query.get('job')
+  if (requested && (jobIds as readonly string[]).includes(requested)) {
+    const devProfile: Profile = { ...freshProfile(), high: thresholds.A, escapedTumbler: true }
+    devRun.profile = devProfile
+    devRun.setup = selectJob(devProfile, baseSetup, requested as Job)
+  }
+  const heat = query.get('heat')
+  if (heat !== null && heat.trim() !== '' && Number.isFinite(Number(heat))) {
+    devRun.heat = Math.min(5, Math.max(0, Number(heat)))
+  }
+  const cash = query.get('cash')
+  if (cash !== null && cash.trim() !== '' && Number.isFinite(Number(cash))) {
+    devRun.cash = Math.max(0, Math.floor(Number(cash)))
+  }
+  if (previewStyle === 'hound') return { previewStyle, from: baseCourse.sections.find(s => s.id === 'midnight')!.start, random, ...devRun }
+  if (previewStyle === 'chorus') return { previewStyle, from: marks.undersea[0], random, ...devRun }
   // Approach the gate via the last DAK before the city. The chase starts at the base as usual.
-  if (previewStyle) return { previewStyle, from: previewStyle === 'fessler' ? 4700 : undefined, random }
-  return { from: previewTumbler ? marks.base[1] + 5 : from, random, previewTumbler }
+  if (previewStyle) return { previewStyle, from: previewStyle === 'fessler' ? 4700 : undefined, random, ...devRun }
+  return { from: previewTumbler ? marks.base[1] + 5 : from, random, previewTumbler, ...devRun }
 }
 
 export function Cannonball({ bank, sound, mode, finish, profile, setup, previewStyle, report }: PlayProps) {
@@ -111,8 +126,9 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
   }, [audio.cue])
   const track = useRef<Group>(null)
   const getScene = useThree(state => state.get)
+  const dev = useMemo(() => devOptions(previewStyle), [previewStyle])
   const [run] = useState(() => createRun(baseCourse, bank, mode, (name: Cue, strength?: number) => cue.current(name, strength), {
-    setup, profile, ...devOptions(previewStyle),
+    setup, profile, ...dev,
     inView(road, vehicle) {
       if (!track.current) return false
       const point = new Vector3()
@@ -264,9 +280,11 @@ export function Cannonball({ bank, sound, mode, finish, profile, setup, previewS
       if (!occupant.isLocalUser || finished.current) return
       setSeated(true)
       seatedTime.current = 0
+      if (dev.heat !== undefined) run.view.heat = dev.heat
+      if (dev.cash !== undefined) run.view.cash = dev.cash
       run.begin()
     },
-    [run],
+    [run, dev.heat, dev.cash],
   )
   // Back to the arcade from the seat: mid-run (paused or not) it settles as a quit (held cash halved); on the result
   // screen the tally stands. end() stands the player up.

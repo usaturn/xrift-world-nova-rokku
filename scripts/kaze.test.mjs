@@ -430,7 +430,7 @@ test('a full-speed lane change settles in the next lane before the next steering
 function highway(heat, { mode, ...options } = {}) {
   const run = launch({ from: marks.base[1] + 250, ...options }, mode)
   const { view, cars } = run
-  Object.assign(view, { heat, speed: 70 })
+  Object.assign(view, { heat, speed: 70, x: course.laneX(2) })
   const pursuing = () => cars.filter(c => c.active && c.kind === 'police' && c.role === 'pursuit')
   function advance(seconds) {
     for (let i = 0; i < Math.round(seconds / 0.05); i++) {
@@ -1395,26 +1395,26 @@ test('defeating Narukami ends the army job immediately but an ordinary duel cont
   assert.equal(run.view.result.duel, 'down')
   assert.equal(run.view.result.ending, undefined)
 })
-test('both sides extend the deadline, but only a transfer cools HEAT and repairs the car', () => {
+test('both sides extend the deadline, and a left gate cools HEAT even with nothing held; only a transfer repairs the car', () => {
   const run = launch()
   const { view } = run
-  Object.assign(view, { heat: 1.5, cash: 33, damage: 0.6 })
+  Object.assign(view, { heat: 1.5, cash: 0, damage: 0.6 })
   const start = { ...view }
-  const empty = launch()
-  empty.view.heat = start.heat
-  cross(empty, course.checkpoints[0].s)
-  assert.equal(empty.view.heat, start.heat)
-  cross(run, course.checkpoints[0].s, 3)
-  assert.ok(view.clock > start.clock && view.risk > 1)
+  cross(run, course.checkpoints[0].s)
+  assert.ok(view.clock > start.clock)
+  assert.equal(view.heat, start.heat - 1)
   assert.equal(view.sent, start.sent)
   assert.equal(view.damage, start.damage)
-  assert.equal(view.heat, start.heat)
+  assert.equal(view.risk, 1)
   const risk = view.risk
   cross(run, course.checkpoints[1].s, 2)
   assert.ok(view.risk > risk)
+  assert.equal(view.heat, start.heat - 1)
+  assert.equal(view.damage, start.damage)
+  view.cash = 33
   cross(run, course.checkpoints[2].s)
   assert.equal(view.sent, view.cash)
-  assert.equal(view.heat, start.heat - 1)
+  assert.equal(view.heat, 0)
   assert.ok(view.damage < start.damage && view.risk === 1)
 })
 
@@ -1572,6 +1572,45 @@ test('a clean finish reports both a shortfall and a remaining pursuer when both 
   const both = finish(0, 4)
   assert.notEqual(shortfall, pursued)
   assert.ok(both.includes(shortfall) && both.includes(pursued))
+})
+
+test('no new hound starts within 1000 m of the goal, while the same HEAT just outside still calls one', () => {
+  // Inside the last 1000 m, HEAT above 1 no longer adds a hound and the clean job settles at the goal.
+  const inside = launch({ ...order('clean'), from: course.length - 200 })
+  const iv = inside.view
+  Object.assign(iv, { speed: 0, heat: 0, clock: 100 })
+  for (let i = 0; i < 90; i++) {
+    for (const car of inside.cars) if (car.role === 'traffic' || car.role === 'patrol') car.active = false
+    tick(inside, 1, { ...input, forward: -1 })
+  }
+  for (const car of inside.cars) car.active = false
+  Object.assign(iv, { s: course.length - 990, x: course.laneX(1), speed: 70, heat: 1, cash: 300, clock: 100 })
+  iv.section = course.sectionAt(iv.s)
+  tick(inside)
+  assert.ok(!inside.cars.some(car => car.active && car.role === 'pursuit'))
+  let sawPursuit = false
+  for (let i = 0; i < 400 && inside.ended < 0; i++) {
+    for (const car of inside.cars) if (car.role === 'traffic' || car.role === 'patrol') car.active = false
+    tick(inside)
+    if (inside.cars.some(car => car.active && car.role === 'pursuit')) sawPursuit = true
+  }
+  assert.equal(sawPursuit, false)
+  assert.equal(iv.result?.completed, 'clean')
+  assert.equal(iv.result?.failedJob, undefined)
+
+  // Just outside 1000 m, the same HEAT calls a hound immediately.
+  const outside = launch({ from: course.length - 200 })
+  const ov = outside.view
+  Object.assign(ov, { speed: 0, heat: 0, clock: 100 })
+  for (let i = 0; i < 90; i++) {
+    for (const car of outside.cars) if (car.role === 'traffic' || car.role === 'patrol') car.active = false
+    tick(outside, 1, { ...input, forward: -1 })
+  }
+  for (const car of outside.cars) car.active = false
+  Object.assign(ov, { s: course.length - 1010, x: course.laneX(1), speed: 70, heat: 1, clock: 100 })
+  ov.section = course.sectionAt(ov.s)
+  tick(outside)
+  assert.ok(outside.cars.some(car => car.active && car.role === 'pursuit'))
 })
 
 test('a missed chain job reports the peak even after the combo has expired', () => {
