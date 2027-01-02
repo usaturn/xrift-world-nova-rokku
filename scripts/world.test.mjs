@@ -439,6 +439,18 @@ test('the Hound preview starts a real pursuit with its intro and leaves the driv
   assert.deepEqual(shop.controls.career.profile, career.profile)
 })
 
+test('a development job preview starts with the requested job accepted', async (t) => {
+  const shop = await cabinet(t, '?cannonball=15600&job=clean&heat=1.5')
+  const { devOptions } = await shop.vite.ssrLoadModule('/src/cannonball/Cannonball.tsx')
+  const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
+  const { course } = await shop.vite.ssrLoadModule('/src/cannonball/course.ts')
+  shop.act(() => t.mock.timers.tick(3000))
+  const run = createRun(course, 0, undefined, () => {}, devOptions(shop.controls.previewStyle))
+  run.begin()
+  assert.equal(run.view.setup.job, 'clean')
+  assert.equal(run.view.s, 15600)
+})
+
 test('the chorus preview triggers the warning without music and never banks its preview funds', async (t) => {
   const shop = await cabinet(t, '?cannonball=chorus')
   const { createRun } = await shop.vite.ssrLoadModule('/src/cannonball/run.ts')
