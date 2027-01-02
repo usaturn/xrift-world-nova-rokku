@@ -1784,6 +1784,9 @@ export function createRun(
     // The military clearance is earned at the gate, independent of police spawn slots or later HEAT.
     const dispatch = armyPending && !view.cut && (duel || (view.s > (route.plantCut?.s ?? route.baseTo) && rear > route.baseTo + 5))
     const available = !armyPending && run.t >= houndRestUntil && view.section.id !== 'kisara'
+    // No new hound joins in the last 1000 m: the goal settles the run before the driver could shake it off.
+    // A dispatched army car is not a hound and keeps its own rules.
+    const nearGoal = course.length - view.s < 1000
     const patrol = cars.find(car => car.active && car.role === 'patrol')
     // A patrol can start the first chase immediately. After that it competes
     // with dispatch for the same slot and must wait out the same interval.
@@ -1791,14 +1794,14 @@ export function createRun(
     const interval = Math.max(2, 6 - view.heat)
     const armored = chasing === 2 && level >= 4 && !pursuers.some(car => car.active && car.tier === 1)
     const tier = dispatch ? 2 : armored ? 1 : 0
-    if (available && nearby && chasing < cap && !armored && (chasing === 0 || pursuitClock <= 0)) {
+    if (!nearGoal && available && nearby && chasing < cap && !armored && (chasing === 0 || pursuitClock <= 0)) {
       patrol.role = 'pursuit'
       patrol.slot = chasing++
       patrol.rank = spawned++
       pursuitClock = interval
       introduce('hound')
       chatter('reiPatrol')
-    } else if (dispatch || (available && chasing < cap && pursuitClock <= 0)) {
+    } else if (dispatch || (!nearGoal && available && chasing < cap && pursuitClock <= 0)) {
       let lane = laneOf(view.x)
       if (dispatch) {
         for (let i = 0; i < course.lanes && !free(rear, course.laneX(lane), 20); i++) lane = (lane + 1) % course.lanes
@@ -4192,7 +4195,7 @@ export function createRun(
     view.clock = Math.max(0, view.clock - dt)
     wearCombo(dt)
     if (view.comboTime <= 0) view.combo = 0
-    // On army ground a transfer can take HEAT below the natural cooling floor.
+    // On army ground a left gate can take HEAT below the natural cooling floor.
     heatQuiet += dt
     if (heatQuiet > tuning.heatHold && view.heat > coolingFloor()) {
       view.heat = Math.max(coolingFloor(), view.heat - tuning.heatDecay * dt)
@@ -4261,18 +4264,23 @@ export function createRun(
       view.risk = risk()
       if (defer) {
         popup('bonus', '送金保留 ×' + risk(), '手持ち ' + held + ' C　修理なし')
-      } else if (held > 0) {
-        const repair = dakRepairFor(held, view.damage)
-        view.sent = view.cash
+      } else {
         const cooled = view.heat > 0
         view.heat = Math.max(0, view.heat - 1)
-        view.damage -= repair
-        guardDamage = Math.min(guardDamage, view.damage)
-        const percent = Math.round(repair * 100)
-        const repairs = repair >= 0.01 ? `修理 +${percent}%` : 'GHOST GATE'
-        popup('bonus', `送金 +${held} C`, cooled ? repairs + '　HEAT ↓' : repairs)
-        chatter('dak')
-      } else chatter('dakTime')
+        if (held > 0) {
+          const repair = dakRepairFor(held, view.damage)
+          view.sent = view.cash
+          view.damage -= repair
+          guardDamage = Math.min(guardDamage, view.damage)
+          const percent = Math.round(repair * 100)
+          const repairs = repair >= 0.01 ? `修理 +${percent}%` : 'GHOST GATE'
+          popup('bonus', `送金 +${held} C`, cooled ? repairs + '　HEAT ↓' : repairs)
+          chatter('dak')
+        } else {
+          if (cooled) popup('bonus', 'HEAT ↓', '送金なし')
+          chatter('dakTime')
+        }
+      }
       gainNitro(tuning.nitro.gate, 'ゲート通過')
       emit('checkpoint')
       finishStealthLeg()
